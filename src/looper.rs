@@ -1,3 +1,4 @@
+use crate::config;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LoopState {
     Stopped,
@@ -22,7 +23,9 @@ impl Default for LoopSettings {
 
 impl LoopSettings {
     pub(crate) fn is_valid(&self) -> bool {
-        self.bpm.is_finite() && (30.0..=300.0).contains(&self.bpm) && (1..=64).contains(&self.beats)
+        self.bpm.is_finite()
+            && (config::MIN_BPM..=config::MAX_BPM).contains(&self.bpm)
+            && (config::MIN_LOOP_BEATS..=config::MAX_LOOP_BEATS).contains(&self.beats)
     }
 
     pub(crate) fn length_samples(&self, sample_rate: u32) -> usize {
@@ -55,8 +58,9 @@ pub(crate) struct Looper {
     sample_rate: u32,
     events: Vec<RecordedEvent>,
     next_event_idx: usize,
-    held_notes: [bool; 256],
+    held_notes: [bool; config::NOTE_ID_COUNT],
     armed: bool,
+    recording_full: bool,
 }
 
 impl Looper {
@@ -67,10 +71,11 @@ impl Looper {
             position_samples: 0,
             length_samples: settings.length_samples(sample_rate),
             sample_rate,
-            events: Vec::with_capacity(16_384 + 256),
+            events: Vec::with_capacity(config::RECORDING_CAPACITY),
             next_event_idx: 0,
-            held_notes: [false; 256],
+            held_notes: [false; config::NOTE_ID_COUNT],
             armed: false,
+            recording_full: false,
         }
     }
 
@@ -95,7 +100,11 @@ impl Looper {
 
         match event {
             LoopNoteEvent::On { id, .. } => {
-                if self.held_notes[id as usize] || self.events.len() >= 16_384 {
+                if self.held_notes[id as usize] {
+                    return;
+                }
+                if self.events.len() >= config::MAX_RECORDED_EVENTS {
+                    self.recording_full = true;
                     return;
                 }
             }
@@ -124,6 +133,7 @@ impl Looper {
         assert_eq!(self.state, LoopState::Stopped);
         if self.settings.beats != settings.beats {
             self.events.clear();
+            self.recording_full = false;
         }
         self.sample_rate = sample_rate;
         self.settings = settings;
@@ -153,6 +163,10 @@ impl Looper {
         self.settings
     }
 
+    pub(crate) fn recording_full(&self) -> bool {
+        self.recording_full
+    }
+
     pub(crate) fn armed(&self) -> bool {
         self.armed
     }
@@ -175,6 +189,7 @@ impl Looper {
     pub(crate) fn start_recording(&mut self) {
         self.armed = false;
         self.events.clear();
+        self.recording_full = false;
         self.held_notes.fill(false);
         self.position_samples = 0;
         self.next_event_idx = 0;
@@ -260,6 +275,41 @@ impl Looper {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropped_presses_report_full_until_a_new_take_starts() {
+        let mut looper = Looper::new(LoopSettings::default(), 8000);
+        looper.start_recording();
+        for _ in 0..config::MAX_RECORDED_EVENTS / 2 {
+            looper.record_event(LoopNoteEvent::On { id: 0, pitch: 60 });
+            looper.record_event(LoopNoteEvent::Off { id: 0 });
+        }
+        looper.record_event(LoopNoteEvent::On { id: 1, pitch: 60 });
+        assert!(looper.recording_full());
+        looper.stop();
+        assert!(looper.recording_full());
+        looper.start_recording();
+        assert!(!looper.recording_full());
+    }
+
+    #[test]
+    fn full_recording_has_reserved_space_to_release_every_held_key() {
+        let mut looper = Looper::new(LoopSettings::default(), 8000);
+        let capacity = looper.events.capacity();
+        looper.start_recording();
+        for _ in 0..(config::MAX_RECORDED_EVENTS - config::NOTE_ID_COUNT) / 2 {
+            looper.record_event(LoopNoteEvent::On { id: 0, pitch: 60 });
+            looper.record_event(LoopNoteEvent::Off { id: 0 });
+        }
+        for id in 0..=u8::MAX {
+            looper.record_event(LoopNoteEvent::On { id, pitch: 60 });
+        }
+        assert_eq!(looper.events.len(), config::MAX_RECORDED_EVENTS);
+        looper.stop();
+        assert_eq!(looper.events.len(), config::RECORDING_CAPACITY);
+        assert_eq!(looper.events.capacity(), capacity);
+        assert!(looper.held_notes.iter().all(|v| !*v));
+    }
 
     #[test]
     fn fractional_beats_preserve_performance_across_tempo_and_device_changes() {

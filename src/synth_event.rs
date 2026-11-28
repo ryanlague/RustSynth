@@ -1,4 +1,4 @@
-use crate::envelope::ADSR;
+use crate::envelope::Adsr;
 use crate::live_engine::{Instrument, LoopTrack, SynthSettings};
 use crate::looper::LoopSettings;
 use crate::synth::VoiceMode;
@@ -18,28 +18,28 @@ pub(crate) enum SynthEvent {
         pitch: u8,
     },
     AddSynth(Box<Instrument>),
-    SelectSynth(u64),
+    SelectSynth(u8),
     SetSynthSettings(SynthSettings),
     TrackSynth {
-        id: u64,
-        synth_id: u64,
+        id: u8,
+        synth_id: u8,
     },
     Off(u8),
     AllOff,
     PlayLoop(LoopSettings),
-    ArmTrack(u64),
+    ArmTrack(u8),
     AddTrack(Box<LoopTrack>),
-    DeleteTrack(u64),
+    DeleteTrack(u8),
     SoloTrack {
-        id: u64,
+        id: u8,
         solo: bool,
     },
     MuteTrack {
-        id: u64,
+        id: u8,
         muted: bool,
     },
     TrackVolume {
-        id: u64,
+        id: u8,
         volume: f32,
     },
     SetBpm(f64),
@@ -47,7 +47,7 @@ pub(crate) enum SynthEvent {
     SetClick(bool),
     Shutdown,
     SetWaveform(Waveform),
-    SetEnvelope(ADSR),
+    SetEnvelope(Adsr),
     SetOctaveShift(i8),
     SetVoiceMode(VoiceMode),
 }

@@ -1,12 +1,12 @@
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct ADSR {
+pub(crate) struct Adsr {
     attack_sec: f64,
     decay_sec: f64,
     sustain_level: f64,
     release_sec: f64,
 }
 
-impl ADSR {
+impl Adsr {
     pub(crate) fn new(a: f64, d: f64, s: f64, r: f64) -> Self {
         Self {
             attack_sec: a,
@@ -56,7 +56,7 @@ impl ADSR {
     }
 }
 
-impl Default for ADSR {
+impl Default for Adsr {
     fn default() -> Self {
         Self::new(0.01, 0.1, 0.7, 0.2)
     }

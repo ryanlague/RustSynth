@@ -1,4 +1,5 @@
 //! Versioned, editable recordings. Disk I/O and preparation run on the UI thread.
+use crate::config;
 use crate::{
     live_engine::{LiveEngine, LoopMonitor, SynthSettings},
     looper::{LoopNoteEvent, LoopSettings, RecordedEvent},
@@ -7,14 +8,14 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct ProjectSynth {
-    pub id: u64,
+    pub id: u8,
     pub name: String,
     pub settings: SynthSettings,
 }
 #[derive(Serialize, Deserialize)]
 pub(crate) struct ProjectTrack {
-    pub id: u64,
-    pub synth_id: u64,
+    pub id: u8,
+    pub synth_id: u8,
     pub muted: bool,
     #[serde(default)]
     pub solo: bool,
@@ -27,7 +28,7 @@ pub(crate) struct Project {
     pub sample_rate: u32,
     pub settings: LoopSettings,
     pub click_enabled: bool,
-    pub selected_synth: u64,
+    pub selected_synth: u8,
     pub synths: Vec<ProjectSynth>,
     pub tracks: Vec<ProjectTrack>,
 }
@@ -35,8 +36,11 @@ impl Project {
     pub fn read(path: &str) -> Result<Self, String> {
         let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
         // Bound untrusted input before allocating/deserializing it.
-        if file.metadata().map_err(|e| e.to_string())?.len() > 64 * 1024 * 1024 {
-            return Err("Project exceeds 64 MiB".into());
+        if file.metadata().map_err(|e| e.to_string())?.len() > config::MAX_PROJECT_FILE_BYTES {
+            return Err(format!(
+                "Project exceeds {} bytes",
+                config::MAX_PROJECT_FILE_BYTES
+            ));
         }
         let project: Self = serde_json::from_reader(file).map_err(|e| e.to_string())?;
         project.validate()?;
@@ -73,81 +77,142 @@ impl Project {
         result.map_err(|e| e.to_string())
     }
     pub fn validate(&self) -> Result<(), String> {
-        let fail = || Err("Invalid project settings, routing, or note events".into());
-        if self.version != 2 {
-            return Err(format!("Unsupported project version {}", self.version));
+        if self.version != config::PROJECT_FORMAT_VERSION {
+            return Err(format!(
+                "Unsupported project version {} (expected {})",
+                self.version,
+                config::PROJECT_FORMAT_VERSION
+            ));
         }
-        if !(1..=384_000).contains(&self.sample_rate)
-            || !self.settings.is_valid()
-            || self.synths.is_empty()
+        if !(1..=config::MAX_PROJECT_SAMPLE_RATE).contains(&self.sample_rate) {
+            return Err(format!(
+                "Sample rate must be 1–{} Hz",
+                config::MAX_PROJECT_SAMPLE_RATE
+            ));
+        }
+        if !self.settings.bpm.is_finite()
+            || !(config::MIN_BPM..=config::MAX_BPM).contains(&self.settings.bpm)
         {
-            return fail();
+            return Err(format!(
+                "BPM must be {}–{}",
+                config::MIN_BPM,
+                config::MAX_BPM
+            ));
         }
-        let mut ids = std::collections::HashSet::new();
+        if !(config::MIN_LOOP_BEATS..=config::MAX_LOOP_BEATS).contains(&self.settings.beats) {
+            return Err(format!(
+                "Loop length must be {}–{} beats",
+                config::MIN_LOOP_BEATS,
+                config::MAX_LOOP_BEATS
+            ));
+        }
+        if self.synths.is_empty() {
+            return Err("A project needs at least one synth".into());
+        }
+        let mut ids = [false; config::NOTE_ID_COUNT];
         for synth in &self.synths {
             let s = synth.settings;
-            if synth.id == 0
-                || synth.id == u64::MAX
-                || !ids.insert(synth.id)
-                || synth.name.len() > 1024
-                || !(-3..=3).contains(&s.octave_shift)
-            {
-                return fail();
+            if synth.id == 0 || std::mem::replace(&mut ids[usize::from(synth.id)], true) {
+                return Err(format!(
+                    "Synth {} has a zero or duplicate ID (allowed IDs: 1–255)",
+                    synth.id
+                ));
             }
-            for (v, max) in [
-                (s.env.attack_sec(), 2.0),
-                (s.env.decay_sec(), 2.0),
-                (s.env.sustain_level(), 1.0),
-                (s.env.release_sec(), 3.0),
+            if synth.name.len() > config::MAX_SYNTH_NAME_BYTES {
+                return Err(format!(
+                    "Synth {} name exceeds {} bytes",
+                    synth.id,
+                    config::MAX_SYNTH_NAME_BYTES
+                ));
+            }
+            if !(config::MIN_OCTAVE_SHIFT..=config::MAX_OCTAVE_SHIFT).contains(&s.octave_shift) {
+                return Err(format!(
+                    "Synth {} octave shift must be {}–{}",
+                    synth.id,
+                    config::MIN_OCTAVE_SHIFT,
+                    config::MAX_OCTAVE_SHIFT
+                ));
+            }
+            for (name, v, max) in [
+                ("attack", s.env.attack_sec(), config::MAX_ATTACK_SEC),
+                ("decay", s.env.decay_sec(), config::MAX_DECAY_SEC),
+                ("sustain", s.env.sustain_level(), 1.0),
+                ("release", s.env.release_sec(), config::MAX_RELEASE_SEC),
             ] {
                 if !v.is_finite() || !(0.0..=max).contains(&v) {
-                    return fail();
+                    return Err(format!(
+                        "Synth {} envelope {name} must be finite and between 0 and {max}",
+                        synth.id
+                    ));
                 }
             }
         }
-        if !ids.contains(&self.selected_synth) {
-            return fail();
+        if !ids[usize::from(self.selected_synth)] {
+            return Err(format!(
+                "Selected synth {} does not exist",
+                self.selected_synth
+            ));
         }
         let length = f64::from(self.settings.beats);
-        let mut tracks = std::collections::HashSet::new();
+        let mut tracks = [false; config::NOTE_ID_COUNT];
         for track in &self.tracks {
-            if track.id == 0
-                || track.id == u64::MAX
-                || !tracks.insert(track.id)
-                || !ids.contains(&track.synth_id)
-                || !track.volume.is_finite()
-                || !(0.0..=1.0).contains(&track.volume)
-                || track.events.len() > 16_640
-            {
-                return fail();
+            if track.events.len() > config::RECORDING_CAPACITY {
+                return Err(format!(
+                    "Track {} exceeds the recording capacity of {} events",
+                    track.id,
+                    config::RECORDING_CAPACITY
+                ));
             }
-            let mut held = [false; 256];
+            if track.id == 0 || std::mem::replace(&mut tracks[usize::from(track.id)], true) {
+                return Err(format!(
+                    "Track {} has a zero or duplicate ID (allowed IDs: 1–255)",
+                    track.id
+                ));
+            }
+            if !ids[usize::from(track.synth_id)] {
+                return Err(format!(
+                    "Track {} refers to missing synth {}",
+                    track.id, track.synth_id
+                ));
+            }
+            if !track.volume.is_finite() || !(0.0..=1.0).contains(&track.volume) {
+                return Err(format!("Track {} volume must be between 0 and 1", track.id));
+            }
+            let invalid_notes = || {
+                format!(
+                    "Track {} has invalid, out-of-order, or unreleased notes (positions must be below {} beats, pitches 0–{})",
+                    track.id,
+                    self.settings.beats,
+                    config::MIDI_MAX_PITCH,
+                )
+            };
+            let mut held = [false; config::NOTE_ID_COUNT];
             let mut previous = 0.0;
             for e in &track.events {
                 if !e.position_beats.is_finite()
                     || e.position_beats < previous
                     || e.position_beats >= length
                 {
-                    return fail();
+                    return Err(invalid_notes());
                 }
                 previous = e.position_beats;
                 match e.event {
                     LoopNoteEvent::On { id, pitch } => {
-                        if pitch > 127 || held[id as usize] {
-                            return fail();
+                        if pitch > config::MIDI_MAX_PITCH || held[id as usize] {
+                            return Err(invalid_notes());
                         }
                         held[id as usize] = true;
                     }
                     LoopNoteEvent::Off { id } => {
                         if !held[id as usize] {
-                            return fail();
+                            return Err(invalid_notes());
                         }
                         held[id as usize] = false;
                     }
                 }
             }
             if held.iter().any(|h| *h) {
-                return fail();
+                return Err(invalid_notes());
             }
         }
         Ok(())
@@ -160,7 +225,7 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{envelope::ADSR, synth::VoiceMode, synth_event::SynthEvent, waveform::Waveform};
+    use crate::{envelope::Adsr, synth::VoiceMode, synth_event::SynthEvent, waveform::Waveform};
     fn example() -> Project {
         Project {
             version: 2,
@@ -177,7 +242,7 @@ mod tests {
                 settings: SynthSettings {
                     waveform: Waveform::Sine,
                     mode: VoiceMode::Polyphonic,
-                    env: ADSR::new(0.0, 0.0, 1.0, 0.005),
+                    env: Adsr::new(0.0, 0.0, 1.0, 0.005),
                     octave_shift: -2,
                 },
             }],
@@ -200,6 +265,48 @@ mod tests {
             }],
         }
     }
+    #[test]
+    fn exceeded_limits_name_the_setting_and_allowed_range() {
+        let mut project = example();
+        project.settings.bpm = config::MAX_BPM + 1.0;
+        assert!(project.validate().unwrap_err().contains("BPM must be"));
+        project.settings.bpm = 120.0;
+        project.settings.beats = config::MAX_LOOP_BEATS + 1;
+        assert!(
+            project
+                .validate()
+                .unwrap_err()
+                .contains("Loop length must be")
+        );
+        project.settings.beats = 8;
+        project.synths[0].settings.env = Adsr::new(config::MAX_ATTACK_SEC + 1.0, 0.0, 1.0, 0.0);
+        assert!(project.validate().unwrap_err().contains("envelope attack"));
+        project.synths[0].settings.env = Adsr::default();
+        let event = project.tracks[0].events[0];
+        project.tracks[0]
+            .events
+            .resize(config::RECORDING_CAPACITY + 1, event);
+        assert!(
+            project
+                .validate()
+                .unwrap_err()
+                .contains("recording capacity")
+        );
+    }
+
+    #[test]
+    fn byte_id_maximum_is_supported_and_larger_ids_are_rejected() {
+        let mut project = example();
+        project.synths[0].id = 255;
+        project.selected_synth = 255;
+        project.tracks[0].id = 255;
+        project.tracks[0].synth_id = 255;
+        project.validate().unwrap();
+        let mut json = serde_json::to_value(&project).unwrap();
+        json["synths"][0]["id"] = serde_json::json!(256);
+        assert!(serde_json::from_value::<Project>(json).is_err());
+    }
+
     #[test]
     fn solo_is_saved_and_older_projects_default_to_unsoloed() {
         let mut p = example();

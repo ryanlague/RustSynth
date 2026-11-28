@@ -1,3 +1,4 @@
+mod config;
 mod demo;
 mod envelope;
 mod filter;

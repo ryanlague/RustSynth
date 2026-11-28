@@ -1,5 +1,5 @@
 use crate::{
-    envelope::ADSR,
+    envelope::Adsr,
     note::Note,
     waveform::{Noise, Waveform},
 };
@@ -12,7 +12,7 @@ pub(crate) struct Voice {
     waveform: Waveform,
     elapsed_samples: usize,
     note_off_sec: f64,
-    env: ADSR,
+    env: Adsr,
     noise: Noise,
 }
 
@@ -26,7 +26,7 @@ impl Voice {
             waveform,
             elapsed_samples: 0,
             note_off_sec: 0.0,
-            env: ADSR::new(0.0, 0.0, 1.0, 0.0),
+            env: Adsr::new(0.0, 0.0, 1.0, 0.0),
             noise: Noise::new(),
         }
     }
@@ -38,7 +38,7 @@ impl Voice {
         self.waveform = waveform;
     }
 
-    pub(crate) fn set_envelope(&mut self, env: ADSR) {
+    pub(crate) fn set_envelope(&mut self, env: Adsr) {
         self.env = env;
     }
 
@@ -112,7 +112,7 @@ impl Voice {
 
     pub(crate) fn transition(&mut self, note: &Note, global_amplitude: f64, sample_rate: u32) {
         self.frequency = note.frequency;
-        self.amplitude = note.amplitude * global_amplitude as f64;
+        self.amplitude = note.amplitude * global_amplitude;
 
         let elapsed = self.elapsed_samples as f64 / sample_rate as f64;
         self.note_off_sec = elapsed + note.duration_sec;
@@ -166,7 +166,7 @@ mod tests {
                 start_sec: 0.0,
                 duration_sec: 0.0,
                 amplitude: 0.5,
-                env: ADSR::new(0.0, 0.02, 0.0, 0.01),
+                env: Adsr::new(0.0, 0.02, 0.0, 0.01),
             };
             voice.start_held(&note, 0.25);
             let samples: Vec<_> = (0..1_440).map(|_| voice.next_sample(48_000)).collect();

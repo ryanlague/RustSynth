@@ -1,4 +1,4 @@
-use crate::{envelope::ADSR, note::Note, voice::Voice, waveform::Waveform};
+use crate::{envelope::Adsr, note::Note, voice::Voice, waveform::Waveform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum VoiceMode {
@@ -29,7 +29,8 @@ pub(crate) struct Synth {
     mode: VoiceMode,
     held_notes: Vec<Note>,
     live_notes: Vec<LiveNote>,
-    env: ADSR,
+    env: Adsr,
+    voice_limit_reached: bool,
 }
 
 impl Synth {
@@ -39,7 +40,7 @@ impl Synth {
         let mut voices = Vec::new();
 
         for _ in 0..voice_count {
-            voices.push(Voice::new(0.0, 0.0, waveform.clone()))
+            voices.push(Voice::new(0.0, 0.0, waveform))
         }
 
         Self {
@@ -47,8 +48,9 @@ impl Synth {
             next_voice: 0,
             mode,
             held_notes: Vec::new(),
-            live_notes: Vec::with_capacity(256),
-            env: ADSR::default(),
+            live_notes: Vec::with_capacity(crate::config::NOTE_ID_COUNT),
+            env: Adsr::default(),
+            voice_limit_reached: false,
         }
     }
 
@@ -58,7 +60,7 @@ impl Synth {
         }
     }
 
-    pub(crate) fn set_envelope(&mut self, env: ADSR) {
+    pub(crate) fn set_envelope(&mut self, env: Adsr) {
         self.env = env;
     }
 
@@ -75,13 +77,13 @@ impl Synth {
         self.voices.iter().any(|voice| voice.active)
     }
 
-    pub(crate) fn envelope(&self) -> ADSR {
+    pub(crate) fn envelope(&self) -> Adsr {
         self.env
     }
 
     fn allocate_voice(&mut self) -> usize {
         match self.mode {
-            VoiceMode::Monophonic | VoiceMode::Legato => return 0,
+            VoiceMode::Monophonic | VoiceMode::Legato => 0,
             VoiceMode::Polyphonic => {
                 let count = self.voices.len();
                 let mut selected = self.next_voice;
@@ -95,8 +97,11 @@ impl Synth {
                     }
                 }
 
+                if self.voices[selected].active {
+                    self.voice_limit_reached = true;
+                }
                 self.next_voice = (selected + 1) % count;
-                return selected;
+                selected
             }
         }
     }
@@ -196,7 +201,12 @@ impl Synth {
         }
     }
 
+    pub(crate) fn voice_limit_reached(&self) -> bool {
+        self.voice_limit_reached
+    }
+
     pub(crate) fn all_notes_off(&mut self, sample_rate: u32) {
+        self.voice_limit_reached = false;
         self.live_notes.clear();
         for voice in &mut self.voices {
             voice.release(sample_rate);
@@ -264,7 +274,21 @@ impl Synth {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config;
     use crate::demo::demo_1;
+
+    #[test]
+    fn polyphonic_voice_stealing_sets_a_visible_limit_flag() {
+        let mut synth = Synth::new(config::LIVE_VOICES, Waveform::Sine, VoiceMode::Polyphonic);
+        for id in 0..config::LIVE_VOICES as u8 {
+            synth.note_on(id, 440.0, 0.5, 0.25, 48000);
+        }
+        assert!(!synth.voice_limit_reached());
+        synth.note_on(config::LIVE_VOICES as u8, 660.0, 0.5, 0.25, 48000);
+        assert!(synth.voice_limit_reached());
+        synth.all_notes_off(48000);
+        assert!(!synth.voice_limit_reached());
+    }
 
     #[test]
     fn live_notes_hold_until_release_in_all_modes() {
@@ -413,7 +437,7 @@ mod tests {
         old_voice.release(1_000);
         let mut second = first.clone();
         second.frequency = 330.0;
-        second.env = ADSR::new(0.3, 0.2, 0.25, 0.8);
+        second.env = Adsr::new(0.3, 0.2, 0.25, 0.8);
         synth.set_envelope(second.env);
         let mut new_voice = Voice::new(0.0, 0.0, Waveform::Sine);
         new_voice.start_held(&second, 0.25);
@@ -439,7 +463,7 @@ mod tests {
             }
             let mut second = first.clone();
             second.frequency = 330.0;
-            second.env = ADSR::new(0.4, 0.2, 0.1, 0.5);
+            second.env = Adsr::new(0.4, 0.2, 0.1, 0.5);
             synth.set_envelope(second.env);
             synth.note_on(2, second.frequency, second.amplitude, 0.25, 1_000);
             if legato {
@@ -465,7 +489,7 @@ mod tests {
     #[test]
     fn scheduled_notes_use_their_own_envelopes() {
         let mut synth = Synth::new(1, Waveform::Sine, VoiceMode::Polyphonic);
-        synth.set_envelope(ADSR::new(1.0, 1.0, 0.0, 2.0));
+        synth.set_envelope(Adsr::new(1.0, 1.0, 0.0, 2.0));
         let note = demo_1().remove(0);
         let mut expected = Voice::new(0.0, 0.0, Waveform::Sine);
         expected.start(&note, 0.25);

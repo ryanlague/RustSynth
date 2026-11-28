@@ -28,8 +28,8 @@ impl ScopeCapture<'_> {
 
 impl Oscilloscope {
     pub(crate) fn new(sample_rate: u32) -> Self {
-        // Show 25 milliseconds at the output device's sample rate.
-        let sample_count = (sample_rate as usize / 40).max(2);
+        // Size the window using the output device’s actual sample rate.
+        let sample_count = (sample_rate as usize * crate::config::SCOPE_WINDOW_MS / 1_000).max(2);
         Self {
             buffer: Arc::new(Mutex::new(SampleBuffer {
                 // Extra history lets a triggered view start earlier without

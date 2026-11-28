@@ -1,4 +1,4 @@
-use crate::{envelope::ADSR, note::Note};
+use crate::{envelope::Adsr, note::Note};
 
 pub(crate) fn demo_1() -> Vec<Note> {
     // An A-minor phrase. Long anchor notes return between the shorter notes
@@ -28,7 +28,7 @@ pub(crate) fn demo_1() -> Vec<Note> {
             start_sec,
             duration_sec,
             amplitude,
-            env: ADSR::new(0.01, 0.1, 0.7, 0.2),
+            env: Adsr::new(0.01, 0.1, 0.7, 0.2),
         })
         .collect()
 }

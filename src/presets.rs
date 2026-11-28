@@ -1,4 +1,4 @@
-use crate::{envelope::ADSR, live_engine::SynthSettings, synth::VoiceMode, waveform::Waveform};
+use crate::{envelope::Adsr, live_engine::SynthSettings, synth::VoiceMode, waveform::Waveform};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SynthPreset {
@@ -18,7 +18,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             Sine,
             Polyphonic,
             0,
-            ADSR::default(),
+            Adsr::default(),
         ),
         (
             "Pluck",
@@ -26,7 +26,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             Triangle,
             Polyphonic,
             0,
-            ADSR::new(0.001, 0.22, 0.0, 0.08),
+            Adsr::new(0.001, 0.22, 0.0, 0.08),
         ),
         (
             "Soft pad",
@@ -34,7 +34,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             Sine,
             Polyphonic,
             0,
-            ADSR::new(0.45, 0.5, 0.75, 1.1),
+            Adsr::new(0.45, 0.5, 0.75, 1.1),
         ),
         (
             "Bass",
@@ -42,7 +42,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             Sawtooth,
             Monophonic,
             -2,
-            ADSR::new(0.004, 0.18, 0.55, 0.1),
+            Adsr::new(0.004, 0.18, 0.55, 0.1),
         ),
         (
             "Lead",
@@ -50,7 +50,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             Square,
             Legato,
             1,
-            ADSR::new(0.008, 0.12, 0.65, 0.16),
+            Adsr::new(0.008, 0.12, 0.65, 0.16),
         ),
         (
             "Kick",
@@ -58,7 +58,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             Kick,
             Polyphonic,
             -2,
-            ADSR::new(0.001, 0.32, 0.0, 0.12),
+            Adsr::new(0.001, 0.32, 0.0, 0.12),
         ),
         (
             "Hi-hat",
@@ -66,7 +66,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             WhiteNoise,
             Polyphonic,
             0,
-            ADSR::new(0.0, 0.04, 0.0, 0.01),
+            Adsr::new(0.0, 0.04, 0.0, 0.01),
         ),
         (
             "Snare",
@@ -74,7 +74,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             WhiteNoise,
             Polyphonic,
             0,
-            ADSR::new(0.001, 0.16, 0.0, 0.04),
+            Adsr::new(0.001, 0.16, 0.0, 0.04),
         ),
         (
             "Noise tom",
@@ -82,7 +82,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             FilteredNoise,
             Polyphonic,
             0,
-            ADSR::new(0.001, 0.24, 0.0, 0.08),
+            Adsr::new(0.001, 0.24, 0.0, 0.08),
         ),
     ]
     .map(

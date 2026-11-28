@@ -1,3 +1,4 @@
+use crate::config;
 pub(crate) struct Metronome {
     sample_rate: u32,
     enabled: bool,
@@ -47,9 +48,14 @@ impl Metronome {
         if self.next_beat < beats && position >= beat_sample {
             if self.enabled {
                 self.accent = self.next_beat == 0;
-                self.frequency = if self.accent { 1760.0 } else { 1175.0 };
+                self.frequency = if self.accent {
+                    config::CLICK_ACCENT_FREQUENCY_HZ
+                } else {
+                    config::CLICK_FREQUENCY_HZ
+                };
                 self.elapsed = 0;
-                self.remaining = (f64::from(self.sample_rate) * 0.015).ceil() as usize;
+                self.remaining =
+                    (f64::from(self.sample_rate) * config::CLICK_DURATION_SEC).ceil() as usize;
             }
             self.next_beat += 1;
         }
@@ -62,7 +68,14 @@ impl Metronome {
             / f64::from(self.sample_rate);
         self.elapsed += 1;
         self.remaining -= 1;
-        phase.sin() * gain * gain * if self.accent { 0.16 } else { 0.12 }
+        phase.sin()
+            * gain
+            * gain
+            * if self.accent {
+                config::CLICK_ACCENT_AMPLITUDE
+            } else {
+                config::CLICK_AMPLITUDE
+            }
     }
 }
 

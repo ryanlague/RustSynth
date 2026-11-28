@@ -1,3 +1,4 @@
+use crate::config;
 use eframe::egui::Key;
 
 use crate::synth_event::SynthEvent;
@@ -21,8 +22,8 @@ impl Keys {
         if pressed && !repeat && !*held {
             *held = true;
             let pitch = match (shift, control) {
-                (true, false) => id + 12,
-                (false, true) => id - 12,
+                (true, false) => id + config::SEMITONES_PER_OCTAVE,
+                (false, true) => id - config::SEMITONES_PER_OCTAVE,
                 _ => id,
             };
             Some(SynthEvent::On { id, pitch })

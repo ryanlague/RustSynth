@@ -67,11 +67,11 @@ The toggle affects only the display; chords may still move as higher notes shift
 relative to the reference. With no suitable trigger, the view uses the latest samples.
 
 While navigating a UI control, musical shortcuts are paused. Key releases still
-work. Click the play area to return to musical keyboard input. Escape dismisses
+work. Close the modal to return to musical keyboard input. Escape dismisses
 an open selector; otherwise, while playing, it closes the window. You can also
 close the window with its close button.
 
-Live mode starts with sine waves in polyphonic mode. Live keys and each loop track have independent pools of eight voices, all using
+Live mode starts with sine waves in polyphonic mode. Live keys and each loop track have independent pools of four voices, all using
 their linked synth’s voice mode. Waveform and envelope controls apply only to the
 selected synth and its linked tracks. Initial waveform
 and voice mode are chosen in `src/main.rs`; audio setup is in `src/live.rs`.
@@ -186,18 +186,19 @@ clock without restarting it. Each row has **Record**, **Mute**, **Volume**, and
 **Delete** controls. Muted tracks keep their place, and recording one track leaves
 other takes playing. If multiple tracks are armed, they record the same live input
 on the next boundary. Delete removes only that track and lets its release tails
-fade out. Track numbers are stable and are not reused after deletion. The track
-list scrolls; there is no fixed track-count limit, subject to available CPU/memory.
+fade out. Track and synth IDs use `u8` (1–255). Deleted track IDs can be reused; adding
+a track or synth when all IDs are occupied shows a message instead of wrapping or
+panicking. The track list scrolls; practical limits depend on CPU and memory.
 New track storage is prepared on the UI thread, and deleted storage is reclaimed
 there after its release tails finish.
 
-Tempo and length stay fixed while running. The progress bar follows the audio
+Tempo can change while running; loop length in beats is editable while stopped. The progress bar follows the audio
 sample clock. The first version records notes only, with your actual timing;
 there is no quantization or overdubbing within a track. The click is never recorded. You can play
 live over the loop; releasing a live key does not release its loop counterpart.
 Notes held at the recording boundary get recorded releases, and the monitored
 live take releases as playback begins. Release tails can overlap loop passes.
-Takes have a bounded capacity of 16,384 incoming events plus space to finish held
+Takes have a bounded capacity of 1,024 incoming events plus space to finish held
 notes. Additional presses beyond that limit are omitted from the recording.
 Closing the window stops both instruments and the click.
 
@@ -241,3 +242,28 @@ Project format version 2 stores `position_beats` for each note event. The existi
 
 The main view displays save/load results. Loading leaves the loop stopped; press
 **Play** to hear the loaded recording.
+
+## Resource limits
+
+The main build targets smaller computers: four voices per live synth/track and
+1,024 recording events plus 256 reserved release slots per track. Event buffers
+reserve about 20 KiB per track instead of the previous 260 KiB. Track and synth
+IDs use one byte each, with at most 255 of each; exhausted IDs show an error
+instead of wrapping or panicking. Deleted track IDs can be reused.
+
+Four simultaneous notes fit in each voice pool; further notes steal voices and
+show a voice-limit error in the main view. Project validation errors identify the
+setting and its allowed range; ID exhaustion and recording overflow are also
+shown as errors. Editor controls prevent values outside their allowed ranges.
+Additional recording presses are omitted when the event limit is reached; the
+track shows a **Recording full** error until a new take is started.
+Projects exceeding the recording capacity are rejected on load. The saved
+`dammit.rustsynth.json` recording fits these limits. The WAV demo retains eight
+voices and its existing behavior.
+
+Use `cargo run --release` for optimized playback. Release builds enable thin
+link-time optimization and a single code-generation unit. Oscilloscope processing
+checks solo status once per sample rather than rescanning all tracks for each
+track. These reductions are not a hardware performance guarantee: the current
+CPAL/egui desktop application requires an OS, audio device, and graphics support.
+A microcontroller port would need a separate audio/UI backend.

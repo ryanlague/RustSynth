@@ -1,9 +1,10 @@
+use crate::config;
 use std::sync::mpsc::Sender;
 
 use eframe::egui::{self, Event, Key};
 
 use crate::{
-    envelope::ADSR,
+    envelope::Adsr,
     keyboard::Keys,
     live_engine::{Instrument, LoopMonitor, LoopStatus, LoopTrack, SynthSettings},
     looper::{LoopSettings, LoopState},
@@ -16,12 +17,15 @@ use crate::{
 
 type NamedSynth = crate::project::ProjectSynth;
 
+type SaveReply = Result<Box<crate::project::Project>, String>;
+type PendingSave = (String, std::sync::mpsc::Receiver<SaveReply>);
+
 struct SynthApp {
     sender: Sender<SynthEvent>,
     keys: Keys,
     waveform: Waveform,
     voice_mode: VoiceMode,
-    env: ADSR,
+    env: Adsr,
     octave_shift: i8,
     focused: bool,
     show_how_to: bool,
@@ -34,17 +38,13 @@ struct SynthApp {
     loop_status: LoopStatus,
     loop_settings: LoopSettings,
     click_enabled: bool,
-    next_track_id: u64,
     synths: Vec<NamedSynth>,
-    selected_synth: u64,
-    selected_track: Option<u64>,
-    next_synth_id: u64,
+    selected_synth: u8,
+    selected_track: Option<u8>,
     project_path: String,
     project_message: String,
-    pending_save: Option<(
-        String,
-        std::sync::mpsc::Receiver<Result<Box<crate::project::Project>, String>>,
-    )>,
+    project_error: bool,
+    pending_save: Option<PendingSave>,
     pending_load: Option<std::sync::mpsc::Receiver<Box<crate::live_engine::LiveEngine>>>,
 }
 
@@ -54,7 +54,7 @@ impl SynthApp {
         waveform: Waveform,
         voice_mode: VoiceMode,
         scope: Oscilloscope,
-        env: ADSR,
+        env: Adsr,
     ) -> Self {
         Self {
             sender,
@@ -74,7 +74,6 @@ impl SynthApp {
             loop_status: LoopStatus::default(),
             loop_settings: LoopSettings::default(),
             click_enabled: true,
-            next_track_id: 2,
             synths: vec![NamedSynth {
                 id: 1,
                 name: "Synth 1".into(),
@@ -87,9 +86,9 @@ impl SynthApp {
             }],
             selected_synth: 1,
             selected_track: None,
-            next_synth_id: 2,
             project_path: "saved_projects/recording.rustsynth.json".into(),
             project_message: String::new(),
+            project_error: false,
             pending_save: None,
             pending_load: None,
         }
@@ -102,13 +101,18 @@ impl SynthApp {
                     self.project_message = match result.and_then(|p| p.write(path)) {
                         Ok(()) => {
                             self.show_project = false;
+                            self.project_error = false;
                             format!("Saved {path}")
                         }
-                        Err(e) => format!("Save failed: {e}"),
+                        Err(e) => {
+                            self.project_error = true;
+                            format!("Save failed: {e}")
+                        }
                     };
                     self.pending_save = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.project_error = true;
                     self.project_message = "Audio disconnected".into();
                     self.pending_save = None;
                 }
@@ -120,6 +124,7 @@ impl SynthApp {
                 Ok(old_engine) => {
                     drop(old_engine);
                     self.pending_load = None;
+                    self.project_error = false;
                     self.project_message = format!(
                         "Loaded {} tracks. Press Play to hear the recording.",
                         self.loop_monitor.read_tracks().len()
@@ -128,6 +133,7 @@ impl SynthApp {
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.pending_load = None;
+                    self.project_error = true;
                     self.project_message = "Audio disconnected".into();
                 }
                 Err(_) => {}
@@ -137,7 +143,7 @@ impl SynthApp {
     fn save_project(&mut self) {
         use crate::project::{Project, ProjectTrack};
         let project = Box::new(Project {
-            version: 2,
+            version: config::PROJECT_FORMAT_VERSION,
             sample_rate: self.loop_status.sample_rate,
             settings: self.loop_settings,
             click_enabled: self.click_enabled,
@@ -153,7 +159,7 @@ impl SynthApp {
                     muted: t.muted,
                     solo: t.solo,
                     volume: t.volume,
-                    events: Vec::with_capacity(16_640),
+                    events: Vec::with_capacity(config::RECORDING_CAPACITY),
                 })
                 .collect(),
         });
@@ -164,8 +170,10 @@ impl SynthApp {
             .is_ok()
         {
             self.pending_save = Some((self.project_path.clone(), receiver));
+            self.project_error = false;
             self.project_message = "Saving…".into();
         } else {
+            self.project_error = true;
             self.project_message = "Audio disconnected".into();
         }
     }
@@ -182,8 +190,6 @@ impl SynthApp {
         self.loop_monitor.replace_tracks(&project);
         self.loop_settings = project.settings;
         self.click_enabled = project.click_enabled;
-        self.next_track_id = project.tracks.iter().map(|t| t.id).max().unwrap_or(0) + 1;
-        self.next_synth_id = project.synths.iter().map(|s| s.id).max().unwrap() + 1;
         self.selected_synth = project.selected_synth;
         let settings = project
             .synths
@@ -197,6 +203,7 @@ impl SynthApp {
         self.octave_shift = settings.octave_shift;
         self.synths = project.synths;
         self.pending_load = Some(receiver);
+        self.project_error = false;
         self.project_message = "Loading…".into();
         Ok(())
     }
@@ -215,10 +222,10 @@ impl SynthApp {
             if ui
                 .add_enabled(stopped, egui::Button::new("Load project"))
                 .clicked()
+                && let Err(e) = self.load_project()
             {
-                if let Err(e) = self.load_project() {
-                    self.project_message = format!("Load failed: {e}");
-                }
+                self.project_error = true;
+                self.project_message = format!("Load failed: {e}");
             }
             if !stopped {
                 ui.weak("Stop playback to save or load.");
@@ -226,7 +233,14 @@ impl SynthApp {
         });
         ui.weak("Loading replaces the current session. Save it first if you want to keep it.");
         if !self.project_message.is_empty() {
-            ui.label(&self.project_message);
+            ui.colored_label(
+                if self.project_error {
+                    ui.visuals().error_fg_color
+                } else {
+                    ui.visuals().text_color()
+                },
+                &self.project_message,
+            );
         }
     }
 
@@ -244,7 +258,7 @@ impl SynthApp {
             .settings = settings;
     }
 
-    fn select_synth(&mut self, id: u64) {
+    fn select_synth(&mut self, id: u8) {
         if self.selected_synth == id {
             return;
         }
@@ -267,8 +281,11 @@ impl SynthApp {
     }
 
     fn add_synth(&mut self) {
-        let id = self.next_synth_id;
-        self.next_synth_id = id.checked_add(1).expect("Synth ID exhausted");
+        let Some(id) = (1..=u8::MAX).find(|id| !self.synths.iter().any(|s| s.id == *id)) else {
+            self.project_error = true;
+            self.project_message = "Cannot add synth: all 255 synth IDs are in use.".into();
+            return;
+        };
         let settings = SynthSettings {
             octave_shift: self.octave_shift,
             waveform: self.waveform,
@@ -327,7 +344,11 @@ impl SynthApp {
             ui.label("Octave shift");
             let mut shift = self.octave_shift;
             if ui
-                .add(egui::DragValue::new(&mut shift).range(-3..=3).speed(0.1))
+                .add(
+                    egui::DragValue::new(&mut shift)
+                        .range(config::MIN_OCTAVE_SHIFT..=config::MAX_OCTAVE_SHIFT)
+                        .speed(0.1),
+                )
                 .changed()
             {
                 self.set_octave_shift(shift);
@@ -397,7 +418,7 @@ impl SynthApp {
     }
 
     fn set_octave_shift(&mut self, shift: i8) {
-        let shift = shift.clamp(-3, 3);
+        let shift = shift.clamp(config::MIN_OCTAVE_SHIFT, config::MAX_OCTAVE_SHIFT);
         if shift != self.octave_shift {
             self.octave_shift = shift;
             self.remember_synth_settings();
@@ -422,7 +443,7 @@ impl SynthApp {
         }
     }
 
-    fn set_envelope(&mut self, env: ADSR) {
+    fn set_envelope(&mut self, env: Adsr) {
         if self.env != env {
             self.env = env;
             self.remember_synth_settings();
@@ -439,7 +460,7 @@ impl SynthApp {
         let mut changed = false;
         changed |= ui
             .add(
-                egui::Slider::new(&mut attack, 0.0..=2.0)
+                egui::Slider::new(&mut attack, 0.0..=config::MAX_ATTACK_SEC)
                     .text("Attack")
                     .suffix(" s")
                     .max_decimals(3),
@@ -447,7 +468,7 @@ impl SynthApp {
             .changed();
         changed |= ui
             .add(
-                egui::Slider::new(&mut decay, 0.0..=2.0)
+                egui::Slider::new(&mut decay, 0.0..=config::MAX_DECAY_SEC)
                     .text("Decay")
                     .suffix(" s")
                     .max_decimals(3),
@@ -462,7 +483,7 @@ impl SynthApp {
             .changed();
         changed |= ui
             .add(
-                egui::Slider::new(&mut release, 0.0..=3.0)
+                egui::Slider::new(&mut release, 0.0..=config::MAX_RELEASE_SEC)
                     .text("Release")
                     .suffix(" s")
                     .max_decimals(3),
@@ -470,7 +491,7 @@ impl SynthApp {
             .changed();
         ui.weak("Held notes keep their envelope. Legato keeps it for the connected phrase.");
         if changed {
-            self.set_envelope(ADSR::new(attack, decay, sustain, release));
+            self.set_envelope(Adsr::new(attack, decay, sustain, release));
         }
     }
 
@@ -480,14 +501,14 @@ impl SynthApp {
         }
     }
 
-    fn select_track(&mut self, id: u64) {
+    fn select_track(&mut self, id: u8) {
         if let Some(track) = self.loop_monitor.read_tracks().iter().find(|t| t.id == id) {
             self.select_synth(track.synth_id);
             self.selected_track = Some(id);
         }
     }
 
-    fn arm_track(&mut self, id: u64) {
+    fn arm_track(&mut self, id: u8) {
         self.select_track(id);
         if self.loop_status.state != LoopState::Stopped {
             let _ = self.sender.send(SynthEvent::ArmTrack(id));
@@ -495,8 +516,12 @@ impl SynthApp {
     }
 
     fn add_track(&mut self) {
-        let id = self.next_track_id;
-        self.next_track_id = id.checked_add(1).expect("Track ID exhausted");
+        let tracks = self.loop_monitor.read_tracks();
+        let Some(id) = (1..=u8::MAX).find(|id| !tracks.iter().any(|t| t.id == *id)) else {
+            self.project_error = true;
+            self.project_message = "Cannot add track: all 255 track IDs are in use.".into();
+            return;
+        };
         // Allocate voices and recording storage here, outside the audio callback.
         let mut track = LoopTrack::new(
             id,
@@ -537,6 +562,10 @@ impl SynthApp {
                                 LoopState::Stopped => "Stopped",
                             };
                             ui.weak(state);
+                            if track.recording_full {
+                                ui.colored_label(ui.visuals().error_fg_color, "Recording full")
+                                    .on_hover_text("Recording capacity reached. Some note presses were not recorded. Start a new take to clear this warning.");
+                            }
                             let previous_synth = track.synth_id;
                             let name = self
                                 .synths
@@ -634,7 +663,7 @@ impl SynthApp {
             if ui
                 .add(
                     egui::DragValue::new(&mut self.loop_settings.bpm)
-                        .range(30.0..=300.0)
+                        .range(config::MIN_BPM..=config::MAX_BPM)
                         .speed(0.1)
                         .max_decimals(1),
                 )
@@ -644,7 +673,10 @@ impl SynthApp {
             }
             ui.add_enabled_ui(stopped, |ui| {
                 ui.label("Beats");
-                ui.add(egui::DragValue::new(&mut self.loop_settings.beats).range(1..=64));
+                ui.add(
+                    egui::DragValue::new(&mut self.loop_settings.beats)
+                        .range(config::MIN_LOOP_BEATS..=config::MAX_LOOP_BEATS),
+                );
             });
             if ui.checkbox(&mut self.click_enabled, "Click").changed() {
                 let _ = self.sender.send(SynthEvent::SetClick(self.click_enabled));
@@ -783,7 +815,9 @@ impl SynthApp {
         let mut edited_synth = self.selected_synth;
         self.scope
             .snapshot(&mut self.scope_samples, self.trigger_enabled);
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        ctx.request_repaint_after(std::time::Duration::from_millis(
+            config::UI_REPAINT_INTERVAL_MS,
+        ));
 
         egui::TopBottomPanel::top("app_header").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -876,15 +910,18 @@ impl SynthApp {
             }
             ui.add_space(16.0);
             ui.horizontal(|ui| {
-                ui.weak("Live output · 25 ms · 4× display gain");
+                ui.weak(format!("Live output · {} ms · {}× display gain", config::SCOPE_WINDOW_MS, config::SCOPE_DISPLAY_GAIN));
                 ui.checkbox(&mut self.trigger_enabled, "Stabilize")
                     .on_hover_text("Align the display to the lowest sounding voice, including release tails. Chords may still move. This does not change the audio.");
             });
             waveform_preview(ui, &self.scope_samples);
             ui.add_space(12.0);
             self.loop_controls(ui);
+            if self.loop_status.voice_limit_reached {
+                ui.colored_label(ui.visuals().error_fg_color, format!("Voice limit reached ({} voices per synth/track). Earlier notes were replaced.", config::LIVE_VOICES));
+            }
             if !self.project_message.is_empty() {
-                ui.label(&self.project_message);
+                ui.colored_label(if self.project_error { ui.visuals().error_fg_color } else { ui.visuals().text_color() }, &self.project_message);
             }
             });
         });
@@ -978,7 +1015,7 @@ fn waveform_preview(ui: &mut egui::Ui, samples: &[f32]) {
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 76.0), egui::Sense::hover());
     let color = ui.visuals().selection.bg_fill;
-    // Fixed gain preserves visible attack/release and relative loudness.
+    // Display gain preserves visible attack/release and relative loudness.
     // Only the display is clipped; playback samples are untouched.
     let points = samples
         .iter()
@@ -987,7 +1024,9 @@ fn waveform_preview(ui: &mut egui::Ui, samples: &[f32]) {
             let progress = index as f32 / (samples.len() - 1) as f32;
             egui::pos2(
                 rect.left() + progress * rect.width(),
-                rect.center().y - (sample * 4.0).clamp(-1.0, 1.0) * (rect.height() * 0.45),
+                rect.center().y
+                    - (sample * config::SCOPE_DISPLAY_GAIN).clamp(-1.0, 1.0)
+                        * (rect.height() * 0.45),
             )
         })
         .collect();
@@ -1004,7 +1043,7 @@ pub(crate) fn run(
     waveform: Waveform,
     voice_mode: VoiceMode,
     scope: Oscilloscope,
-    env: ADSR,
+    env: Adsr,
     loop_monitor: LoopMonitor,
 ) {
     let options = eframe::NativeOptions {
@@ -1030,6 +1069,42 @@ pub(crate) fn run(
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn exhausted_byte_ids_report_errors_and_deleted_track_ids_are_reusable() {
+        let (sender, receiver) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(48000),
+            Adsr::default(),
+        );
+        let settings = app.synths[0].settings;
+        app.synths = (1..=u8::MAX)
+            .map(|id| NamedSynth {
+                id,
+                name: format!("Synth {id}"),
+                settings,
+            })
+            .collect();
+        app.add_synth();
+        assert!(app.project_message.contains("255 synth IDs"));
+        assert!(receiver.try_recv().is_err());
+        for id in 2..=u8::MAX {
+            app.loop_monitor.register_track(id);
+        }
+        app.add_track();
+        assert!(app.project_message.contains("255 track IDs"));
+        assert!(receiver.try_recv().is_err());
+        app.loop_monitor.remove_track(128);
+        app.add_track();
+        assert!(matches!(
+            receiver.try_recv().unwrap(),
+            SynthEvent::AddTrack(_)
+        ));
+        assert_eq!(app.loop_monitor.read_tracks().last().unwrap().id, 128);
+    }
 
     #[test]
     fn loading_from_the_modal_updates_tracks_closes_help_and_reports_success() {
@@ -1060,7 +1135,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48000),
-            ADSR::default(),
+            Adsr::default(),
         );
         app.loop_monitor = monitor;
         app.show_project = true;
@@ -1113,7 +1188,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48000),
-            ADSR::default(),
+            Adsr::default(),
         );
         let ctx = egui::Context::default();
         draw(&mut app, &ctx, vec![]);
@@ -1146,7 +1221,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48000),
-            ADSR::default(),
+            Adsr::default(),
         );
         app.add_synth();
         app.set_waveform(Waveform::Triangle);
@@ -1186,7 +1261,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48000),
-            ADSR::default(),
+            Adsr::default(),
         );
         let ctx = egui::Context::default();
         draw(&mut app, &ctx, vec![]);
@@ -1212,7 +1287,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48000),
-            ADSR::default(),
+            Adsr::default(),
         );
         app.add_synth();
         app.set_waveform(Waveform::Triangle);
@@ -1249,7 +1324,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         let ctx = egui::Context::default();
         draw(&mut app, &ctx, vec![]);
@@ -1273,7 +1348,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         let bass = synth_presets()
             .into_iter()
@@ -1317,7 +1392,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         let ctx = egui::Context::default();
         draw(&mut app, &ctx, vec![]);
@@ -1339,7 +1414,7 @@ mod tests {
         assert!(receiver.try_recv().is_err());
         let output = draw(&mut app, &ctx, vec![]);
         text_position(&output, "Snare");
-        app.set_envelope(ADSR::new(0.02, 0.3, 0.4, 0.5));
+        app.set_envelope(Adsr::new(0.02, 0.3, 0.4, 0.5));
         let output = draw(&mut app, &ctx, vec![]);
         text_position(&output, "Custom");
     }
@@ -1359,7 +1434,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         app.loop_monitor = monitor;
         let ctx = egui::Context::default();
@@ -1384,10 +1459,10 @@ mod tests {
             .iter()
             .rev()
             .find_map(|shape| {
-                if let egui::Shape::Text(text) = &shape.shape {
-                    if text.galley.job.text == "Noise" {
-                        return Some(text.pos + text.galley.size() * 0.5);
-                    }
+                if let egui::Shape::Text(text) = &shape.shape
+                    && text.galley.job.text == "Noise"
+                {
+                    return Some(text.pos + text.galley.size() * 0.5);
                 }
                 None
             })
@@ -1430,7 +1505,7 @@ mod tests {
     }
 
     #[test]
-    fn add_record_mute_and_delete_controls_use_stable_track_ids() {
+    fn add_record_mute_and_delete_preserve_existing_ids_and_reuse_deleted_ids() {
         let (sender, receiver) = mpsc::channel();
         let monitor = LoopMonitor::default();
         let mut engine = crate::live_engine::LiveEngine::new(
@@ -1444,7 +1519,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         app.loop_monitor = monitor;
         let ctx = egui::Context::default();
@@ -1502,7 +1577,7 @@ mod tests {
         engine.handle(receiver.try_recv().unwrap());
         engine.publish_status();
         let output = draw(&mut app, &ctx, vec![]);
-        text_position(&output, "Track 3");
+        text_position(&output, "Track 1");
     }
 
     fn key(key: Key, pressed: bool) -> Event {
@@ -1523,7 +1598,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         let mut event = key(Key::L, true);
         if let Event::Key { modifiers, .. } = &mut event {
@@ -1553,7 +1628,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         app.loop_monitor = monitor;
         let ctx = egui::Context::default();
@@ -1601,7 +1676,7 @@ mod tests {
             Waveform::Triangle,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         assert_eq!(app.waveform, Waveform::Triangle);
         app.set_waveform(Waveform::Triangle);
@@ -1638,7 +1713,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         app.handle_input(&[key(Key::A, true)], true, false);
         assert!(matches!(
@@ -1664,7 +1739,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         app.handle_input(&[key(Key::A, true)], true, false);
         receiver.try_recv().unwrap();
@@ -1695,10 +1770,10 @@ mod tests {
             .shapes
             .iter()
             .find_map(|clipped| {
-                if let egui::Shape::Text(text) = &clipped.shape {
-                    if text.galley.job.text == label {
-                        return Some(text.pos + text.galley.size() * 0.5);
-                    }
+                if let egui::Shape::Text(text) = &clipped.shape
+                    && text.galley.job.text == label
+                {
+                    return Some(text.pos + text.galley.size() * 0.5);
                 }
                 None
             })
@@ -1724,7 +1799,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         let ctx = egui::Context::default();
         draw(&mut app, &ctx, vec![]);
@@ -1758,7 +1833,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             scope.clone(),
-            ADSR::default(),
+            Adsr::default(),
         );
         let ctx = egui::Context::default();
         scope.capture(&[0.1, -0.1, 0.05, -0.05], 1);
@@ -1770,10 +1845,11 @@ mod tests {
                 .shapes
                 .iter()
                 .find_map(|shape| {
-                    if let egui::Shape::Path(path) = &shape.shape {
-                        if !path.closed && path.points.len() == 4 {
-                            return Some(path.points.clone());
-                        }
+                    if let egui::Shape::Path(path) = &shape.shape
+                        && !path.closed
+                        && path.points.len() == 4
+                    {
+                        return Some(path.points.clone());
                     }
                     None
                 })
@@ -1796,7 +1872,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Polyphonic,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         let ctx = egui::Context::default();
         draw(&mut app, &ctx, vec![]);
@@ -1813,7 +1889,7 @@ mod tests {
     fn envelope_controls_start_from_the_supplied_setting_and_send_slider_changes() {
         for label in ["Attack", "Decay", "Sustain", "Release"] {
             let (sender, receiver) = mpsc::channel();
-            let initial = ADSR::new(0.15, 0.25, 0.5, 0.75);
+            let initial = Adsr::new(0.15, 0.25, 0.5, 0.75);
             let mut app = SynthApp::new(
                 sender,
                 Waveform::Sine,
@@ -1855,7 +1931,7 @@ mod tests {
             Waveform::Sine,
             VoiceMode::Legato,
             Oscilloscope::new(48_000),
-            ADSR::default(),
+            Adsr::default(),
         );
         app.set_voice_mode(VoiceMode::Legato);
         assert!(receiver.try_recv().is_err());
