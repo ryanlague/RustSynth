@@ -189,17 +189,89 @@ fn output_plan(
     })
 }
 
+fn available_default<'a>(
+    choices: &'a [OutputChoice],
+    selected: Option<&str>,
+    system: Option<&str>,
+) -> Result<&'a OutputChoice, String> {
+    selected
+        .into_iter()
+        .chain(system)
+        .find_map(|id| {
+            choices
+                .iter()
+                .find(|device| device.id == id && device.channels > 0)
+        })
+        .or_else(|| choices.iter().find(|device| device.channels > 0))
+        .ok_or_else(|| "No usable audio output is available. Connect a device and refresh.".into())
+}
+
+fn fallback_missing_devices(
+    mixer: &mut MixerConfig,
+    choices: &[OutputChoice],
+    default: &OutputChoice,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for bus in &mut mixer.buses {
+        let missing = bus
+            .device
+            .as_ref()
+            .filter(|id| {
+                !choices
+                    .iter()
+                    .any(|device| &device.id == *id && device.channels > 0)
+            })
+            .cloned();
+        if let Some(id) = missing {
+            warnings.push(format!(
+                "{}: output {id} is unavailable; using Default ({}) instead.",
+                bus.name, default.name
+            ));
+            bus.device = None;
+        }
+        if bus.device.is_none() {
+            let invalid_channels = bus
+                .outputs
+                .iter()
+                .flatten()
+                .any(|channel| usize::from(*channel) > default.channels);
+            if default.channels == 1 && bus.kind == crate::mixer::BusKind::Stereo {
+                let connected = bus.outputs.iter().any(Option::is_some);
+                bus.kind = crate::mixer::BusKind::Mono;
+                bus.outputs = [connected.then_some(1), None];
+                warnings.push(format!(
+                    "{}: adapted to mono on {}.",
+                    bus.name, default.name
+                ));
+            } else if invalid_channels {
+                bus.outputs = [
+                    Some(1),
+                    (bus.kind == crate::mixer::BusKind::Stereo && default.channels > 1)
+                        .then_some(2),
+                ];
+                warnings.push(format!(
+                    "{}: reset unavailable channel assignments for {}.",
+                    bus.name, default.name
+                ));
+            }
+        }
+    }
+    warnings
+}
+
 pub(crate) struct AudioOutput {
     devices: Vec<Device>,
     selected: Option<String>,
     name: String,
     streams: Vec<cpal::Stream>,
     active_devices: Vec<String>,
+    reconnect_pending: bool,
     buffers: Vec<(String, Arc<crate::output_buffer::OutputBuffer>)>,
     active: Arc<AtomicBool>,
     renderer: Arc<Mutex<Renderer>>,
     stream_error: Arc<Mutex<Option<String>>>,
     error: Option<String>,
+    warnings: Vec<String>,
     sample_rate: u32,
     applied: Option<MixerConfig>,
     attempted: Option<MixerConfig>,
@@ -228,6 +300,7 @@ impl AudioOutput {
             name: "No output selected".into(),
             streams: Vec::new(),
             active_devices: Vec::new(),
+            reconnect_pending: false,
             buffers: Vec::new(),
             active: Arc::new(AtomicBool::new(false)),
             renderer: Arc::new(Mutex::new(Renderer {
@@ -237,6 +310,7 @@ impl AudioOutput {
             })),
             stream_error: Arc::new(Mutex::new(None)),
             error: None,
+            warnings: Vec::new(),
             sample_rate,
             applied: None,
             attempted: None,
@@ -283,6 +357,38 @@ impl AudioOutput {
             Err(error) => self.error = Some(format!("Cannot list audio outputs: {error}")),
         }
     }
+    pub fn refresh_routes(&mut self, mixer: &mut MixerConfig) -> Result<(), String> {
+        self.refresh();
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        let system = cpal::default_host()
+            .default_output_device()
+            .and_then(|device| device.id().ok())
+            .map(|id| id.to_string());
+        let choices = self.choices();
+        let default = available_default(&choices, self.selected.as_deref(), system.as_deref())?;
+        let mut warnings = Vec::new();
+        if self.selected.as_deref() != Some(default.id.as_str()) {
+            warnings.push(format!(
+                "Previous default output is unavailable; using {}.",
+                default.name
+            ));
+            self.selected = Some(default.id.clone());
+            self.name = default.name.clone();
+        }
+        warnings.extend(fallback_missing_devices(mixer, &choices, default));
+        for warning in warnings {
+            if !self.warnings.contains(&warning) {
+                self.warnings.push(warning);
+            }
+        }
+        // Refresh also reconnects devices that returned under the same ID.
+        self.applied = None;
+        self.attempted = None;
+        self.reconnect_pending = true;
+        Ok(())
+    }
     pub fn choices(&self) -> Vec<OutputChoice> {
         self.devices
             .iter()
@@ -324,7 +430,7 @@ impl AudioOutput {
             }
         }
     }
-    pub fn show(&mut self, ui: &mut eframe::egui::Ui, mixer: &MixerConfig) -> Option<usize> {
+    pub fn show(&mut self, ui: &mut eframe::egui::Ui, mixer: &mut MixerConfig) -> Option<usize> {
         if let Some(error) = self.stream_error.lock().unwrap().take() {
             self.error = Some(error);
         }
@@ -370,10 +476,21 @@ impl AudioOutput {
                 .button("Refresh")
                 .on_hover_text("Find connected audio outputs, including Bluetooth speakers")
                 .clicked()
+                && let Err(error) = self.refresh_routes(mixer)
             {
-                self.refresh();
+                self.error = Some(error);
             }
         });
+        if !self.warnings.is_empty() {
+            let color = eframe::egui::Color32::from_rgb(235, 190, 90);
+            ui.colored_label(color, "Output routing warnings");
+            for warning in &self.warnings {
+                ui.colored_label(color, warning);
+            }
+            if ui.small_button("Dismiss warnings").clicked() {
+                self.warnings.clear();
+            }
+        }
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
@@ -472,7 +589,7 @@ impl AudioOutput {
             .iter()
             .map(|device| device.id.clone())
             .collect();
-        if !force && ids == self.active_devices {
+        if !force && !self.reconnect_pending && ids == self.active_devices {
             let mut state = self.renderer.lock().unwrap();
             let Renderer {
                 engine, receiver, ..
@@ -621,6 +738,7 @@ impl AudioOutput {
             self.active = gate;
             self.active_devices = ids;
         }
+        self.reconnect_pending = false;
         self.channels = plan.channels;
         self.applied = Some(mixer);
         self.attempted = None;
@@ -862,6 +980,118 @@ mod tests {
         super::stream_config(supported, config::OUTPUT_DEVICE_BUFFER_FRAMES)
     }
     #[test]
+    fn default_selection_keeps_a_usable_app_choice_before_system_fallback() {
+        let choices = vec![
+            OutputChoice {
+                id: "app".into(),
+                name: "Chosen speaker".into(),
+                channels: 2,
+            },
+            OutputChoice {
+                id: "system".into(),
+                name: "System speaker".into(),
+                channels: 2,
+            },
+            OutputChoice {
+                id: "unsupported".into(),
+                name: "Unavailable speaker".into(),
+                channels: 0,
+            },
+        ];
+        assert_eq!(
+            available_default(&choices, Some("app"), Some("system"))
+                .unwrap()
+                .id,
+            "app"
+        );
+        assert_eq!(
+            available_default(&choices, Some("missing"), Some("system"))
+                .unwrap()
+                .id,
+            "system"
+        );
+        assert_eq!(
+            available_default(&choices, Some("unsupported"), None)
+                .unwrap()
+                .id,
+            "app"
+        );
+        assert!(available_default(&choices[2..], None, None).is_err());
+    }
+
+    #[test]
+    fn a_disconnected_bus_stays_disconnected_during_mono_fallback() {
+        let choices = vec![OutputChoice {
+            id: "mono".into(),
+            name: "Mono output".into(),
+            channels: 1,
+        }];
+        let mut mixer = MixerConfig::default();
+        mixer.buses[0].device = Some("missing".into());
+        mixer.buses[0].outputs = [None, None];
+        fallback_missing_devices(&mut mixer, &choices, &choices[0]);
+        assert_eq!(mixer.buses[0].outputs, [None, None]);
+        output_plan(&mixer, &choices, "mono").unwrap();
+    }
+
+    #[test]
+    fn missing_bus_devices_fall_back_without_changing_other_routes() {
+        let choices = vec![
+            OutputChoice {
+                id: "laptop".into(),
+                name: "Laptop".into(),
+                channels: 2,
+            },
+            OutputChoice {
+                id: "present".into(),
+                name: "Connected speaker".into(),
+                channels: 2,
+            },
+        ];
+        let mut mixer = MixerConfig::default();
+        mixer.buses[0].device = Some("missing".into());
+        mixer.buses[0].gain = 0.7;
+        let mut second = mixer.buses[0].clone();
+        second.id = 2;
+        second.device = Some("present".into());
+        mixer.buses.push(second);
+        mixer.add_input(crate::mixer::Source::Track(3));
+        let routes = mixer.inputs.clone();
+        let connected = mixer.buses[1].clone();
+        let warnings = fallback_missing_devices(&mut mixer, &choices, &choices[0]);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("missing") && warnings[0].contains("Laptop"));
+        assert_eq!(mixer.buses[0].device, None);
+        assert_eq!(mixer.buses[0].gain, 0.7);
+        assert_eq!(mixer.buses[1], connected);
+        assert_eq!(mixer.inputs, routes);
+        output_plan(&mixer, &choices, "laptop").unwrap();
+    }
+
+    #[test]
+    fn fallback_adapts_missing_stereo_devices_to_a_mono_default() {
+        let choices = vec![OutputChoice {
+            id: "mono".into(),
+            name: "Mono speaker".into(),
+            channels: 1,
+        }];
+        let mut mixer = MixerConfig::default();
+        mixer.buses[0].device = Some("missing".into());
+        let warnings = fallback_missing_devices(&mut mixer, &choices, &choices[0]);
+        assert_eq!(warnings.len(), 2);
+        assert_eq!(mixer.buses[0].kind, crate::mixer::BusKind::Mono);
+        assert_eq!(mixer.buses[0].outputs, [Some(1), None]);
+        output_plan(&mixer, &choices, "mono").unwrap();
+        assert_eq!(
+            available_default(&choices, Some("missing"), Some("mono"))
+                .unwrap()
+                .id,
+            "mono"
+        );
+        assert!(available_default(&[], None, None).is_err());
+    }
+
+    #[test]
     fn device_health_converts_driver_time_and_queue_depth_to_milliseconds() {
         let metrics = Arc::new(StreamMetrics::default());
         metrics.driver_us.store(125_000, Ordering::Relaxed);
@@ -1096,13 +1326,27 @@ mod tests {
         output
             .apply_settings(old_settings, &MixerConfig::for_device(channels))
             .unwrap();
+        let old_devices = output.active_devices.clone();
         let old_gate = output.active.clone();
         let mut invalid = MixerConfig::for_device(channels);
         invalid.buses[0].outputs[0] = Some(u8::MAX);
         assert!(output.select(index, invalid).is_err());
         assert!(Arc::ptr_eq(&old_gate, &output.active));
+        assert_eq!(output.active_devices, old_devices);
         assert!(output.active.load(Ordering::Acquire));
         assert_eq!(output.selected.as_ref(), Some(&selected));
+        let mut missing = MixerConfig::for_device(channels);
+        missing.buses[0].device = Some("coreaudio:missing-test-device".into());
+        output.refresh_routes(&mut missing).unwrap();
+        assert_eq!(missing.buses[0].device, None);
+        assert!(
+            output
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("missing-test-device"))
+        );
+        let _ = output.prepare(&missing).unwrap();
+        output.configure_project(&missing).unwrap();
         for index in 0..output.devices.len() {
             let config = device_config(&output.devices[index].device, rate).unwrap();
             let before = monitor.read().position;

@@ -321,8 +321,8 @@ first-bus routing again.
 
 Projects include bus names, gain/mute, sends, pan, and output assignments. Older
 projects without mixer data continue to load with default routing.
-Projects referencing outputs unavailable on the current device are rejected with
-an error, preserving the current session. Mixer configuration is prepared on the
+Missing devices fall back to Default with a warning. Invalid channel assignments
+on connected devices are rejected, preserving the current session. Mixer configuration is prepared on the
 UI thread and swapped into audio between buffers; the previous mixer is reclaimed
 on the UI thread. Render calls use bounded arrays with no routing allocations or
 locks. The visualizer shows the average of the actual output channels, so signals
@@ -357,8 +357,8 @@ pack input and key IDs into two bytes. The shared held-note limit is 256 and all
 live note storage is reserved before audio processing.
 
 **Synths** shows a box for every synth, including name, connected inputs and their
-types, preset, waveform, amplitude, voice mode, octave shift, and envelope controls. Cards
-wrap into columns, with all settings visible without selecting a synth dropdown.
+types, preset, waveform, amplitude, voice mode, octave shift, and envelope controls.
+Cards scroll horizontally, with all settings visible without selecting a synth dropdown.
 Select a card for waveform shortcuts and new-track defaults; selection never
 reroutes live notes. New synths start disconnected. Each input may play several
 synths, and multiple inputs may share one synth safely.
@@ -386,8 +386,7 @@ the audio or its envelope.
 
 Every loop track has one live meter in its mixer strip, after track volume,
 mute, and solo, before bus sends. Selecting another bus does not change the
-channel meter. Live keyboard
-monitoring remains on separate synth strips. Track and bus meters fall during
+channel meter. Live keyboard monitoring remains on separate synth strips. Track and bus meters fall during
 silence; bus PEAK readouts hold until reset.
 
 Recording controls and audio controls share a track strip visually. The looper
@@ -440,9 +439,13 @@ second bus to a Bluetooth speaker, then choose those buses in channel ROUTE TO
 slots. Multiple buses can share one device, or use different devices at once.
 
 Explicit bus device IDs are saved with projects. Older projects use Default.
-Missing devices or invalid hardware channels show an error and preserve the
-previous running output configuration. Opening all new streams must succeed
-before replacing the previous group. The app does not change the OS default.
+On project load or Refresh, missing bus devices fall back to the current app
+Default output with a visible routing warning. If the app default disappeared,
+the system default (or another usable output) is chosen. Fallback channel
+assignments adapt to the replacement, including mono outputs. Connected-device
+routes are preserved. Fallback changes are saved only when you save the project.
+Other invalid hardware channels show an error and preserve the running output.
+Opening all new streams must succeed before replacing the previous group. The app does not change the OS default.
 The Default output selection itself remains session-local.
 
 `audio_output.rs` owns device discovery and streams. One master callback renders

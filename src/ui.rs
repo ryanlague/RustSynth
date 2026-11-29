@@ -329,11 +329,12 @@ impl SynthApp {
         let project = crate::project::Project::read(&self.project_path)
             .map_err(|e| format!("{}: {e}", self.project_path))?;
         let channels = self.loop_status.output_channels;
-        let mixer_config = project
+        let mut mixer_config = project
             .mixer
             .clone()
             .unwrap_or_else(|| MixerConfig::for_device(channels));
         let prepared_output = if let Some(output) = &mut self.audio_output {
+            output.refresh_routes(&mut mixer_config)?;
             let prepared = output.prepare(&mixer_config)?;
             output.configure_project(&mixer_config)?;
             Some(prepared)
@@ -1121,7 +1122,7 @@ impl SynthApp {
                         .fill(egui::Color32::from_rgb(29, 35, 32))
                         .show(ui, |ui| self.loop_controls(ui));
                     if let Some(output) = &mut self.audio_output
-                        && let Some(channels) = output.show(ui, &self.mixer.config)
+                        && let Some(channels) = output.show(ui, &mut self.mixer.config)
                     {
                         self.mixer.load(self.mixer.config.clone(), channels);
                         self.loop_status = self.loop_monitor.read();
