@@ -117,6 +117,7 @@ struct StreamSetup {
 struct OutputPlan {
     devices: Vec<OutputChoice>,
     compiled: MixerConfig,
+    channel_delays_ms: Vec<f32>,
     channels: usize,
 }
 fn output_plan(
@@ -160,6 +161,17 @@ fn output_plan(
         }
         devices.push(device.clone());
     }
+    let channel_delays_ms = devices
+        .iter()
+        .flat_map(|device| {
+            let ms = config
+                .output_delays
+                .iter()
+                .find(|delay| delay.device == device.id)
+                .map_or(0.0, |delay| delay.delay_ms);
+            std::iter::repeat_n(ms, device.channels)
+        })
+        .collect();
     let mut compiled = config.clone();
     for bus in &mut compiled.buses {
         let target = bus.device.as_deref().unwrap_or(default);
@@ -185,6 +197,7 @@ fn output_plan(
     Ok(OutputPlan {
         devices,
         compiled,
+        channel_delays_ms,
         channels,
     })
 }
@@ -279,6 +292,7 @@ pub(crate) struct AudioOutput {
     settings: AudioSettings,
     draft: AudioSettings,
     monitors: Vec<DeviceMonitor>,
+    bluetooth: crate::bluetooth_monitor::BluetoothMonitor,
 }
 impl AudioOutput {
     pub fn default_sample_rate() -> u32 {
@@ -318,6 +332,7 @@ impl AudioOutput {
             settings: AudioSettings::default(),
             draft: AudioSettings::default(),
             monitors: Vec::new(),
+            bluetooth: crate::bluetooth_monitor::BluetoothMonitor::default(),
         };
         output.refresh();
         let index = default
@@ -410,7 +425,15 @@ impl AudioOutput {
                 .as_deref()
                 .ok_or("Choose an audio output first")?,
         )?;
-        Ok((Mixer::prepare(plan.compiled, plan.channels)?, plan.channels))
+        Ok((
+            Mixer::prepare_with_output_delays(
+                plan.compiled,
+                plan.channels,
+                self.sample_rate,
+                &plan.channel_delays_ms,
+            )?,
+            plan.channels,
+        ))
     }
     pub fn sync(&mut self, config: &MixerConfig) -> Option<usize> {
         if self.applied.as_ref() == Some(config) || self.attempted.as_ref() == Some(config) {
@@ -430,7 +453,8 @@ impl AudioOutput {
             }
         }
     }
-    pub fn show(&mut self, ui: &mut eframe::egui::Ui, mixer: &mut MixerConfig) -> Option<usize> {
+    pub fn poll_health(&mut self) {
+        self.bluetooth.poll();
         if let Some(error) = self.stream_error.lock().unwrap().take() {
             self.error = Some(error);
         }
@@ -453,6 +477,9 @@ impl AudioOutput {
                 }
             }
         }
+    }
+
+    pub fn show(&mut self, ui: &mut eframe::egui::Ui, mixer: &mut MixerConfig) -> Option<usize> {
         let mut selected = None;
         ui.horizontal_wrapped(|ui| {
             ui.label("Default output");
@@ -481,19 +508,8 @@ impl AudioOutput {
                 self.error = Some(error);
             }
         });
-        if !self.warnings.is_empty() {
-            let color = eframe::egui::Color32::from_rgb(235, 190, 90);
-            ui.colored_label(color, "Output routing warnings");
-            for warning in &self.warnings {
-                ui.colored_label(color, warning);
-            }
-            if ui.small_button("Dismiss warnings").clicked() {
-                self.warnings.clear();
-            }
-        }
-        if let Some(error) = &self.error {
-            ui.colored_label(ui.visuals().error_fg_color, error);
-        }
+        self.show_alerts(ui);
+        let delay_changed = crate::audio_settings_ui::output_delays(ui, &self.choices(), mixer);
         let diagnostics: Vec<_> = self
             .monitors
             .iter()
@@ -505,9 +521,12 @@ impl AudioOutput {
             self.settings,
             self.sample_rate,
             &diagnostics,
+            &mut self.bluetooth,
         );
         let result = if let Some(index) = selected {
             Some(self.select(index, mixer.clone()))
+        } else if delay_changed {
+            Some(self.configure_project(mixer))
         } else {
             match action {
                 SettingsAction::Apply => Some(self.apply_settings(self.draft, mixer)),
@@ -529,6 +548,21 @@ impl AudioOutput {
                 None
             }
         })
+    }
+    pub fn show_alerts(&mut self, ui: &mut eframe::egui::Ui) {
+        if !self.warnings.is_empty() {
+            let color = eframe::egui::Color32::from_rgb(235, 190, 90);
+            ui.colored_label(color, "Output routing warnings");
+            for warning in &self.warnings {
+                ui.colored_label(color, warning);
+            }
+            if ui.small_button("Dismiss warnings").clicked() {
+                self.warnings.clear();
+            }
+        }
+        if let Some(error) = &self.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
     }
     fn apply_settings(
         &mut self,
@@ -583,7 +617,12 @@ impl AudioOutput {
     ) -> Result<usize, String> {
         self.settings.validate()?;
         let plan = output_plan(&mixer, &self.choices(), default)?;
-        let prepared = Mixer::prepare(plan.compiled, plan.channels)?;
+        let prepared = Mixer::prepare_with_output_delays(
+            plan.compiled,
+            plan.channels,
+            self.sample_rate,
+            &plan.channel_delays_ms,
+        )?;
         let ids: Vec<_> = plan
             .devices
             .iter()
@@ -597,7 +636,7 @@ impl AudioOutput {
             for event in receiver.try_iter() {
                 engine.handle(event);
             }
-            engine.set_output_mixer(plan.channels, prepared);
+            engine.update_output_mixer(plan.channels, prepared);
             engine.publish_status();
         } else {
             let gate = Arc::new(AtomicBool::new(false));
@@ -980,6 +1019,37 @@ mod tests {
         super::stream_config(supported, config::OUTPUT_DEVICE_BUFFER_FRAMES)
     }
     #[test]
+    fn output_delays_resolve_to_every_channel_of_the_target_device() {
+        let choices = vec![
+            OutputChoice {
+                id: "laptop".into(),
+                name: "Laptop".into(),
+                channels: 2,
+            },
+            OutputChoice {
+                id: "speaker".into(),
+                name: "Speaker".into(),
+                channels: 1,
+            },
+        ];
+        let mut config = MixerConfig::default();
+        config.buses[0].device = Some("speaker".into());
+        config.buses[0].kind = crate::mixer::BusKind::Mono;
+        config.buses[0].outputs = [Some(1), None];
+        config.output_delays.push(crate::mixer::OutputDelay {
+            device: "laptop".into(),
+            delay_ms: 130.0,
+        });
+        config.output_delays.push(crate::mixer::OutputDelay {
+            device: "speaker".into(),
+            delay_ms: 10.0,
+        });
+        let plan = output_plan(&config, &choices, "laptop").unwrap();
+        assert_eq!(plan.channel_delays_ms, vec![130.0, 130.0, 10.0]);
+        assert_eq!(plan.compiled.buses[0].outputs, [Some(3), None]);
+    }
+
+    #[test]
     fn default_selection_keeps_a_usable_app_choice_before_system_fallback() {
         let choices = vec![
             OutputChoice {
@@ -1164,10 +1234,12 @@ mod tests {
             id: 2,
             name: "Wireless".into(),
             device: Some("speaker".into()),
+            delay_ms: 0.0,
             kind: BusKind::Stereo,
             outputs: [Some(1), Some(2)],
             gain: 1.0,
             muted: false,
+            solo: false,
         });
         config.inputs = vec![
             Input {

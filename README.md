@@ -471,7 +471,8 @@ RustSynth are not repaired by these buffers.
 
 ### Bluetooth and audio settings
 
-Expand **Bluetooth & audio settings** below Default output. Presets range from
+Open **☰ → Audio settings & health** for output selection, buffers, and diagnostics.
+Use **Back to synth** or Escape to return; playback and monitoring continue. Presets range from
 Low latency to Extra safe. Device buffer, queue capacity, jitter reserve, and
 clock-drift correction apply to all active outputs. Device buffer requests are
 clamped to hardware support; each secondary output has its own queue and clock
@@ -491,3 +492,39 @@ estimate, not an acoustic measurement of Bluetooth delay.
 The live engine now defaults to 44,100 Hz (`LIVE_SAMPLE_RATE`). Devices use that
 rate when available; other supported device rates are converted at the output.
 Engine and device rates are displayed separately in the settings panel.
+
+On macOS, **Start Bluetooth monitor** in this panel reads live `bluetoothd` logs
+on a background thread. It shows queue-full drop messages, other packet flushes,
+and the latest retransmission percentage and RSSI for each reported connection
+handle. These are system-wide diagnostics, separate from RustSynth's buffer
+counters. Counts begin at start/clear; they count log messages, not lost PCM
+frames. Names may be hidden, handles may change on reconnect, and absent or
+stale reports are not evidence of a healthy connection. The monitor retains up
+to `MAX_BLUETOOTH_LINKS` handles and warns when this limit is reached.
+Monitoring is opt-in, stops when the app closes, and does not enable privileged
+logging or change Bluetooth settings. Restricted log access is reported in the
+panel. **Stop Bluetooth monitor** leaves the last readings visible.
+
+### Manual delay compensation
+
+Each mixer bus has a **DLY** control in milliseconds. **Audio settings & health →
+Output delays** adds a separate delay to every channel of a physical device.
+The two values add: a 130 ms bus delay and 20 ms output delay produce 150 ms of
+additional delay. They do not replace hardware, Bluetooth, or queue latency.
+Both default to zero, accept up to `MAX_AUDIO_DELAY_MS` (500 ms), and save with
+the project; existing songs without these fields load with zero added delay.
+
+Use two buses to the MacBook for immediate live monitoring and delayed recorded
+playback. `hey_jude` keeps tracks 1–2 on its two TV Bluetooth speakers, sends
+tracks 3–6 to **Recorded MacBook** (130 ms), and live synths to **Live MacBook**
+(0 ms). Physical output delays remain zero. The 130 ms value is an initial
+estimate to tune by ear, not automatic acoustic synchronization.
+
+Delay buffers are allocated before rendering, at the engine sample rate, only
+for nonzero delays. Delay or routing edits can clear queued audio briefly;
+ordinary level/send edits retain compatible queued samples. Musical note timing
+and recording positions do not change.
+
+Bus **S** buttons solo one or more buses; other buses become silent. **M** still
+mutes a soloed bus. Bus solos are independent of track solos, preserve routing,
+and save with the project. Older projects load with all bus solos off.

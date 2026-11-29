@@ -1,4 +1,4 @@
-//! Mono sources -> mono/stereo buses -> physical output channels. No bus feedback.
+//! Sources -> delayed mono/stereo buses -> delayed physical outputs. No bus feedback.
 use crate::config;
 use serde::{Deserialize, Serialize};
 
@@ -28,11 +28,15 @@ pub(crate) struct Bus {
     pub name: String,
     #[serde(default)]
     pub device: Option<String>,
+    #[serde(default)]
+    pub delay_ms: f32,
     pub kind: BusKind,
     /// One-based hardware channel numbers. None disconnects that side.
     pub outputs: [Option<u8>; 2],
     pub gain: f32,
     pub muted: bool,
+    #[serde(default)]
+    pub solo: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Send {
@@ -46,21 +50,32 @@ pub(crate) struct Input {
     pub sends: Vec<Send>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct OutputDelay {
+    pub device: String,
+    pub delay_ms: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct MixerConfig {
+    #[serde(default)]
+    pub output_delays: Vec<OutputDelay>,
     pub buses: Vec<Bus>,
     pub inputs: Vec<Input>,
 }
 impl Default for MixerConfig {
     fn default() -> Self {
         Self {
+            output_delays: Vec::new(),
             buses: vec![Bus {
                 id: 1,
                 name: config::MAIN_OUTPUT_DEFAULT_LABEL.into(),
                 device: None,
+                delay_ms: 0.0,
                 kind: BusKind::Stereo,
                 outputs: [Some(1), Some(2)],
                 gain: 1.0,
                 muted: false,
+                solo: false,
             }],
             inputs: Vec::new(),
         }
@@ -97,8 +112,23 @@ impl MixerConfig {
         if self.buses.is_empty() || self.buses.len() > config::MAX_MIXER_BUSES {
             return Err(format!("Mixer needs 1–{} buses", config::MAX_MIXER_BUSES));
         }
+        if self.output_delays.len() > config::MAX_OUTPUT_CHANNELS {
+            return Err("Too many output delay settings".into());
+        }
+        for (index, delay) in self.output_delays.iter().enumerate() {
+            if delay.device.is_empty()
+                || delay.device.len() > config::MAX_SYNTH_NAME_BYTES
+                || self.output_delays[..index]
+                    .iter()
+                    .any(|d| d.device == delay.device)
+            {
+                return Err("Output delay device IDs must be valid and unique".into());
+            }
+            validate_delay(delay.delay_ms)?;
+        }
         let mut ids = [false; config::MAX_MIXER_BUSES + 1];
         for bus in &self.buses {
+            validate_delay(bus.delay_ms)?;
             if bus.id == 0
                 || usize::from(bus.id) > config::MAX_MIXER_BUSES
                 || std::mem::replace(&mut ids[usize::from(bus.id)], true)
@@ -179,6 +209,16 @@ impl MixerConfig {
         Ok(())
     }
 }
+fn validate_delay(ms: f32) -> Result<(), String> {
+    if !ms.is_finite() || !(0.0..=config::MAX_AUDIO_DELAY_MS).contains(&ms) {
+        return Err(format!(
+            "Audio delay must be 0–{} ms",
+            config::MAX_AUDIO_DELAY_MS
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Default)]
 struct Gains {
     left: f32,
@@ -194,11 +234,45 @@ pub(crate) struct Mixer {
     levels: [f32; config::MAX_MIXER_BUSES],
     meter_decay: f32,
     clipped: bool,
+    bus_delays: Vec<crate::delay::Delay<2>>,
+    output_delays: Vec<crate::delay::Delay<1>>,
 }
 impl Mixer {
     /// Prepare on the UI thread, then transfer ownership to audio.
+    #[cfg(test)]
     pub fn prepare(config: MixerConfig, channels: usize) -> Result<Box<Self>, String> {
+        Self::prepare_at_rate(config, channels, config::STATUS_FALLBACK_SAMPLE_RATE)
+    }
+    pub fn prepare_at_rate(
+        config: MixerConfig,
+        channels: usize,
+        rate: u32,
+    ) -> Result<Box<Self>, String> {
+        Self::prepare_with_output_delays(config, channels, rate, &[])
+    }
+    pub fn prepare_with_output_delays(
+        config: MixerConfig,
+        channels: usize,
+        rate: u32,
+        output_ms: &[f32],
+    ) -> Result<Box<Self>, String> {
         config.validate(channels)?;
+        if rate == 0 || rate > config::MAX_PROJECT_SAMPLE_RATE || output_ms.len() > channels {
+            return Err("Invalid delay sample rate or output channel count".into());
+        }
+        for ms in output_ms {
+            validate_delay(*ms)?;
+        }
+        let bus_delays = config
+            .buses
+            .iter()
+            .map(|bus| crate::delay::Delay::new(bus.delay_ms, rate))
+            .collect();
+        let output_delays = (0..channels)
+            .map(|channel| {
+                crate::delay::Delay::new(output_ms.get(channel).copied().unwrap_or(0.0), rate)
+            })
+            .collect();
         let mut sends =
             vec![[Gains::default(); config::MAX_MIXER_BUSES]; config::MIXER_SOURCE_COUNT]
                 .into_boxed_slice();
@@ -230,16 +304,58 @@ impl Mixer {
         Ok(Box::new(Self {
             config,
             sends,
+            bus_delays,
+            output_delays,
             sums: [[0.0; 2]; config::MAX_MIXER_BUSES],
             peaks: [0.0; config::MAX_MIXER_BUSES],
             levels: [0.0; config::MAX_MIXER_BUSES],
-            meter_decay: (-1.0
-                / (f64::from(config::STATUS_FALLBACK_SAMPLE_RATE) * config::METER_RELEASE_SEC))
-                .exp() as f32,
+            meter_decay: (-1.0 / (f64::from(rate) * config::METER_RELEASE_SEC)).exp() as f32,
             clipped: false,
         }))
     }
-    pub fn set_sample_rate(&mut self, rate: u32) {
+    /// Keep existing queued samples when levels or sends change; routing/delay edits start fresh.
+    pub fn inherit_delay_history(&mut self, previous: &mut Self) {
+        for (index, bus) in self.config.buses.iter().enumerate() {
+            if let Some(old_index) = previous.config.buses.iter().position(|old| {
+                old.id == bus.id
+                    && old.delay_ms == bus.delay_ms
+                    && old.device == bus.device
+                    && old.outputs == bus.outputs
+                    && old.kind == bus.kind
+            }) && self.bus_delays[index].same_length(&previous.bus_delays[old_index])
+            {
+                std::mem::swap(
+                    &mut self.bus_delays[index],
+                    &mut previous.bus_delays[old_index],
+                );
+            }
+        }
+        if self
+            .config
+            .buses
+            .iter()
+            .map(|bus| (bus.id, bus.outputs, &bus.device))
+            .eq(previous
+                .config
+                .buses
+                .iter()
+                .map(|bus| (bus.id, bus.outputs, &bus.device)))
+            && self.config.output_delays == previous.config.output_delays
+            && self.output_delays.len() == previous.output_delays.len()
+        {
+            for (new, old) in self
+                .output_delays
+                .iter_mut()
+                .zip(&mut previous.output_delays)
+            {
+                if new.same_length(old) {
+                    std::mem::swap(new, old);
+                }
+            }
+        }
+    }
+    /// Adjust meter decay only; delay buffers use the rate supplied during preparation.
+    pub fn set_meter_sample_rate(&mut self, rate: u32) {
         self.meter_decay = (-1.0 / (f64::from(rate) * config::METER_RELEASE_SEC)).exp() as f32;
     }
     pub fn follow_level(&self, previous: f32, sample: f64) -> f32 {
@@ -262,12 +378,14 @@ impl Mixer {
         };
     }
     pub fn audible(&self, source: Source) -> bool {
+        let has_solo = self.config.buses.iter().any(|bus| bus.solo);
         self.config
             .buses
             .iter()
             .zip(self.sends[source.index()].iter())
             .any(|(bus, send)| {
                 !bus.muted
+                    && (!has_solo || bus.solo)
                     && bus.gain > 0.0
                     && ((bus.outputs[0].is_some() && send.left != 0.0)
                         || (bus.kind == BusKind::Stereo
@@ -295,17 +413,22 @@ impl Mixer {
     /// Each frame is cleared, all buses sum into hardware channels, then clip once.
     pub fn finish_frame(&mut self, frame: &mut [f32]) -> f32 {
         let mut outputs = [0.0_f64; config::MAX_OUTPUT_CHANNELS];
+        let has_solo = self.config.buses.iter().any(|bus| bus.solo);
         for (index, bus) in self.config.buses.iter().enumerate() {
             self.levels[index] *= self.meter_decay;
             if self.levels[index] < config::METER_SILENCE_LEVEL {
                 self.levels[index] = 0.0;
             }
-            if bus.muted {
-                continue;
-            }
+            let silent = bus.muted || (has_solo && !bus.solo);
+            let input = if silent {
+                [0.0; 2]
+            } else {
+                self.sums[index].map(|sample| sample * f64::from(bus.gain))
+            };
+            let delayed = self.bus_delays[index].process(input);
             let count = if bus.kind == BusKind::Stereo { 2 } else { 1 };
             for side in 0..count {
-                let sample = self.sums[index][side] * f64::from(bus.gain);
+                let sample = if silent { 0.0 } else { delayed[side] };
                 self.peaks[index] = self.peaks[index].max(sample.abs() as f32);
                 self.levels[index] = self.levels[index].max(sample.abs() as f32);
                 if let Some(output) = bus.outputs[side] {
@@ -315,7 +438,9 @@ impl Mixer {
         }
         frame.fill(0.0);
         let mut monitor = 0.0;
-        for (target, sample) in frame.iter_mut().zip(outputs) {
+        for ((target, sample), delay) in frame.iter_mut().zip(outputs).zip(&mut self.output_delays)
+        {
+            let sample = delay.process([sample])[0];
             self.clipped |= sample.abs() > 1.0;
             *target = sample.clamp(-1.0, 1.0) as f32;
             monitor += *target;
@@ -335,6 +460,146 @@ impl Mixer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bus_solos_combine_and_mute_wins_without_changing_routes() {
+        let mut config = MixerConfig::for_device(2);
+        config.buses[0].kind = BusKind::Mono;
+        config.buses[0].outputs = [Some(1), None];
+        let mut second = config.buses[0].clone();
+        second.id = 2;
+        second.outputs = [Some(2), None];
+        config.buses.push(second);
+        config.inputs.push(Input {
+            source: Source::Track(2),
+            sends: vec![Send {
+                bus: 2,
+                gain: 1.0,
+                pan: 0.0,
+            }],
+        });
+        let mut mixer = Mixer::prepare(config, 2).unwrap();
+        let inputs = [(Source::Track(1), 0.25), (Source::Track(2), 0.5)];
+        assert_eq!(render(&mut mixer, &inputs, 2), vec![0.25, 0.5]);
+        mixer.config.buses[0].solo = true;
+        assert_eq!(render(&mut mixer, &inputs, 2), vec![0.25, 0.0]);
+        assert!(mixer.audible(Source::Track(1)));
+        assert!(!mixer.audible(Source::Track(2)));
+        mixer.config.buses[1].solo = true;
+        assert_eq!(render(&mut mixer, &inputs, 2), vec![0.25, 0.5]);
+        mixer.config.buses[0].muted = true;
+        assert_eq!(render(&mut mixer, &inputs, 2), vec![0.0, 0.5]);
+        mixer.config.buses[0].solo = false;
+        mixer.config.buses[1].solo = false;
+        mixer.config.buses[0].muted = false;
+        assert_eq!(render(&mut mixer, &inputs, 2), vec![0.25, 0.5]);
+    }
+
+    #[test]
+    fn bus_solo_suppresses_audio_already_queued_in_another_bus() {
+        let mut config = MixerConfig::for_device(1);
+        config.buses[0].delay_ms = 2.0;
+        let mut second = config.buses[0].clone();
+        second.id = 2;
+        config.buses.push(second);
+        let mut mixer = Mixer::prepare_at_rate(config, 1, 1000).unwrap();
+        render(&mut mixer, &[(Source::Track(1), 0.5)], 1);
+        mixer.config.buses[1].solo = true;
+        assert_eq!(render(&mut mixer, &[], 1), vec![0.0]);
+        assert_eq!(render(&mut mixer, &[], 1), vec![0.0]);
+    }
+
+    #[test]
+    fn bus_and_output_delays_add_while_live_bus_stays_immediate() {
+        for (rate, output_ms) in [1000, 44100, 48000]
+            .into_iter()
+            .flat_map(|rate| [0.0, 20.0].map(|ms| (rate, ms)))
+        {
+            let mut config = MixerConfig::for_device(1);
+            let mut recorded = config.buses[0].clone();
+            recorded.id = 2;
+            recorded.delay_ms = 10.0;
+            config.buses.push(recorded);
+            config.inputs = vec![
+                Input {
+                    source: Source::Synth(1),
+                    sends: vec![Send {
+                        bus: 1,
+                        gain: 1.0,
+                        pan: 0.0,
+                    }],
+                },
+                Input {
+                    source: Source::Track(1),
+                    sends: vec![Send {
+                        bus: 2,
+                        gain: 1.0,
+                        pan: 0.0,
+                    }],
+                },
+            ];
+            let mut mixer =
+                Mixer::prepare_with_output_delays(config, 1, rate, &[output_ms]).unwrap();
+            let live_frame = (f64::from(output_ms) / 1000.0 * f64::from(rate)).round() as usize;
+            let recorded_frame = live_frame + (0.010 * f64::from(rate)).round() as usize;
+            for index in 0..=recorded_frame + 1 {
+                let inputs = if index == 0 {
+                    vec![(Source::Synth(1), 0.25), (Source::Track(1), 0.5)]
+                } else {
+                    vec![]
+                };
+                let expected = if index == live_frame {
+                    0.25
+                } else if index == recorded_frame {
+                    0.5
+                } else {
+                    0.0
+                };
+                assert_eq!(
+                    render(&mut mixer, &inputs, 1),
+                    vec![expected],
+                    "rate {rate}, frame {index}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn unchanged_delay_history_survives_level_edits_and_muting_is_immediate() {
+        let mut config = MixerConfig::for_device(1);
+        config.buses[0].delay_ms = 2.0;
+        let mut old = Mixer::prepare_at_rate(config.clone(), 1, 1000).unwrap();
+        assert_eq!(render(&mut old, &[(Source::Track(1), 0.5)], 1), vec![0.0]);
+        config.buses[0].gain = 0.75;
+        let mut new = Mixer::prepare_at_rate(config.clone(), 1, 1000).unwrap();
+        new.inherit_delay_history(&mut old);
+        assert_eq!(render(&mut new, &[], 1), vec![0.0]);
+        assert_eq!(render(&mut new, &[], 1), vec![0.5]);
+        render(&mut new, &[(Source::Track(1), 0.5)], 1);
+        new.config.buses[0].muted = true;
+        assert_eq!(render(&mut new, &[], 1), vec![0.0]);
+        assert_eq!(render(&mut new, &[], 1), vec![0.0]);
+    }
+
+    #[test]
+    fn rejects_unbounded_or_invalid_delays_before_allocation() {
+        for ms in [
+            -1.0,
+            f32::NAN,
+            f32::INFINITY,
+            config::MAX_AUDIO_DELAY_MS + 1.0,
+        ] {
+            let mut config = MixerConfig::default();
+            config.buses[0].delay_ms = ms;
+            assert!(Mixer::prepare(config.clone(), 2).is_err());
+            config.buses[0].delay_ms = 0.0;
+            config.output_delays.push(OutputDelay {
+                device: "laptop".into(),
+                delay_ms: ms,
+            });
+            assert!(Mixer::prepare(config, 2).is_err());
+        }
+    }
+
     fn render(mixer: &mut Mixer, inputs: &[(Source, f64)], channels: usize) -> Vec<f32> {
         mixer.begin_frame();
         for (source, sample) in inputs {
@@ -348,7 +613,7 @@ mod tests {
     fn live_meters_fall_during_silence_while_peak_readout_holds_at_all_sample_rates() {
         for rate in [8000, 48000] {
             let mut mixer = Mixer::prepare(MixerConfig::for_device(1), 1).unwrap();
-            mixer.set_sample_rate(rate);
+            mixer.set_meter_sample_rate(rate);
             render(&mut mixer, &[(Source::Click, 0.75)], 1);
             assert_eq!(mixer.levels()[0], 0.75);
             for _ in 0..rate / 4 {
@@ -393,10 +658,12 @@ mod tests {
             id: 2,
             name: "Aux".into(),
             device: None,
+            delay_ms: 0.0,
             kind: BusKind::Mono,
             outputs: [Some(4), None],
             gain: 0.5,
             muted: false,
+            solo: false,
         });
         config.inputs.push(Input {
             source: Source::Track(1),
@@ -436,10 +703,12 @@ mod tests {
             id: 2,
             name: "Second".into(),
             device: None,
+            delay_ms: 0.0,
             kind: BusKind::Mono,
             outputs: [Some(1), None],
             gain: 1.0,
             muted: false,
+            solo: false,
         });
         config.inputs.push(Input {
             source: Source::Click,

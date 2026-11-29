@@ -347,7 +347,7 @@ impl LiveEngine {
             transport: Transport::new(sample_rate),
             metronome: Metronome::new(sample_rate),
             click_solo: false,
-            mixer: Mixer::prepare(MixerConfig::default(), 2).unwrap(),
+            mixer: Mixer::prepare_at_rate(MixerConfig::default(), 2, sample_rate).unwrap(),
             output_channels: 2,
             keys_held: [[None; config::NOTE_ID_COUNT]; config::MAX_INPUTS],
             input_note_limit_reached: false,
@@ -369,7 +369,7 @@ impl LiveEngine {
             waveform,
             mode,
         };
-        engine.mixer.set_sample_rate(sample_rate);
+        engine.mixer.set_meter_sample_rate(sample_rate);
         engine.publish_status();
         engine
     }
@@ -387,7 +387,7 @@ impl LiveEngine {
         ));
         engine.monitor = monitor;
         if let Some(mixer) = &project.mixer {
-            engine.mixer = Mixer::prepare(mixer.clone(), config::MAX_OUTPUT_CHANNELS)
+            engine.mixer = Mixer::prepare_at_rate(mixer.clone(), config::MAX_OUTPUT_CHANNELS, rate)
                 .expect("validated project mixer");
         }
         engine.instruments = None;
@@ -436,7 +436,7 @@ impl LiveEngine {
             track.next = engine.tracks.take();
             engine.tracks = Some(track);
         }
-        engine.mixer.set_sample_rate(rate);
+        engine.mixer.set_meter_sample_rate(rate);
         engine
             .configure_inputs(&project.resolved_inputs())
             .expect("validated inputs");
@@ -451,12 +451,21 @@ impl LiveEngine {
         channels: usize,
         config: MixerConfig,
     ) -> Result<(), String> {
-        self.set_output_mixer(channels, Mixer::prepare(config, channels)?);
+        self.set_output_mixer(
+            channels,
+            Mixer::prepare_at_rate(config, channels, self.sample_rate)?,
+        );
         Ok(())
     }
 
+    /// Keep queued delay audio only when the physical output layout is unchanged.
+    pub(crate) fn update_output_mixer(&mut self, channels: usize, mut mixer: Box<Mixer>) {
+        mixer.inherit_delay_history(&mut self.mixer);
+        self.set_output_mixer(channels, mixer);
+    }
+
     pub(crate) fn set_output_mixer(&mut self, channels: usize, mut mixer: Box<Mixer>) {
-        mixer.set_sample_rate(self.sample_rate);
+        mixer.set_meter_sample_rate(self.sample_rate);
         self.mixer = mixer;
         self.output_channels = channels;
     }
@@ -705,8 +714,9 @@ impl LiveEngine {
                 }
             }
             SynthEvent::SetMixer(mut mixer, reply) => {
+                mixer.inherit_delay_history(&mut self.mixer);
                 std::mem::swap(&mut self.mixer, &mut mixer);
-                self.mixer.set_sample_rate(self.sample_rate);
+                self.mixer.set_meter_sample_rate(self.sample_rate);
                 let _ = reply.try_send(mixer);
             }
             SynthEvent::ResetMixerMeters => self.mixer.reset_meters(),
@@ -1285,6 +1295,31 @@ impl LiveEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_physical_outputs_starts_with_empty_delay_buffers() {
+        let mut engine = LiveEngine::new(
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            1000,
+            LoopMonitor::default(),
+        );
+        let mut config = MixerConfig::for_device(1);
+        config.buses[0].delay_ms = 2.0;
+        engine.set_output_mixer(1, Mixer::prepare_at_rate(config.clone(), 1, 1000).unwrap());
+        engine.mixer.begin_frame();
+        engine.mixer.add(Source::Track(1), 0.5);
+        let mut frame = [0.0];
+        engine.mixer.finish_frame(&mut frame);
+        assert_eq!(frame, [0.0]);
+        // A new device can reuse the same virtual channel numbers; its history must still be empty.
+        engine.set_output_mixer(1, Mixer::prepare_at_rate(config, 1, 1000).unwrap());
+        for _ in 0..4 {
+            engine.mixer.begin_frame();
+            engine.mixer.finish_frame(&mut frame);
+            assert_eq!(frame, [0.0]);
+        }
+    }
 
     #[test]
     fn synth_scopes_capture_only_their_own_audio_and_return_to_silence() {

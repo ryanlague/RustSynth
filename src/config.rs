@@ -119,3 +119,9 @@ pub(crate) const MAX_OUTPUT_QUEUE_FRAMES: usize = 16384;
 pub(crate) const OUTPUT_DRIFT_LIMIT: f64 = 0.005;
 /// Fractional correction strength per jitter-reserve-sized change in queue fill.
 pub(crate) const OUTPUT_DRIFT_GAIN: f64 = 0.001;
+
+/// Maximum Bluetooth connection handles retained by the optional macOS diagnostics monitor.
+pub(crate) const MAX_BLUETOOTH_LINKS: usize = 16;
+
+/// Maximum added delay in milliseconds for each mixer bus or physical audio output.
+pub(crate) const MAX_AUDIO_DELAY_MS: f32 = 500.0;

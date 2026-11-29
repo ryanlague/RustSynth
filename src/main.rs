@@ -1,8 +1,10 @@
 mod audio_output;
 mod audio_settings;
 mod audio_settings_ui;
+mod bluetooth_monitor;
 mod config;
 mod constants;
+mod delay;
 mod demo;
 mod envelope;
 mod filter;

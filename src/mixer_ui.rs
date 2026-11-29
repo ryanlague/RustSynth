@@ -22,6 +22,7 @@ pub(crate) struct MixerUi {
     selected_bus: u8,
     devices: Vec<crate::audio_output::OutputChoice>,
     default_device: Option<String>,
+    sample_rate: u32,
     external_output: bool,
 }
 impl MixerUi {
@@ -34,6 +35,7 @@ impl MixerUi {
             selected_bus: 1,
             devices: Vec::new(),
             default_device: None,
+            sample_rate: config::LIVE_SAMPLE_RATE,
             external_output: false,
         }
     }
@@ -81,7 +83,7 @@ impl MixerUi {
             self.error = self.config.validate(config::MAX_OUTPUT_CHANNELS).err();
             return;
         }
-        match Mixer::prepare(self.config.clone(), self.channels) {
+        match Mixer::prepare_at_rate(self.config.clone(), self.channels, self.sample_rate) {
             Ok(mixer) => {
                 let (reply, receiver) = std::sync::mpsc::sync_channel(1);
                 if sender.send(SynthEvent::SetMixer(mixer, reply)).is_ok() {
@@ -102,10 +104,12 @@ impl MixerUi {
                 id,
                 name: format!("Bus {id}"),
                 device: None,
+                delay_ms: 0.0,
                 kind: BusKind::Stereo,
                 outputs: [None, None],
                 gain: 1.0,
                 muted: false,
+                solo: false,
             });
             self.error = None;
         } else {
@@ -157,6 +161,7 @@ impl MixerUi {
             self.config = MixerConfig::for_device(status.output_channels);
         }
         self.channels = status.output_channels;
+        self.sample_rate = status.sample_rate;
         for (source, _) in sources {
             self.add_source(*source);
         }
@@ -336,6 +341,7 @@ impl MixerUi {
     }
 }
 const STRIP_WIDTH: f32 = 152.0;
+const CHANNEL_BUTTON_TOP_GAP: f32 = 6.0;
 const FADER_HEIGHT: f32 = 190.0;
 const STRIP_HEADER_HEIGHT: f32 = 230.0;
 const BUS_COLOR: egui::Color32 = egui::Color32::from_rgb(223, 184, 93);
@@ -482,6 +488,7 @@ fn input_strip(
                 }
             });
         });
+        ui.add_space(CHANNEL_BUTTON_TOP_GAP);
         ui.vertical_centered(|ui| {
             ui.horizontal(|ui| {
                 ui.add_space(32.0);
@@ -609,12 +616,23 @@ fn bus_strip(
                 }
             },
         );
-        ui.allocate_space(egui::vec2(STRIP_WIDTH, 58.0));
+        ui.horizontal(|ui| {
+            ui.small("DLY")
+                .on_hover_text("Additional bus delay; added to the destination device delay");
+            ui.add(
+                egui::DragValue::new(&mut bus.delay_ms)
+                    .range(0.0..=config::MAX_AUDIO_DELAY_MS)
+                    .speed(1.0)
+                    .suffix(" ms"),
+            );
+        });
+        ui.allocate_space(egui::vec2(STRIP_WIDTH, 37.0));
         ui.horizontal(|ui| {
             ui.add_space(13.0);
             fader(ui, &mut bus.gain, "Bus level", config::MAX_MIXER_GAIN);
             level_meter(ui, level);
         });
+        ui.add_space(CHANNEL_BUTTON_TOP_GAP);
         ui.vertical_centered(|ui| {
             ui.horizontal(|ui| {
                 ui.add_space(32.0);
@@ -625,6 +643,7 @@ fn bus_strip(
                     "Mute bus",
                     egui::Color32::from_rgb(91, 145, 218),
                 );
+                channel_button(ui, &mut bus.solo, "S", "Solo bus", BUS_COLOR);
             });
             ui.monospace(gain_label(bus.gain));
             ui.small(format!("PEAK {}", gain_label(peak)));
@@ -935,6 +954,37 @@ mod tests {
         panel.poll();
     }
     #[test]
+    fn bus_solo_button_toggles_and_sends_updated_mixer() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut panel = MixerUi::new(2);
+        let ctx = egui::Context::default();
+        let status = LoopStatus::default();
+        draw(&mut panel, &ctx, &status, &sender, vec![]);
+        for expected in [true, false] {
+            let output = draw(&mut panel, &ctx, &status, &sender, vec![]);
+            let buttons: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == "S" => {
+                        Some(text.pos + text.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(buttons.len(), 2);
+            click(&mut panel, &ctx, &status, &sender, buttons[1]);
+            assert_eq!(panel.config.buses[0].solo, expected);
+            let SynthEvent::SetMixer(mixer, reply) = receiver.try_recv().unwrap() else {
+                panic!("expected mixer update")
+            };
+            assert_eq!(mixer.config.buses[0].solo, expected);
+            assert!(reply.try_send(mixer).is_ok());
+            panel.poll();
+        }
+    }
+
+    #[test]
     fn channel_meter_is_independent_of_the_selected_bus_send() {
         let mut buses = MixerConfig::default().buses;
         let mut second = buses[0].clone();
@@ -1125,7 +1175,13 @@ mod tests {
         let status = LoopStatus::default();
         draw(&mut panel, &ctx, &status, &sender, vec![]);
         let output = draw(&mut panel, &ctx, &status, &sender, vec![]);
-        click(&mut panel, &ctx, &status, &sender, text(&output, "S"));
+        click(
+            &mut panel,
+            &ctx,
+            &status,
+            &sender,
+            channel_text(&output, "S"),
+        );
         assert!(matches!(
             receiver.try_recv().unwrap(),
             SynthEvent::SoloTrack { id: 1, solo: true }

@@ -16,9 +16,10 @@ pub(crate) fn show(
     applied: AudioSettings,
     engine_rate: u32,
     devices: &[DeviceStatus],
+    bluetooth: &mut crate::bluetooth_monitor::BluetoothMonitor,
 ) -> SettingsAction {
     let mut action = SettingsAction::None;
-    egui::CollapsingHeader::new("Bluetooth & audio settings").show(ui, |ui| {
+    egui::CollapsingHeader::new("Bluetooth & audio settings").default_open(true).show(ui, |ui| {
         ui.label(format!("Engine sample rate: {engine_rate} Hz"));
         ui.weak("Settings apply to all output devices for this session. Larger buffers trade responsiveness for stability.");
         ui.horizontal_wrapped(|ui| {
@@ -84,8 +85,53 @@ pub(crate) fn show(
                 }
             });
         });
+        bluetooth.show(ui);
     });
     action
+}
+
+/// Edit persisted physical-device delays; the caller applies the resulting mixer config.
+pub(crate) fn output_delays(
+    ui: &mut egui::Ui,
+    devices: &[crate::audio_output::OutputChoice],
+    mixer: &mut crate::mixer::MixerConfig,
+) -> bool {
+    let mut delay_changed = false;
+    ui.separator();
+    ui.strong("Output delays");
+    ui.weak("Added after bus delays; applies to every bus routed to that physical device.");
+    for device in devices {
+        ui.push_id((&device.id, "output_delay"), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(&device.name);
+                let previous = mixer
+                    .output_delays
+                    .iter()
+                    .find(|d| d.device == device.id)
+                    .map_or(0.0, |d| d.delay_ms);
+                let mut ms = previous;
+                if ui
+                    .add(
+                        eframe::egui::DragValue::new(&mut ms)
+                            .range(0.0..=crate::config::MAX_AUDIO_DELAY_MS)
+                            .speed(1.0)
+                            .suffix(" ms"),
+                    )
+                    .changed()
+                {
+                    mixer.output_delays.retain(|d| d.device != device.id);
+                    if ms > 0.0 {
+                        mixer.output_delays.push(crate::mixer::OutputDelay {
+                            device: device.id.clone(),
+                            delay_ms: ms,
+                        });
+                    }
+                    delay_changed = true;
+                }
+            });
+        });
+    }
+    delay_changed
 }
 
 #[cfg(test)]
@@ -131,6 +177,7 @@ mod tests {
                         AudioSettings::default(),
                         44100,
                         std::slice::from_ref(&device),
+                        &mut crate::bluetooth_monitor::BluetoothMonitor::default(),
                     );
                 });
             },
@@ -176,18 +223,16 @@ mod tests {
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);
         let mut draft = AudioSettings::default();
-        let (output, _) = draw(&ctx, &mut draft, vec![]);
-        click(
-            &ctx,
-            &mut draft,
-            position(&output, "Bluetooth & audio settings"),
-        );
+        let _ = draw(&ctx, &mut draft, vec![]);
         let (output, _) = draw(&ctx, &mut draft, vec![]);
         for label in [
             "Engine sample rate: 44100 Hz",
             "Driver latency: 150.0 ms",
             "Queued audio: 46.4 ms",
             "Missing: 2 · Dropped: 0",
+            "macOS Bluetooth diagnostics",
+            "Start Bluetooth monitor",
+            "Queue-full drops: 0 · Other packet flushes: 0",
         ] {
             position(&output, label);
         }

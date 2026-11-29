@@ -142,7 +142,15 @@ struct SynthTrace {
 
 type PendingSave = (String, std::sync::mpsc::Receiver<SaveReply>);
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Page {
+    #[default]
+    Main,
+    Audio,
+}
+
 struct SynthApp {
+    page: Page,
     sender: Sender<SynthEvent>,
     audio_output: Option<crate::audio_output::AudioOutput>,
     keys: Keys,
@@ -186,6 +194,7 @@ impl SynthApp {
         Self {
             sender,
             audio_output: None,
+            page: Page::Main,
             keys: Keys::default(),
             waveform,
             voice_mode,
@@ -999,6 +1008,9 @@ impl SynthApp {
     fn update_ui(&mut self, ctx: &egui::Context) {
         let project_was_open = self.show_project;
         self.poll_project();
+        if let Some(output) = &mut self.audio_output {
+            output.poll_health();
+        }
         if project_was_open && !self.show_project {
             ctx.memory_mut(|memory| {
                 if let Some(id) = memory.focused() {
@@ -1014,7 +1026,9 @@ impl SynthApp {
                 input.viewport().close_requested(),
             )
         });
-        let captured_before = self.show_how_to
+        let popup_was_open = egui::Popup::is_any_open(ctx);
+        let captured_before = self.page == Page::Audio
+            || self.show_how_to
             || self.show_project
             || ctx.wants_keyboard_input()
             || egui::Popup::is_any_open(ctx);
@@ -1027,9 +1041,17 @@ impl SynthApp {
 
         egui::TopBottomPanel::top("app_header").show(ctx, |ui| {
             ui.horizontal(|ui| {
+                if self.page == Page::Audio && ui.button("← Back to synth").clicked() {
+                    self.page = Page::Main;
+                }
                 ui.heading("RustSynth");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button("☰", |ui| {
+                        if ui.button("Audio settings & health").clicked() {
+                            self.page = Page::Audio;
+                            self.release_all();
+                            ui.close();
+                        }
                         if ui.button("Save / Load").clicked() {
                             self.show_project = true;
                             self.show_how_to = false;
@@ -1075,10 +1097,26 @@ impl SynthApp {
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical()
-                .id_salt("main_controls")
+                .id_salt(if self.page == Page::Audio { "audio_page" } else { "main_controls" })
                 .show(ui, |ui| {
                     if self.pending_save.is_some() || self.pending_load.is_some() {
                         ui.disable();
+                    }
+                    if self.page == Page::Audio {
+                        ui.heading("Audio settings & health");
+                        ui.weak("Playback continues while you configure outputs and inspect diagnostics.");
+                        if let Some(output) = &mut self.audio_output {
+                            if let Some(channels) = output.show(ui, &mut self.mixer.config) {
+                                self.mixer.load(self.mixer.config.clone(), channels);
+                                self.loop_status = self.loop_monitor.read();
+                            }
+                        } else {
+                            ui.label("Audio output is unavailable.");
+                        }
+                        return;
+                    }
+                    if let Some(output) = &mut self.audio_output {
+                        output.show_alerts(ui);
                     }
                     ui.add_space(12.0);
                     ui.label("A small synthesizer, built in Rust.");
@@ -1121,12 +1159,6 @@ impl SynthApp {
                     egui::Frame::group(ui.style())
                         .fill(egui::Color32::from_rgb(29, 35, 32))
                         .show(ui, |ui| self.loop_controls(ui));
-                    if let Some(output) = &mut self.audio_output
-                        && let Some(channels) = output.show(ui, &mut self.mixer.config)
-                    {
-                        self.mixer.load(self.mixer.config.clone(), channels);
-                        self.loop_status = self.loop_monitor.read();
-                    }
                     if let Some(output) = &self.audio_output {
                         self.mixer
                             .set_devices(output.choices(), output.default_id());
@@ -1234,7 +1266,7 @@ impl SynthApp {
                 ui.label("Shift: octave up. Control: octave down. Hold multiple keys for chords.");
                 ui.label("Lower Keys: Z X C V B N M , . / play C D E F G A B C D E. Both inputs use Shift/Control for octave changes.");
                 ui.label("Add and configure inputs in Inputs, then connect each to the desired synths. Track selection only changes what you edit. Keys 1–7 select a waveform.");
-                ui.label("Escape closes this help. Outside menus and help, Escape exits the app.");
+                ui.label("Escape closes this help. On the audio settings page, Escape returns to the synth. On the main page, outside menus and help, Escape exits the app.");
                 ui.add_space(8.0);
                 if ui.button("Close").clicked() {
                     ui.close();
@@ -1250,7 +1282,25 @@ impl SynthApp {
             }
         }
 
-        let captured = modal_was_open
+        if self.page == Page::Audio
+            && !modal_was_open
+            && !popup_was_open
+            && !egui::Popup::is_any_open(ctx)
+            && events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::Key {
+                        key: Key::Escape,
+                        pressed: true,
+                        ..
+                    }
+                )
+            })
+        {
+            self.page = Page::Main;
+        }
+        let captured = self.page == Page::Audio
+            || modal_was_open
             || captured_before
             || ctx.wants_keyboard_input()
             || egui::Popup::is_any_open(ctx)
@@ -1313,6 +1363,41 @@ pub(crate) fn run(
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn audio_page_opens_from_menu_blocks_notes_and_returns_by_back_or_escape() {
+        let (sender, receiver) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(8000),
+            Adsr::default(),
+        );
+        let ctx = egui::Context::default();
+        draw(&mut app, &ctx, vec![]);
+        let output = draw(&mut app, &ctx, vec![]);
+        click(&mut app, &ctx, text_position(&output, "☰"));
+        let output = draw(&mut app, &ctx, vec![]);
+        click(
+            &mut app,
+            &ctx,
+            text_position(&output, "Audio settings & health"),
+        );
+        assert!(app.page == Page::Audio);
+        assert!(matches!(receiver.try_recv().unwrap(), SynthEvent::AllOff));
+        let output = draw(&mut app, &ctx, vec![key(Key::A, true)]);
+        text_position(&output, "Audio output is unavailable.");
+        assert!(receiver.try_recv().is_err());
+        click(&mut app, &ctx, text_position(&output, "← Back to synth"));
+        assert!(app.page == Page::Main);
+        let output = draw(&mut app, &ctx, vec![]);
+        text_position(&output, "▶ Synths");
+        app.page = Page::Audio;
+        draw(&mut app, &ctx, vec![key(Key::Escape, true)]);
+        assert!(app.page == Page::Main);
+        assert!(receiver.try_recv().is_err());
+    }
 
     #[test]
     fn input_and_synth_panels_start_collapsed_and_expand_independently() {

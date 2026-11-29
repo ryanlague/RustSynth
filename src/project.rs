@@ -373,6 +373,40 @@ mod tests {
         }
     }
     #[test]
+    fn delays_round_trip_and_legacy_projects_default_to_zero() {
+        let mut project = example();
+        let mut mixer = crate::mixer::MixerConfig::default();
+        mixer.buses[0].delay_ms = 130.0;
+        mixer.buses[0].solo = true;
+        mixer.output_delays.push(crate::mixer::OutputDelay {
+            device: "laptop".into(),
+            delay_ms: 25.0,
+        });
+        project.mixer = Some(mixer.clone());
+        let mut json = serde_json::to_value(&project).unwrap();
+        let restored: Project = serde_json::from_value(json.clone()).unwrap();
+        restored.validate().unwrap();
+        assert_eq!(restored.mixer, Some(mixer));
+        json["mixer"]
+            .as_object_mut()
+            .unwrap()
+            .remove("output_delays");
+        json["mixer"]["buses"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("delay_ms");
+        json["mixer"]["buses"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("solo");
+        let restored: Project = serde_json::from_value(json).unwrap();
+        let mixer = restored.mixer.unwrap();
+        assert!(!mixer.buses[0].solo);
+        assert_eq!(mixer.buses[0].delay_ms, 0.0);
+        assert!(mixer.output_delays.is_empty());
+    }
+
+    #[test]
     fn bus_devices_round_trip_and_older_projects_follow_the_default() {
         let mut project = example();
         let mut mixer = crate::mixer::MixerConfig::default();
