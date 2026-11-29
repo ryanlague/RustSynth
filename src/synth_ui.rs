@@ -1,0 +1,193 @@
+//! One synth front-panel card; all settings stay visible independently of selection.
+use crate::{
+    config,
+    envelope::Adsr,
+    input::{InputConfig, NoteRoute},
+    presets::synth_presets,
+    project::ProjectSynth,
+    synth::VoiceMode,
+    waveform::Waveform,
+};
+use eframe::egui;
+
+pub(crate) fn card(
+    ui: &mut egui::Ui,
+    synth: &mut ProjectSynth,
+    inputs: &[InputConfig],
+    routes: &[NoteRoute],
+    selected: bool,
+    samples: &[f32],
+) -> bool {
+    let mut select = false;
+    let accent = egui::Color32::from_rgb(223, 184, 93);
+    egui::Frame::group(ui.style()).fill(egui::Color32::from_rgb(34,31,28))
+        .stroke(egui::Stroke::new(if selected {2.0_f32}else{1.0_f32},if selected {accent}else{egui::Color32::from_gray(65)}))
+        .show(ui,|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(244.0);ui.set_max_width(244.0);
+                ui.visuals_mut().selection.bg_fill=accent.gamma_multiply(0.5);
+                if ui.selectable_label(selected,egui::RichText::new(format!("Synth {}",synth.id)).strong()).on_hover_text("Select for waveform shortcuts and new-track defaults; this does not change note routing").clicked() {select=true;}
+                ui.add(egui::TextEdit::singleline(&mut synth.name).desired_width(244.0));
+                let connected=inputs.iter().filter(|input|routes.iter().any(|route|route.input==input.id && route.synth_id==synth.id))
+                    .map(|input|format!("{} ({})",input.name,input.kind.name())).collect::<Vec<_>>();
+                ui.allocate_ui_with_layout(egui::vec2(244.0,56.0),egui::Layout::top_down(egui::Align::Min),|ui| {
+                    ui.set_min_height(56.0);
+                    ui.label(format!("Inputs: {}",if connected.is_empty(){"None".into()}else{connected.join(", ")}));
+                });
+                ui.small("Live waveform · synth + linked tracks");
+                crate::scope_ui::ScopeView::new(config::SCOPE_DISPLAY_GAIN,config::SYNTH_SCOPE_HEIGHT).show(ui,samples);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label("Preset");
+                    let presets=synth_presets();
+                    let name=presets.iter().find(|preset|preset.settings==synth.settings).map_or("Custom",|p|p.name);
+                    egui::ComboBox::from_id_salt("preset").width(128.0).selected_text(name).show_ui(ui,|ui| {
+                        for preset in presets {
+                            if ui.selectable_label(preset.settings==synth.settings,preset.name).on_hover_text(preset.description).clicked() {synth.settings=preset.settings;}
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Waveform");
+                    egui::ComboBox::from_id_salt("waveform").width(128.0).selected_text(synth.settings.waveform.name()).show_ui(ui,|ui| {
+                        for waveform in [Waveform::Sine,Waveform::Triangle,Waveform::Square,Waveform::Sawtooth,Waveform::WhiteNoise,Waveform::FilteredNoise,Waveform::Kick] {ui.selectable_value(&mut synth.settings.waveform,waveform,waveform.name());}
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Voice mode");
+                    egui::ComboBox::from_id_salt("voice_mode").width(128.0).selected_text(synth.settings.mode.name()).show_ui(ui,|ui| {
+                        for mode in [VoiceMode::Polyphonic,VoiceMode::Monophonic,VoiceMode::Legato] {ui.selectable_value(&mut synth.settings.mode,mode,mode.name());}
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Octave shift");
+                    ui.add(egui::DragValue::new(&mut synth.settings.octave_shift).range(config::MIN_OCTAVE_SHIFT..=config::MAX_OCTAVE_SHIFT).speed(0.1));
+                });
+                ui.add(egui::Slider::new(&mut synth.settings.amplitude,0.0..=config::MAX_SYNTH_AMPLITUDE).text("Amplitude").max_decimals(3));
+                ui.separator();ui.strong("Envelope");
+                let mut attack=synth.settings.env.attack_sec();let mut decay=synth.settings.env.decay_sec();
+                let mut sustain=synth.settings.env.sustain_level();let mut release=synth.settings.env.release_sec();
+                ui.spacing_mut().slider_width=110.0;
+                let mut changed=ui.add(egui::Slider::new(&mut attack,0.0..=config::MAX_ATTACK_SEC).text("Attack").suffix(" s").max_decimals(3)).changed();
+                changed |= ui.add(egui::Slider::new(&mut decay,0.0..=config::MAX_DECAY_SEC).text("Decay").suffix(" s").max_decimals(3)).changed();
+                changed |= ui.add(egui::Slider::new(&mut sustain,0.0..=1.0).text("Sustain").max_decimals(2)).changed();
+                changed |= ui.add(egui::Slider::new(&mut release,0.0..=config::MAX_RELEASE_SEC).text("Release").suffix(" s").max_decimals(3)).changed();
+                if changed {synth.settings.env=Adsr::new(attack,decay,sustain,release);}
+            });
+        });
+    select
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        input::{InputId, InputKind},
+        live_engine::SynthSettings,
+    };
+    #[test]
+    fn two_cards_show_all_settings_and_connected_inputs_without_changing_sound() {
+        let settings = SynthSettings {
+            amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
+            waveform: Waveform::Sine,
+            mode: VoiceMode::Polyphonic,
+            env: Adsr::default(),
+            octave_shift: 0,
+        };
+        let mut synths = [
+            ProjectSynth {
+                id: 1,
+                name: "Piano".into(),
+                settings,
+            },
+            ProjectSynth {
+                id: 2,
+                name: "Pad".into(),
+                settings: SynthSettings {
+                    waveform: Waveform::Triangle,
+                    ..settings
+                },
+            },
+        ];
+        let inputs = [
+            InputConfig {
+                id: InputId(1),
+                name: "Upper".into(),
+                kind: InputKind::UpperKeys,
+            },
+            InputConfig {
+                id: InputId(2),
+                name: "Lower".into(),
+                kind: InputKind::LowerKeys,
+            },
+        ];
+        let routes = [
+            NoteRoute {
+                input: InputId(1),
+                synth_id: 1,
+            },
+            NoteRoute {
+                input: InputId(2),
+                synth_id: 2,
+            },
+        ];
+        let before = synths.iter().map(|s| s.settings).collect::<Vec<_>>();
+        let ctx = egui::Context::default();
+        let draw = |synths: &mut [ProjectSynth; 2]| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(620.0, 900.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.with_layout(
+                            egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
+                            |ui| {
+                                for synth in synths.iter_mut() {
+                                    ui.push_id(synth.id, |ui| {
+                                        card(ui, synth, &inputs, &routes, false, &[0.0; 16]);
+                                    });
+                                }
+                            },
+                        );
+                    });
+                },
+            )
+        };
+        draw(&mut synths);
+        let output = draw(&mut synths);
+        let text_positions = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == label => Some(t.pos),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        for label in [
+            "Waveform",
+            "Amplitude",
+            "Voice mode",
+            "Envelope",
+            "Attack",
+            "Decay",
+            "Sustain",
+            "Release",
+        ] {
+            assert_eq!(text_positions(label).len(), 2, "Both cards need {label}");
+        }
+        assert_eq!(text_positions("Inputs: Upper (Upper Keys)").len(), 1);
+        assert_eq!(text_positions("Inputs: Lower (Lower Keys)").len(), 1);
+        assert!((text_positions("Synth 1")[0].y - text_positions("Synth 2")[0].y).abs() < 2.0);
+        assert_eq!(
+            before,
+            synths.iter().map(|s| s.settings).collect::<Vec<_>>()
+        );
+    }
+}

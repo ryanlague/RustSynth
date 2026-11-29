@@ -1,45 +1,121 @@
 //! Shared resource limits, audio conventions, and UI settings.
-pub(crate) const LIVE_VOICES: usize = 4;
+/// Maximum simultaneous voices in each live synth or track; further polyphonic notes steal a voice.
+pub(crate) const LIVE_VOICES: usize = 8;
+/// Per-track event threshold after which new note presses are omitted; releases still get recorded.
 pub(crate) const MAX_RECORDED_EVENTS: usize = 1_024;
 
-// Reserve a release for every possible held key, even when recording is full.
+/// Reserved events per track, including enough extra slots to release every possible held key.
 pub(crate) const RECORDING_CAPACITY: usize = MAX_RECORDED_EVENTS + NOTE_ID_COUNT;
 
-// Number of distinct note identities, including zero (not MIDI pitch count).
+/// Number of distinct u8 note identities, including zero; this is not the number of MIDI pitches.
 pub(crate) const NOTE_ID_COUNT: usize = u8::MAX as usize + 1;
+/// Overall amplitude multiplier applied to live and loop-playback notes before mixer gains.
 pub(crate) const LIVE_GLOBAL_AMPLITUDE: f64 = 0.25;
+/// Default per-synth amplitude, applied to live voices and linked loop playback.
 pub(crate) const LIVE_NOTE_AMPLITUDE: f64 = 0.5;
-// UI placeholder until the audio device publishes its actual configuration.
-pub(crate) const STATUS_FALLBACK_SAMPLE_RATE: u32 = 48_000;
+/// Default live-engine sample rate in Hz; devices use this rate when supported.
+pub(crate) const LIVE_SAMPLE_RATE: u32 = 44_100;
+/// Placeholder rate in Hz used by UI status until the engine publishes its actual rate.
+pub(crate) const STATUS_FALLBACK_SAMPLE_RATE: u32 = LIVE_SAMPLE_RATE;
+/// Length of audio history shown in one visualizer window, in milliseconds.
 pub(crate) const SCOPE_WINDOW_MS: usize = 25;
+/// Visual amplitude multiplier for the waveform display; does not change audio volume.
 pub(crate) const SCOPE_DISPLAY_GAIN: f32 = 4.0;
+/// Requested interval between UI refreshes, in milliseconds; independent of audio timing.
 pub(crate) const UI_REPAINT_INTERVAL_MS: u64 = 33;
 
-// Pitch convention: twelve-tone equal temperament, MIDI A4 = 69 at 440 Hz.
-pub(crate) const SEMITONES_PER_OCTAVE: u8 = 12;
-pub(crate) const MIDI_A4: u8 = 69;
-pub(crate) const A4_FREQUENCY_HZ: f64 = 440.0;
-pub(crate) const MIDI_MAX_PITCH: u8 = 127;
-
-// Shared editor/engine/project validation limits.
+/// Lowest allowed loop tempo, in beats per minute.
 pub(crate) const MIN_BPM: f64 = 30.0;
+/// Highest allowed loop tempo, in beats per minute.
 pub(crate) const MAX_BPM: f64 = 300.0;
+/// Minimum number of beats in one loop.
 pub(crate) const MIN_LOOP_BEATS: u32 = 1;
+/// Maximum number of beats in one loop.
 pub(crate) const MAX_LOOP_BEATS: u32 = 64;
+/// Lowest allowed per-synth octave shift; negative values lower the pitch.
 pub(crate) const MIN_OCTAVE_SHIFT: i8 = -3;
+/// Highest allowed per-synth octave shift; positive values raise the pitch.
 pub(crate) const MAX_OCTAVE_SHIFT: i8 = 3;
+/// Maximum editable or loadable envelope attack time, in seconds.
 pub(crate) const MAX_ATTACK_SEC: f64 = 2.0;
+/// Maximum editable or loadable envelope decay time, in seconds.
 pub(crate) const MAX_DECAY_SEC: f64 = 2.0;
+/// Maximum editable or loadable envelope release time, in seconds.
 pub(crate) const MAX_RELEASE_SEC: f64 = 3.0;
 
-pub(crate) const PROJECT_FORMAT_VERSION: u32 = 2;
+/// JSON project format version written by this app and accepted when loading.
+pub(crate) const PROJECT_FORMAT_VERSION: u32 = 1;
+/// Maximum project file size accepted before JSON parsing, in bytes.
 pub(crate) const MAX_PROJECT_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
+/// Duration of each metronome click, in seconds.
 pub(crate) const CLICK_DURATION_SEC: f64 = 0.015;
+/// Oscillator frequency in Hz for ordinary metronome beats.
 pub(crate) const CLICK_FREQUENCY_HZ: f64 = 1175.0;
+/// Oscillator frequency in Hz for the accented first beat of each loop.
 pub(crate) const CLICK_ACCENT_FREQUENCY_HZ: f64 = 1760.0;
+/// Peak amplitude scale of ordinary metronome clicks, before mixer gains.
 pub(crate) const CLICK_AMPLITUDE: f64 = 0.12;
+/// Peak amplitude scale of the accented first-beat click, before mixer gains.
 pub(crate) const CLICK_ACCENT_AMPLITUDE: f64 = 0.16;
 
+/// Highest sample rate accepted in saved project metadata, in Hz.
 pub(crate) const MAX_PROJECT_SAMPLE_RATE: u32 = 384_000;
+/// Maximum UTF-8 byte length of an input, synth, or mixer-bus name; not a character count.
 pub(crate) const MAX_SYNTH_NAME_BYTES: usize = 1_024;
+
+/// Default name for main output bus
+pub(crate) const MAIN_OUTPUT_DEFAULT_LABEL: &str = "Main";
+/// Maximum number of mono or stereo mixer buses; bus IDs run from one through this limit.
+pub(crate) const MAX_MIXER_BUSES: usize = 8;
+/// Maximum physical output channels supported by the mixer; hardware output numbers start at one.
+pub(crate) const MAX_OUTPUT_CHANNELS: usize = 32;
+/// Highest linear gain allowed on a bus or send; 1.0 is unity and 2.0 doubles amplitude.
+pub(crate) const MAX_MIXER_GAIN: f32 = 2.0;
+/// Direct-index table size for track IDs, live synth IDs, and the click, including unused zero-ID slots.
+pub(crate) const MIXER_SOURCE_COUNT: usize = 2 * NOTE_ID_COUNT + 1;
+
+/// Maximum physically held input notes across all sources; prevents live note storage growing in audio.
+pub(crate) const MAX_HELD_INPUT_NOTES: usize = NOTE_ID_COUNT;
+
+/// Release time constant in seconds for live mixer level meters; does not affect audio.
+pub(crate) const METER_RELEASE_SEC: f64 = 0.18;
+/// Live meter amplitudes below this threshold are treated as silence.
+pub(crate) const METER_SILENCE_LEVEL: f32 = 0.0001;
+
+/// Maximum configurable note inputs; each may independently use either built-in keyboard mapping.
+pub(crate) const MAX_INPUTS: usize = 4;
+/// Maximum synth destinations connected to a single note input.
+pub(crate) const MAX_SYNTHS_PER_INPUT: usize = 4;
+
+/// Highest editable per-synth amplitude; 1.0 is full oscillator level before global gain.
+pub(crate) const MAX_SYNTH_AMPLITUDE: f64 = 1.0;
+
+/// Default height in UI points of a reusable oscilloscope display.
+pub(crate) const SCOPE_DISPLAY_HEIGHT: f32 = 76.0;
+
+/// Number of samples batched per source before a nonblocking oscilloscope history update.
+pub(crate) const SCOPE_CAPTURE_BATCH: usize = 64;
+/// Height in UI points of the live waveform shown on each synth card.
+pub(crate) const SYNTH_SCOPE_HEIGHT: f32 = 64.0;
+
+/// Maximum buffered engine frames for each additional physical audio output.
+pub(crate) const OUTPUT_BUFFER_FRAMES: usize = 8192;
+/// Extra frames buffered to absorb scheduling jitter between audio devices.
+pub(crate) const OUTPUT_BUFFER_TARGET: usize = 2048;
+
+/// Preferred hardware callback size in frames, clamped to each device’s supported buffer range.
+pub(crate) const OUTPUT_DEVICE_BUFFER_FRAMES: u32 = 1024;
+
+/// Lowest editable requested hardware buffer size in audio settings, in frames.
+pub(crate) const MIN_DEVICE_BUFFER_FRAMES: u32 = 64;
+/// Highest editable requested hardware buffer size in audio settings, in frames.
+pub(crate) const MAX_DEVICE_BUFFER_FRAMES: u32 = 4096;
+/// Minimum bounded queue capacity per additional output device, in frames.
+pub(crate) const MIN_OUTPUT_QUEUE_FRAMES: usize = 1024;
+/// Maximum bounded queue capacity per additional output device, in frames.
+pub(crate) const MAX_OUTPUT_QUEUE_FRAMES: usize = 16384;
+/// Maximum fractional rate adjustment used to follow independent audio-device clocks.
+pub(crate) const OUTPUT_DRIFT_LIMIT: f64 = 0.005;
+/// Fractional correction strength per jitter-reserve-sized change in queue fill.
+pub(crate) const OUTPUT_DRIFT_GAIN: f64 = 0.001;

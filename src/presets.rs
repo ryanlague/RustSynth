@@ -90,6 +90,7 @@ pub(crate) fn synth_presets() -> [SynthPreset; 9] {
             name,
             description,
             settings: SynthSettings {
+                amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
                 octave_shift,
                 waveform,
                 mode,

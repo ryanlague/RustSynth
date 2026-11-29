@@ -1,10 +1,14 @@
-use crate::envelope::Adsr;
 use crate::live_engine::{Instrument, LoopTrack, SynthSettings};
 use crate::looper::LoopSettings;
-use crate::synth::VoiceMode;
 use crate::waveform::Waveform;
 
 pub(crate) enum SynthEvent {
+    SetMixer(
+        Box<crate::mixer::Mixer>,
+        std::sync::mpsc::SyncSender<Box<crate::mixer::Mixer>>,
+    ),
+    ResetMixerMeters,
+    ClearVoiceWarning,
     Snapshot(
         Box<crate::project::Project>,
         std::sync::mpsc::SyncSender<Result<Box<crate::project::Project>, String>>,
@@ -13,18 +17,39 @@ pub(crate) enum SynthEvent {
         Box<crate::live_engine::LiveEngine>,
         std::sync::mpsc::SyncSender<Box<crate::live_engine::LiveEngine>>,
     ),
+    ConfigureInput {
+        id: crate::input::InputId,
+        kind: crate::input::InputKind,
+    },
+    RemoveInput(crate::input::InputId),
+    EditSynth {
+        id: u8,
+        settings: SynthSettings,
+    },
+    NoteRoute {
+        input: crate::input::InputId,
+        synth_id: u8,
+        enabled: bool,
+    },
+    TrackInput {
+        id: u8,
+        input: Option<crate::input::InputId>,
+    },
     On {
+        input: crate::input::InputId,
         id: u8,
         pitch: u8,
     },
     AddSynth(Box<Instrument>),
     SelectSynth(u8),
-    SetSynthSettings(SynthSettings),
     TrackSynth {
         id: u8,
         synth_id: u8,
     },
-    Off(u8),
+    Off {
+        input: crate::input::InputId,
+        id: u8,
+    },
     AllOff,
     PlayLoop(LoopSettings),
     ArmTrack(u8),
@@ -45,9 +70,7 @@ pub(crate) enum SynthEvent {
     SetBpm(f64),
     StopLoop,
     SetClick(bool),
+    SoloClick(bool),
     Shutdown,
     SetWaveform(Waveform),
-    SetEnvelope(Adsr),
-    SetOctaveShift(i8),
-    SetVoiceMode(VoiceMode),
 }

@@ -18,7 +18,7 @@ impl VoiceMode {
 }
 
 struct LiveNote {
-    id: u8,
+    id: u16,
     note: Note,
     voice_index: usize,
 }
@@ -127,7 +127,7 @@ impl Synth {
 
     pub(crate) fn note_on(
         &mut self,
-        id: u8,
+        id: u16,
         frequency: f64,
         amplitude: f64,
         global_amplitude: f64,
@@ -170,7 +170,7 @@ impl Synth {
         });
     }
 
-    pub(crate) fn note_off(&mut self, id: u8, global_amplitude: f64, sample_rate: u32) {
+    pub(crate) fn note_off(&mut self, id: u16, global_amplitude: f64, sample_rate: u32) {
         let Some(index) = self.live_notes.iter().position(|held| held.id == id) else {
             return;
         };
@@ -205,8 +205,11 @@ impl Synth {
         self.voice_limit_reached
     }
 
-    pub(crate) fn all_notes_off(&mut self, sample_rate: u32) {
+    pub(crate) fn clear_voice_limit_warning(&mut self) {
         self.voice_limit_reached = false;
+    }
+
+    pub(crate) fn all_notes_off(&mut self, sample_rate: u32) {
         self.live_notes.clear();
         for voice in &mut self.voices {
             voice.release(sample_rate);
@@ -280,13 +283,15 @@ mod tests {
     #[test]
     fn polyphonic_voice_stealing_sets_a_visible_limit_flag() {
         let mut synth = Synth::new(config::LIVE_VOICES, Waveform::Sine, VoiceMode::Polyphonic);
-        for id in 0..config::LIVE_VOICES as u8 {
+        for id in 0..config::LIVE_VOICES as u16 {
             synth.note_on(id, 440.0, 0.5, 0.25, 48000);
         }
         assert!(!synth.voice_limit_reached());
-        synth.note_on(config::LIVE_VOICES as u8, 660.0, 0.5, 0.25, 48000);
+        synth.note_on(config::LIVE_VOICES as u16, 660.0, 0.5, 0.25, 48000);
         assert!(synth.voice_limit_reached());
         synth.all_notes_off(48000);
+        assert!(synth.voice_limit_reached());
+        synth.clear_voice_limit_warning();
         assert!(!synth.voice_limit_reached());
     }
 

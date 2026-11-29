@@ -1,17 +1,276 @@
 {
-  "version": 2,
-  "sample_rate": 48000,
+  "version": 1,
+  "mixer": {
+    "buses": [
+      {
+        "id": 1,
+        "name": "Master",
+        "device": "coreaudio:C0-95-CF-B6-93-22:output",
+        "kind": "Stereo",
+        "outputs": [
+          1,
+          2
+        ],
+        "gain": 1.0,
+        "muted": false
+      },
+      {
+        "id": 2,
+        "name": "Live",
+        "device": "coreaudio:BuiltInSpeakerDevice",
+        "kind": "Stereo",
+        "outputs": [
+          1,
+          2
+        ],
+        "gain": 1.0,
+        "muted": false
+      },
+      {
+        "id": 3,
+        "name": "Side",
+        "device": "coreaudio:28-73-F6-00-D3-F3:output",
+        "kind": "Stereo",
+        "outputs": [
+          1,
+          2
+        ],
+        "gain": 1.0,
+        "muted": false
+      }
+    ],
+    "inputs": [
+      {
+        "source": {
+          "Track": 1
+        },
+        "sends": [
+          {
+            "bus": 1,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Track": 2
+        },
+        "sends": [
+          {
+            "bus": 1,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Track": 3
+        },
+        "sends": [
+          {
+            "bus": 1,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Track": 5
+        },
+        "sends": [
+          {
+            "bus": 1,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Track": 6
+        },
+        "sends": [
+          {
+            "bus": 1,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Track": 7
+        },
+        "sends": [
+          {
+            "bus": 3,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Track": 8
+        },
+        "sends": [
+          {
+            "bus": 3,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Track": 9
+        },
+        "sends": [
+          {
+            "bus": 1,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Track": 10
+        },
+        "sends": [
+          {
+            "bus": 1,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Synth": 1
+        },
+        "sends": [
+          {
+            "bus": 2,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Synth": 2
+        },
+        "sends": [
+          {
+            "bus": 2,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Synth": 3
+        },
+        "sends": [
+          {
+            "bus": 2,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Synth": 4
+        },
+        "sends": [
+          {
+            "bus": 2,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Synth": 5
+        },
+        "sends": [
+          {
+            "bus": 2,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Synth": 6
+        },
+        "sends": [
+          {
+            "bus": 2,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": {
+          "Synth": 7
+        },
+        "sends": [
+          {
+            "bus": 2,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      },
+      {
+        "source": "Click",
+        "sends": [
+          {
+            "bus": 1,
+            "gain": 1.0,
+            "pan": 0.0
+          }
+        ]
+      }
+    ]
+  },
+  "note_routes": [
+    {
+      "input": 1,
+      "synth_id": 5
+    }
+  ],
+  "inputs": [
+    {
+      "id": 1,
+      "name": "Input 1",
+      "kind": "UpperKeys"
+    }
+  ],
+  "sample_rate": 44100,
   "settings": {
     "bpm": 160.0,
     "beats": 16
   },
   "click_enabled": false,
-  "selected_synth": 7,
+  "click_solo": false,
+  "selected_synth": 6,
   "synths": [
     {
       "id": 1,
       "name": "Kick",
       "settings": {
+        "amplitude": 0.5,
         "waveform": "Kick",
         "mode": "Polyphonic",
         "env": {
@@ -27,6 +286,7 @@
       "id": 2,
       "name": "Snare",
       "settings": {
+        "amplitude": 0.5,
         "waveform": "WhiteNoise",
         "mode": "Polyphonic",
         "env": {
@@ -42,6 +302,7 @@
       "id": 3,
       "name": "HH",
       "settings": {
+        "amplitude": 0.5,
         "waveform": "WhiteNoise",
         "mode": "Polyphonic",
         "env": {
@@ -57,6 +318,7 @@
       "id": 4,
       "name": "Bass",
       "settings": {
+        "amplitude": 0.5,
         "waveform": "Sawtooth",
         "mode": "Monophonic",
         "env": {
@@ -72,6 +334,7 @@
       "id": 5,
       "name": "Guitar",
       "settings": {
+        "amplitude": 0.5,
         "waveform": "Triangle",
         "mode": "Polyphonic",
         "env": {
@@ -87,6 +350,7 @@
       "id": 6,
       "name": "Lead",
       "settings": {
+        "amplitude": 0.5,
         "waveform": "Square",
         "mode": "Legato",
         "env": {
@@ -102,6 +366,7 @@
       "id": 7,
       "name": "Pad",
       "settings": {
+        "amplitude": 0.5,
         "waveform": "Sine",
         "mode": "Polyphonic",
         "env": {
@@ -118,11 +383,13 @@
     {
       "id": 1,
       "synth_id": 1,
+      "input": 1,
       "muted": false,
+      "solo": false,
       "volume": 1.0,
       "events": [
         {
-          "position_beats": 0.028444444444444442,
+          "position_beats": 0.02844444444444444,
           "event": {
             "On": {
               "id": 60,
@@ -318,7 +585,7 @@
           }
         },
         {
-          "position_beats": 10.837333333333333,
+          "position_beats": 10.837333333333332,
           "event": {
             "Off": {
               "id": 60
@@ -352,7 +619,7 @@
           }
         },
         {
-          "position_beats": 12.856888888888891,
+          "position_beats": 12.856888888888893,
           "event": {
             "Off": {
               "id": 60
@@ -398,7 +665,9 @@
     {
       "id": 2,
       "synth_id": 2,
+      "input": 1,
       "muted": false,
+      "solo": false,
       "volume": 0.81,
       "events": [
         {
@@ -479,7 +748,7 @@
           }
         },
         {
-          "position_beats": 9.244444444444445,
+          "position_beats": 9.244444444444444,
           "event": {
             "Off": {
               "id": 60
@@ -487,7 +756,7 @@
           }
         },
         {
-          "position_beats": 11.008000000000001,
+          "position_beats": 11.008,
           "event": {
             "On": {
               "id": 60,
@@ -496,7 +765,7 @@
           }
         },
         {
-          "position_beats": 11.264000000000001,
+          "position_beats": 11.264,
           "event": {
             "Off": {
               "id": 60
@@ -513,7 +782,7 @@
           }
         },
         {
-          "position_beats": 13.226666666666667,
+          "position_beats": 13.226666666666668,
           "event": {
             "Off": {
               "id": 60
@@ -521,7 +790,7 @@
           }
         },
         {
-          "position_beats": 15.075555555555555,
+          "position_beats": 15.075555555555557,
           "event": {
             "On": {
               "id": 60,
@@ -542,7 +811,9 @@
     {
       "id": 3,
       "synth_id": 3,
+      "input": 1,
       "muted": false,
+      "solo": false,
       "volume": 0.4,
       "events": [
         {
@@ -580,7 +851,7 @@
           }
         },
         {
-          "position_beats": 1.0524444444444445,
+          "position_beats": 1.0524444444444443,
           "event": {
             "On": {
               "id": 74,
@@ -665,7 +936,7 @@
           }
         },
         {
-          "position_beats": 3.6124444444444443,
+          "position_beats": 3.612444444444444,
           "event": {
             "On": {
               "id": 74,
@@ -674,7 +945,7 @@
           }
         },
         {
-          "position_beats": 3.8684444444444446,
+          "position_beats": 3.868444444444445,
           "event": {
             "Off": {
               "id": 74
@@ -895,7 +1166,7 @@
           }
         },
         {
-          "position_beats": 10.325333333333333,
+          "position_beats": 10.325333333333331,
           "event": {
             "Off": {
               "id": 74
@@ -903,7 +1174,7 @@
           }
         },
         {
-          "position_beats": 10.581333333333333,
+          "position_beats": 10.581333333333331,
           "event": {
             "On": {
               "id": 74,
@@ -980,7 +1251,7 @@
           }
         },
         {
-          "position_beats": 12.771555555555555,
+          "position_beats": 12.771555555555556,
           "event": {
             "Off": {
               "id": 74
@@ -988,7 +1259,7 @@
           }
         },
         {
-          "position_beats": 13.056000000000001,
+          "position_beats": 13.056,
           "event": {
             "On": {
               "id": 74,
@@ -1005,7 +1276,7 @@
           }
         },
         {
-          "position_beats": 13.568000000000001,
+          "position_beats": 13.568,
           "event": {
             "On": {
               "id": 74,
@@ -1014,7 +1285,7 @@
           }
         },
         {
-          "position_beats": 13.738666666666667,
+          "position_beats": 13.738666666666669,
           "event": {
             "Off": {
               "id": 74
@@ -1065,7 +1336,7 @@
           }
         },
         {
-          "position_beats": 15.274666666666667,
+          "position_beats": 15.274666666666668,
           "event": {
             "Off": {
               "id": 74
@@ -1094,7 +1365,9 @@
     {
       "id": 5,
       "synth_id": 4,
+      "input": 1,
       "muted": false,
+      "solo": false,
       "volume": 0.8,
       "events": [
         {
@@ -1132,7 +1405,7 @@
           }
         },
         {
-          "position_beats": 1.0666666666666667,
+          "position_beats": 1.0666666666666669,
           "event": {
             "On": {
               "id": 72,
@@ -1226,7 +1499,7 @@
           }
         },
         {
-          "position_beats": 3.7404444444444445,
+          "position_beats": 3.740444444444445,
           "event": {
             "Off": {
               "id": 72
@@ -1353,7 +1626,7 @@
           }
         },
         {
-          "position_beats": 7.5520000000000005,
+          "position_beats": 7.552,
           "event": {
             "On": {
               "id": 67,
@@ -1438,7 +1711,7 @@
           }
         },
         {
-          "position_beats": 9.998222222222221,
+          "position_beats": 9.99822222222222,
           "event": {
             "On": {
               "id": 69,
@@ -1455,7 +1728,7 @@
           }
         },
         {
-          "position_beats": 10.453333333333335,
+          "position_beats": 10.453333333333337,
           "event": {
             "On": {
               "id": 69,
@@ -1481,7 +1754,7 @@
           }
         },
         {
-          "position_beats": 11.164444444444445,
+          "position_beats": 11.164444444444444,
           "event": {
             "Off": {
               "id": 69
@@ -1515,7 +1788,7 @@
           }
         },
         {
-          "position_beats": 12.273777777777779,
+          "position_beats": 12.27377777777778,
           "event": {
             "Off": {
               "id": 65
@@ -1532,7 +1805,7 @@
           }
         },
         {
-          "position_beats": 12.700444444444447,
+          "position_beats": 12.700444444444448,
           "event": {
             "Off": {
               "id": 65
@@ -1549,7 +1822,7 @@
           }
         },
         {
-          "position_beats": 13.212444444444445,
+          "position_beats": 13.212444444444444,
           "event": {
             "Off": {
               "id": 65
@@ -1591,7 +1864,7 @@
           }
         },
         {
-          "position_beats": 14.492444444444443,
+          "position_beats": 14.492444444444445,
           "event": {
             "On": {
               "id": 65,
@@ -1608,7 +1881,7 @@
           }
         },
         {
-          "position_beats": 14.975999999999999,
+          "position_beats": 14.976,
           "event": {
             "On": {
               "id": 65,
@@ -1617,7 +1890,7 @@
           }
         },
         {
-          "position_beats": 15.146666666666667,
+          "position_beats": 15.146666666666668,
           "event": {
             "Off": {
               "id": 65
@@ -1646,7 +1919,9 @@
     {
       "id": 6,
       "synth_id": 5,
+      "input": 1,
       "muted": false,
+      "solo": false,
       "volume": 0.77,
       "events": [
         {
@@ -1684,7 +1959,7 @@
           }
         },
         {
-          "position_beats": 1.1520000000000001,
+          "position_beats": 1.152,
           "event": {
             "On": {
               "id": 67,
@@ -1702,7 +1977,7 @@
           }
         },
         {
-          "position_beats": 1.5786666666666667,
+          "position_beats": 1.5786666666666669,
           "event": {
             "Off": {
               "id": 67
@@ -1727,7 +2002,7 @@
           }
         },
         {
-          "position_beats": 2.1475555555555554,
+          "position_beats": 2.147555555555555,
           "event": {
             "On": {
               "id": 72,
@@ -1736,7 +2011,7 @@
           }
         },
         {
-          "position_beats": 2.5742222222222226,
+          "position_beats": 2.574222222222222,
           "event": {
             "Off": {
               "id": 67
@@ -1761,7 +2036,7 @@
           }
         },
         {
-          "position_beats": 3.0862222222222226,
+          "position_beats": 3.086222222222222,
           "event": {
             "On": {
               "id": 67,
@@ -1906,7 +2181,7 @@
           }
         },
         {
-          "position_beats": 7.5520000000000005,
+          "position_beats": 7.552,
           "event": {
             "Off": {
               "id": 67
@@ -2033,7 +2308,7 @@
           }
         },
         {
-          "position_beats": 11.136000000000001,
+          "position_beats": 11.136,
           "event": {
             "On": {
               "id": 64,
@@ -2101,7 +2376,7 @@
           }
         },
         {
-          "position_beats": 13.127111111111109,
+          "position_beats": 13.127111111111107,
           "event": {
             "On": {
               "id": 65,
@@ -2126,7 +2401,7 @@
           }
         },
         {
-          "position_beats": 14.065777777777779,
+          "position_beats": 14.06577777777778,
           "event": {
             "On": {
               "id": 60,
@@ -2135,7 +2410,7 @@
           }
         },
         {
-          "position_beats": 14.065777777777779,
+          "position_beats": 14.06577777777778,
           "event": {
             "On": {
               "id": 65,
@@ -2152,7 +2427,7 @@
           }
         },
         {
-          "position_beats": 14.520888888888889,
+          "position_beats": 14.520888888888887,
           "event": {
             "Off": {
               "id": 60
@@ -2198,7 +2473,9 @@
     {
       "id": 7,
       "synth_id": 6,
+      "input": 1,
       "muted": false,
+      "solo": false,
       "volume": 0.3,
       "events": [
         {
@@ -2228,7 +2505,7 @@
           }
         },
         {
-          "position_beats": 1.5644444444444445,
+          "position_beats": 1.5644444444444443,
           "event": {
             "Off": {
               "id": 72
@@ -2389,7 +2666,7 @@
           }
         },
         {
-          "position_beats": 9.187555555555555,
+          "position_beats": 9.187555555555557,
           "event": {
             "On": {
               "id": 69,
@@ -2398,7 +2675,7 @@
           }
         },
         {
-          "position_beats": 9.614222222222223,
+          "position_beats": 9.614222222222224,
           "event": {
             "Off": {
               "id": 69
@@ -2432,7 +2709,7 @@
           }
         },
         {
-          "position_beats": 11.178666666666667,
+          "position_beats": 11.178666666666668,
           "event": {
             "On": {
               "id": 76,
@@ -2457,7 +2734,7 @@
           }
         },
         {
-          "position_beats": 12.145777777777777,
+          "position_beats": 12.145777777777775,
           "event": {
             "On": {
               "id": 65,
@@ -2517,7 +2794,7 @@
           }
         },
         {
-          "position_beats": 15.104000000000001,
+          "position_beats": 15.104,
           "event": {
             "On": {
               "id": 74,
@@ -2534,7 +2811,7 @@
           }
         },
         {
-          "position_beats": 15.999944444444445,
+          "position_beats": 15.999944444444443,
           "event": {
             "Off": {
               "id": 74
@@ -2546,7 +2823,9 @@
     {
       "id": 8,
       "synth_id": 5,
+      "input": 1,
       "muted": false,
+      "solo": false,
       "volume": 0.6,
       "events": [
         {
@@ -2746,7 +3025,7 @@
           }
         },
         {
-          "position_beats": 9.472000000000001,
+          "position_beats": 9.472,
           "event": {
             "Off": {
               "id": 69
@@ -2771,7 +3050,7 @@
           }
         },
         {
-          "position_beats": 10.581333333333333,
+          "position_beats": 10.581333333333331,
           "event": {
             "On": {
               "id": 74,
@@ -2797,7 +3076,7 @@
           }
         },
         {
-          "position_beats": 11.690666666666667,
+          "position_beats": 11.690666666666669,
           "event": {
             "Off": {
               "id": 76
@@ -2831,7 +3110,7 @@
           }
         },
         {
-          "position_beats": 13.511111111111111,
+          "position_beats": 13.511111111111113,
           "event": {
             "Off": {
               "id": 65
@@ -2873,7 +3152,7 @@
           }
         },
         {
-          "position_beats": 15.132444444444445,
+          "position_beats": 15.132444444444443,
           "event": {
             "On": {
               "id": 74,
@@ -2894,11 +3173,13 @@
     {
       "id": 9,
       "synth_id": 7,
+      "input": 1,
       "muted": false,
+      "solo": false,
       "volume": 0.35,
       "events": [
         {
-          "position_beats": 0.014222222222222221,
+          "position_beats": 0.01422222222222222,
           "event": {
             "On": {
               "id": 72,
@@ -2958,7 +3239,7 @@
           }
         },
         {
-          "position_beats": 15.886222222222223,
+          "position_beats": 15.886222222222225,
           "event": {
             "Off": {
               "id": 65
@@ -2970,7 +3251,9 @@
     {
       "id": 10,
       "synth_id": 7,
+      "input": 1,
       "muted": false,
+      "solo": false,
       "volume": 0.28,
       "events": [
         {

@@ -38,8 +38,8 @@ the normal octave. Releasing modifiers does not change notes already sounding.
 Overlapping pitches from different keys remain independently releasable.
 
 Choose Sine, Triangle, Square, Sawtooth, White noise, Filtered noise, or Kick from the
-waveform dropdown, or press 1–7 while playing. The selector stays synchronized with the number-key shortcuts. Changes affect held and future notes only on the selected synth and its linked tracks,
-without restarting their envelopes.
+waveform dropdown on a synth card, or press 1–7 for the selected card while playing.
+Changes affect that synth and its linked tracks without restarting envelopes.
 
 Use **Voice mode** to select Polyphonic (independent voices and chords),
 Monophonic (last-note priority with a retriggered envelope), or Legato (last-note
@@ -61,22 +61,22 @@ returns to a flat line after notes finish releasing. A fixed 4× display gain ma
 quiet notes easier to see; it does not change playback volume. Loud peaks can
 extend beyond the display range.
 
-Enable **Stabilize** to align the trace to the cycle start of the lowest
-sounding voice, including release tails. Turn it off for the free-running view.
-The toggle affects only the display; chords may still move as higher notes shift
-relative to the reference. With no suitable trigger, the view uses the latest samples.
+All waveform displays automatically align to the cycle start of the lowest
+sounding voice, including release tails. This affects only the display; chords
+may still move as higher notes shift relative to the reference. With no suitable
+trigger, the view uses the latest samples.
 
 While navigating a UI control, musical shortcuts are paused. Key releases still
 work. Close the modal to return to musical keyboard input. Escape dismisses
 an open selector; otherwise, while playing, it closes the window. You can also
 close the window with its close button.
 
-Live mode starts with sine waves in polyphonic mode. Live keys and each loop track have independent pools of four voices, all using
-their linked synth’s voice mode. Waveform and envelope controls apply only to the
-selected synth and its linked tracks. Initial waveform
+Live mode starts with sine waves in polyphonic mode. Live keys and each loop track have independent pools of eight voices, all using
+their linked synth’s voice mode. Each card’s waveform and envelope controls apply
+to that synth and its linked tracks, independently of which card is selected. Initial waveform
 and voice mode are chosen in `src/main.rs`; audio setup is in `src/live.rs`.
 `src/ui.rs` draws the window, `src/keyboard.rs` tracks musical keys, and
-`src/synth_event.rs` defines messages sent to the audio callback. The current audio output path requires an `f32` device configuration.
+`src/synth_event.rs` defines messages sent to the audio callback. The live output layer supports floating-point and integer PCM device configurations.
 
 ## Multiple synths and track routing
 
@@ -93,9 +93,10 @@ note releases. Routing changes preserve the recorded notes and the shared clock;
 currently sounding notes on the rerouted track release before subsequent events
 use the new instrument. ADSR edits continue to apply to new notes only.
 
-New tracks use the currently selected synth. Pressing Record on an existing track
-selects its assigned synth for live playing. Switching synths releases live keys,
-while the previous synth’s release tails retain their sound. Open **☰ → Save / Load** for the project modal. Use **Save project** and
+New tracks use the currently selected synth for playback and its first routed
+input for recording (the first configured input if none is routed, or None if
+there are no inputs). Pressing Record selects that
+track’s synth for editing without changing note routing or releasing other inputs. Open **☰ → Save / Load** for the project modal. Use **Save project** and
 **Load project** while playback is stopped. Enter a path
 such as `saved_projects/my-song.rustsynth.json` in **Project file**. The default folder
 is `saved_projects`, created automatically when saving (relative paths use the directory
@@ -125,11 +126,11 @@ Choose a sound from **Preset**, below the synth name:
 | Snare | Longer white-noise burst |
 | Noise tom | Percussive filtered noise that follows the played key |
 
-Presets update the selected synth's waveform, ADSR, voice mode, and octave shift in one audio
+Presets update that card’s waveform, ADSR, voice mode, and octave shift in one audio
 command. Linked tracks share the change, while other synths and the transport
 continue untouched. Synth names, track assignments, and recorded notes are kept.
-Current live keys release when applying a different preset; ADSR applies to new
-notes as usual. Manual edits show **Custom** unless the settings match a preset.
+A changed voice mode releases that synth’s notes; waveform changes affect held
+voices and ADSR changes apply to new notes. Manual edits show **Custom** unless the settings match a preset.
 To create a separate preset instrument, click Add synth first, then choose its
 preset and name it. The built-in sounds are defined in `src/presets.rs`.
 
@@ -162,7 +163,7 @@ changes also move the filter. Each voice has its own noise generator and filter.
 For a short snare/hat-like hit, try Attack **0 s**, Decay **0.08–0.15 s**, Sustain
 **0**, and Release **0.02–0.05 s**, then tap keys in polyphonic mode. Noise decays
 to silence even if the key stays held. These are simple noise-based percussion
-sounds, not full drum models. Stabilize has no periodic reference for noise voices.
+sounds, not full drum models. Noise voices provide no periodic reference for display stabilization.
 The filter uses the unity-peak band-pass design from the
 [W3C Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/).
 
@@ -170,7 +171,7 @@ The filter uses the unity-peak band-pass design from the
 
 1. Choose **BPM** (30–300, including decimals). You can change it while playing
    or recording; the loop stays at its current beat. Set **Beats** (1–64) while stopped.
-2. Leave **Click** enabled (the default), or mute it. It ticks during recording and playback, with an accent
+2. Leave the Click strip unmuted (the default), or press its **M** button. It ticks during recording and playback, with an accent
    at the beginning of each loop. Muting it does not move the loop clock.
 3. Press **Play** to start the loop clock and click. Any existing take also plays.
 4. Press **Record** on a track to arm its take. Recording starts at the **next loop boundary**,
@@ -182,13 +183,14 @@ The filter uses the unity-peak band-pass design from the
    beat count still clears the takes when playback starts.
 
 Use **Add track** for another independent loop. New tracks join the current sample
-clock without restarting it. Each row has **Record**, **Mute**, **Volume**, and
-**Delete** controls. Muted tracks keep their place, and recording one track leaves
-other takes playing. If multiple tracks are armed, they record the same live input
-on the next boundary. Delete removes only that track and lets its release tails
+clock without restarting it. Each Audio Mixer track strip has **Record**,
+**Delete**, recording-input and synth selectors, **Volume**, **Mute**, and **Solo**. Muted tracks keep
+their place, and recording one track leaves
+other takes playing. Each armed track records only its assigned input on the next boundary;
+several tracks can record the same input simultaneously. Delete removes only that track and lets its release tails
 fade out. Track and synth IDs use `u8` (1–255). Deleted track IDs can be reused; adding
 a track or synth when all IDs are occupied shows a message instead of wrapping or
-panicking. The track list scrolls; practical limits depend on CPU and memory.
+panicking. The track cards scroll horizontally; practical limits depend on CPU and memory.
 New track storage is prepared on the UI thread, and deleted storage is reclaimed
 there after its release tails finish.
 
@@ -225,19 +227,19 @@ cargo test
 
 ## Track selection and solo
 
-Click a track row to select it (the track name is highlighted) and use its linked
-synth for live keyboard playing. Changing the selected track’s synth assignment
-also switches the live sound. Choosing a synth directly clears the track selection.
+Click a track row to select it (the track name is highlighted) and edit its linked
+synth. Changing its synth assignment changes loop playback; live keyboard sound
+is determined independently by the note patchbay. Choosing a synth directly
+clears the track selection without rerouting or releasing held notes.
 
 Use **Solo** to hear only soloed loop tracks. Multiple tracks can be soloed together;
-**Mute** still silences a soloed track. Live keyboard playing and the click remain
-audible. Solo and mute do not pause recording or playback timing. Solo settings
+**Mute** still silences a soloed track. Live keyboard playing remains audible; the click follows solo selection. Solo and mute do not pause recording or playback timing. Solo settings
 are included in saved projects; older projects start with solo off.
 
 Open **☰ → How to** in the top-right corner for keyboard controls. Close the
 help with **Close**, Escape, or a click outside the modal.
 
-Project format version 2 stores `position_beats` for each note event. The existing
+Project format version 1 stores `position_beats` for each note event. The existing
 `dammit.rustsynth.json` recording has been converted from sample positions.
 
 The main view displays save/load results. Loading leaves the loop stopped; press
@@ -245,13 +247,13 @@ The main view displays save/load results. Loading leaves the loop stopped; press
 
 ## Resource limits
 
-The main build targets smaller computers: four voices per live synth/track and
+The main build targets smaller computers: eight voices per live synth/track and
 1,024 recording events plus 256 reserved release slots per track. Event buffers
 reserve about 20 KiB per track instead of the previous 260 KiB. Track and synth
 IDs use one byte each, with at most 255 of each; exhausted IDs show an error
 instead of wrapping or panicking. Deleted track IDs can be reused.
 
-Four simultaneous notes fit in each voice pool; further notes steal voices and
+Eight simultaneous notes fit in each voice pool; further notes steal voices and
 show a voice-limit error in the main view. Project validation errors identify the
 setting and its allowed range; ID exhaustion and recording overflow are also
 shown as errors. Editor controls prevent values outside their allowed ranges.
@@ -267,3 +269,222 @@ checks solo status once per sample rather than rescanning all tracks for each
 track. These reductions are not a hardware performance guarantee: the current
 CPAL/egui desktop application requires an OS, audio device, and graphics support.
 A microcontroller port would need a separate audio/UI backend.
+
+## Audio mixer and output routing
+
+The **Audio Mixer** is open by default below the transport controls. The inputs are each loop track, each live
+synth voice pool (shown as **Live: name**), and the click. This is audio routing;
+note routing is configured independently in the Inputs section.
+
+The mixer uses a horizontally scrolling bank of narrow channel strips, followed
+by bus/output strips. Track input and synth slots sit above routing selectors.
+Choose a bus under **ROUTE TO**, or **None** to disconnect that route. An empty
+None slot lets you add another destination without replacing existing routes.
+The routing slots scroll when needed.
+
+Choose **Mix bus** to edit that bus’s send gain and pan. Track vertical faders
+control track volume; live-synth and click faders control their selected bus send.
+Pan knobs sit above the faders, with meters beside them, M/S buttons below, and
+colored channel nameplates at the bottom. Drag pan vertically, use left/right
+arrows while focused, or double-click to center. Double-click a fader for unity
+(0 dB). Pan uses unity gain at the center and fades the opposite side toward
+either edge. Other bus mixes stay active when changing the selected Mix bus.
+
+Track volume, mute, and solo apply before sends. Live synth monitoring remains
+independent. The click has its own M/S buttons and participates in solo selection.
+
+Each bus strip has a name, mono/stereo selection, vertical level fader, mute,
+hardware output assignments, and a segmented live level meter with a separate held peak readout. Stereo buses have separate left/right output
+selectors; mono buses use one output. **None** disconnects an output. Several
+buses can sum into the same physical output, with clipping applied only after
+summing. Reduce gains if the clipping error appears; **Reset peaks** clears it
+and the peak meters. Editing the mixer also resets its meters.
+
+For example, to route tracks 1, 2, and 3 to hardware outputs 4–5:
+
+1. Select a device exposing at least five channels in **Audio output** above the mixer.
+2. In Mixer, create a stereo bus and select left output **4**, right output **5**.
+3. Choose that bus in the **ROUTE TO** slots on tracks 1, 2, and 3.
+   Set their Master routes to None if those tracks should play only on 4–5.
+
+**Add bus** creates a disconnected stereo bus. You can rename or delete buses;
+deleting one removes its sends. The last bus cannot be deleted. There are at most
+8 buses and 32 total hardware channels across active devices. Limit errors are displayed in the mixer. Changes
+apply during playback without restarting the loop clock or retriggering notes.
+The app opens supported PCM output configurations up to 32 total channels
+at each selected device’s supported sample rate. The UI shows the actual channel count;
+unavailable hardware channels cannot be selected. The default Master sends all
+sources to outputs 1–2 (or output 1 on a mono device), preserving existing levels.
+New tracks and live synths initially send to the first bus. Deleted track sends
+are retained internally for release tails; a reused track ID starts with the
+first-bus routing again.
+
+Projects include bus names, gain/mute, sends, pan, and output assignments. Older
+projects without mixer data continue to load with default routing.
+Projects referencing outputs unavailable on the current device are rejected with
+an error, preserving the current session. Mixer configuration is prepared on the
+UI thread and swapped into audio between buffers; the previous mixer is reclaimed
+on the UI thread. Render calls use bounded arrays with no routing allocations or
+locks. The visualizer shows the average of the actual output channels, so signals
+routed to only some channels appear quieter in the display. WAV mode still
+renders the built-in mono demo separately.
+
+## Inputs, synth cards, and recording console
+
+The app has four hardware-inspired sections: an input patch panel, synth front
+panels and a unified recording/mixing console. The waveform monitor remains
+outside the Synths collapse control so it stays visible with those cards folded.
+
+**Inputs** starts with one named input using **Upper Keys**. **Add input** creates
+another disconnected input. Each input can use Upper Keys or Lower Keys; several
+inputs may use the same keyboard mapping. Each physical press is delivered to
+all inputs using that mapping, with separate note ownership. Edit names to keep
+same-type inputs distinguishable. Use **To synths** checkboxes to connect an input
+to zero or more synths. `MAX_INPUTS` and `MAX_SYNTHS_PER_INPUT` in `config.rs`
+default to four inputs and four destinations per input. Limit errors appear in
+the UI and invalid saved configurations are rejected.
+
+- **Upper Keys:** A/W/S/E… chromatic mapping.
+- **Lower Keys:** `Z X C V B N M , . /` play C/D/E/F/G/A/B/C/D/E, without overlapping physical keys.
+- Both support Shift up an octave and Control down; both together cancel the shift.
+
+Removing or changing an input releases its held notes without disturbing the
+other inputs. Removing an input also disconnects it from recording tracks.
+Removing a synth connection releases only that input’s notes on that synth;
+adding a connection affects future presses. Focus loss releases all live inputs,
+leaving loop playback running. Generic input IDs are bytes; live note identities
+pack input and key IDs into two bytes. The shared held-note limit is 256 and all
+live note storage is reserved before audio processing.
+
+**Synths** shows a box for every synth, including name, connected inputs and their
+types, preset, waveform, amplitude, voice mode, octave shift, and envelope controls. Cards
+wrap into columns, with all settings visible without selecting a synth dropdown.
+Select a card for waveform shortcuts and new-track defaults; selection never
+reroutes live notes. New synths start disconnected. Each input may play several
+synths, and multiple inputs may share one synth safely.
+
+**Audio Mixer → Record input** chooses a configured input, or None, for each
+track. The assignment is fixed during an active take. Tracks record only note
+events from that input, including held notes at the recording boundary. Their
+linked synth settings generate playback audio in real time, which feeds each
+track’s mixer input. Live synth audio feeds its own mixer inputs independently.
+There is no stored-audio recording layer. Connect an input to a track’s playback
+synth if you want the same sound while recording. Once the take starts looping,
+monitored notes from that input release while unrelated inputs keep playing.
+
+Projects save input definitions, connections, synth settings, track input
+assignments, note events, and audio routing. Older projects get one Upper Keys
+input connected to the previously selected synth. Early two-keyboard routing
+projects without input definitions also restore their second Lower Keys input.
+MIDI connections are not implemented yet; other input types can be added to this
+model later.
+
+Mixer level bars rise with the signal and fall smoothly during silence, using a
+sample-rate independent 180 ms release time constant. The separate **PEAK**
+number and clipping indicator hold until **Reset peaks**. Metering does not change
+the audio or its envelope.
+
+Every loop track has one live meter in its mixer strip, after track volume,
+mute, and solo, before bus sends. Selecting another bus does not change the
+channel meter. Live keyboard
+monitoring remains on separate synth strips. Track and bus meters fall during
+silence; bus PEAK readouts hold until reset.
+
+Recording controls and audio controls share a track strip visually. The looper
+still owns note-event recording and transport; the mixer owns audio routing,
+sends, buses, and levels. Play, Stop, BPM, beats, click, and Add track sit above
+the console. Live synth and click strips have no recording controls.
+
+Each synth card has an independent waveform and **Amplitude** control (0–1,
+default 0.5). Amplitude changes scale its live voices and linked loop playback
+immediately, including held notes and release tails, without restarting their
+phase, envelopes, or loop timing. Track volume and mixer gains remain separate.
+Amplitude is saved with synth settings; older projects use the previous 0.5 level.
+
+The oscilloscope has two reusable pieces: `oscilloscope.rs` captures sample
+history and trigger marks, while `scope_ui.rs` draws any sample slice. Capture
+windows can be configured independently of the display’s gain and height. Neither
+piece depends on synth, track, or mixer types, and capture still skips a busy UI
+without blocking the audio callback. Silent synths do not provide trigger references.
+
+Expanded synth cards scroll horizontally, like the mixer. Each card shows a live
+waveform of its own synth plus linked loop tracks, before bus routing. The global
+scope continues to show the combined output. Per-synth capture batches samples
+and skips a busy display without blocking the audio callback.
+
+Console buttons use compact symbols: ▶ Play, ■ Stop, ● Record, M Mute, S Solo,
+and × Delete. Hover for descriptions. IN selects the recorded note source; SYN
+selects the playback synth. Track volume faders and meters align with bus strips.
+
+The console uses a Logic-inspired channel-strip arrangement with gray panels,
+rotary pan controls, aligned vertical faders, segmented meters, and bottom
+nameplates. Scrolling uses the scrollbar or wheel so dragging controls does not
+accidentally move the channel bank.
+
+The Click strip has M (mute) and S (solo) instead of a transport checkbox.
+Click solo silences unsoloed loop tracks; soloed loops silence an unsoloed click.
+Multiple solos combine, and mute always wins. Click mute/solo are saved with the
+project; older recordings default to click solo off. Live keyboard monitoring
+remains independent of this solo group.
+
+Live synth strips have individual meters that follow their own voices, including
+release tails, and decay smoothly to silence. They exclude linked loop playback,
+which has its own track meter. Channel meters are independent of selected bus sends.
+
+Choose **Default output** above the mixer to select the default device and engine
+clock source. **Refresh** rescans connected devices, including Bluetooth speakers.
+Each bus has a **DEVICE** selector: Default follows that selector, while a named
+device routes the bus to that physical device independently. L/R output numbers
+are local to the chosen device. For example, assign Master to the laptop and a
+second bus to a Bluetooth speaker, then choose those buses in channel ROUTE TO
+slots. Multiple buses can share one device, or use different devices at once.
+
+Explicit bus device IDs are saved with projects. Older projects use Default.
+Missing devices or invalid hardware channels show an error and preserve the
+previous running output configuration. Opening all new streams must succeed
+before replacing the previous group. The app does not change the OS default.
+The Default output selection itself remains session-local.
+
+`audio_output.rs` owns device discovery and streams. One master callback renders
+the engine once; follower callbacks consume bounded single-producer/single-
+consumer buffers from `output_buffer.rs`, without waiting or advancing the
+musical clock. Independent device clocks use adaptive linear interpolation to
+follow buffer fill. The master bypasses conversion when rates match. Buffers
+have bounded capacity, with defaults in `config.rs` and session controls in the UI; failures are reported there.
+Bluetooth and laptop devices can have different hardware latency, so their
+sound is not guaranteed to arrive simultaneously. Brief gaps can occur when
+reconfiguring streams. The global scope shows all routed channels together.
+
+Inputs and Synths are independently collapsible and both start collapsed. The
+voice-limit warning is fixed at the top and persists after note release, focus
+loss, or Stop until Dismiss is clicked. Voice stealing behavior is unchanged.
+
+For steadier Bluetooth playback, output streams request 1,024-frame hardware
+buffers (clamped to device support), with an 8,192-frame queue and 2,048-frame
+reserve per follower. This trades additional latency for scheduling headroom.
+Select laptop speakers as Default output to use their clock while leaving the
+Bluetooth devices selected explicitly on their buses. Wireless dropouts outside
+RustSynth are not repaired by these buffers.
+
+### Bluetooth and audio settings
+
+Expand **Bluetooth & audio settings** below Default output. Presets range from
+Low latency to Extra safe. Device buffer, queue capacity, jitter reserve, and
+clock-drift correction apply to all active outputs. Device buffer requests are
+clamped to hardware support; each secondary output has its own queue and clock
+correction. Invalid or oversized combinations show an error before allocation.
+
+Changes remain drafts until **Apply audio settings**. Apply and **Reconnect
+outputs** reopen the stream group while preserving the musical engine. A failed
+apply keeps the previous settings and streams running. **Restore defaults**
+resets the draft; **Reset counters** clears accumulated health counters. Settings
+are session-local and do not alter saved songs or output routing.
+
+Per-device diagnostics show requested and actual callback sizes, device rate,
+driver-reported latency, queue fill and duration, rate correction, missing or
+dropped frames, and skipped clock callbacks. Queue + driver latency is an
+estimate, not an acoustic measurement of Bluetooth delay.
+
+The live engine now defaults to 44,100 Hz (`LIVE_SAMPLE_RATE`). Devices use that
+rate when available; other supported device rates are converted at the output.
+Engine and device rates are displayed separately in the settings panel.

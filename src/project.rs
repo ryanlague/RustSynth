@@ -1,5 +1,5 @@
 //! Versioned, editable recordings. Disk I/O and preparation run on the UI thread.
-use crate::config;
+use crate::{config, constants};
 use crate::{
     live_engine::{LiveEngine, LoopMonitor, SynthSettings},
     looper::{LoopNoteEvent, LoopSettings, RecordedEvent},
@@ -16,6 +16,8 @@ pub(crate) struct ProjectSynth {
 pub(crate) struct ProjectTrack {
     pub id: u8,
     pub synth_id: u8,
+    #[serde(default = "default_track_input")]
+    pub input: Option<crate::input::InputId>,
     pub muted: bool,
     #[serde(default)]
     pub solo: bool,
@@ -25,14 +27,61 @@ pub(crate) struct ProjectTrack {
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Project {
     pub version: u32,
+    #[serde(default)]
+    pub mixer: Option<crate::mixer::MixerConfig>,
+    #[serde(default)]
+    pub note_routes: Option<Vec<crate::input::NoteRoute>>,
+    #[serde(default)]
+    pub inputs: Option<Vec<crate::input::InputConfig>>,
     pub sample_rate: u32,
     pub settings: LoopSettings,
     pub click_enabled: bool,
+    #[serde(default)]
+    pub click_solo: bool,
     pub selected_synth: u8,
     pub synths: Vec<ProjectSynth>,
     pub tracks: Vec<ProjectTrack>,
 }
+fn default_track_input() -> Option<crate::input::InputId> {
+    Some(crate::input::DEFAULT_INPUT_ID)
+}
 impl Project {
+    pub fn resolved_inputs(&self) -> Vec<crate::input::InputConfig> {
+        if let Some(inputs) = &self.inputs {
+            return inputs.clone();
+        }
+        let mut inputs = crate::input::default_inputs();
+        // Early routing projects had two fixed keyboard inputs but no input definitions.
+        if self
+            .note_routes
+            .as_ref()
+            .is_some_and(|routes| routes.iter().any(|r| r.input.0 == 2))
+            || self
+                .tracks
+                .iter()
+                .any(|t| t.input.is_some_and(|id| id.0 == 2))
+        {
+            inputs.push(crate::input::InputConfig {
+                id: crate::input::InputId(2),
+                name: "Input 2".into(),
+                kind: crate::input::InputKind::LowerKeys,
+            });
+        }
+        inputs
+    }
+    pub fn resolved_note_routes(&self) -> Vec<crate::input::NoteRoute> {
+        self.note_routes.clone().unwrap_or_else(|| {
+            self.resolved_inputs()
+                .first()
+                .map(|input| {
+                    vec![crate::input::NoteRoute {
+                        input: input.id,
+                        synth_id: self.selected_synth,
+                    }]
+                })
+                .unwrap_or_default()
+        })
+    }
     pub fn read(path: &str) -> Result<Self, String> {
         let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
         // Bound untrusted input before allocating/deserializing it.
@@ -109,9 +158,21 @@ impl Project {
         if self.synths.is_empty() {
             return Err("A project needs at least one synth".into());
         }
+        if let Some(mixer) = &self.mixer {
+            mixer.validate(config::MAX_OUTPUT_CHANNELS)?;
+        }
         let mut ids = [false; config::NOTE_ID_COUNT];
         for synth in &self.synths {
             let s = synth.settings;
+            if !s.amplitude.is_finite()
+                || !(0.0..=config::MAX_SYNTH_AMPLITUDE).contains(&s.amplitude)
+            {
+                return Err(format!(
+                    "Synth {} amplitude must be 0–{}",
+                    synth.id,
+                    config::MAX_SYNTH_AMPLITUDE
+                ));
+            }
             if synth.id == 0 || std::mem::replace(&mut ids[usize::from(synth.id)], true) {
                 return Err(format!(
                     "Synth {} has a zero or duplicate ID (allowed IDs: 1–255)",
@@ -153,9 +214,49 @@ impl Project {
                 self.selected_synth
             ));
         }
+        let inputs = self.resolved_inputs();
+        if inputs.len() > config::MAX_INPUTS {
+            return Err(crate::input::RoutingError::InputLimit.message());
+        }
+        let mut input_ids = [false; config::MAX_INPUTS];
+        for input in &inputs {
+            let index = input
+                .id
+                .index()
+                .ok_or_else(|| crate::input::RoutingError::InputLimit.message())?;
+            if std::mem::replace(&mut input_ids[index], true) {
+                return Err("Duplicate input ID".into());
+            }
+            if input.name.len() > config::MAX_SYNTH_NAME_BYTES {
+                return Err("Input name is too long".into());
+            }
+        }
+        let mut seen = [[false; config::NOTE_ID_COUNT]; config::MAX_INPUTS];
+        for route in self.resolved_note_routes() {
+            let index = route
+                .input
+                .index()
+                .filter(|index| input_ids[*index])
+                .ok_or("Unknown note input in routing")?;
+            if !ids[usize::from(route.synth_id)]
+                || std::mem::replace(&mut seen[index][usize::from(route.synth_id)], true)
+            {
+                return Err("Missing synth or duplicate note route".into());
+            }
+            if seen[index].iter().filter(|enabled| **enabled).count() > config::MAX_SYNTHS_PER_INPUT
+            {
+                return Err(crate::input::RoutingError::ConnectionLimit.message());
+            }
+        }
         let length = f64::from(self.settings.beats);
         let mut tracks = [false; config::NOTE_ID_COUNT];
         for track in &self.tracks {
+            if track
+                .input
+                .is_some_and(|input| input.index().is_none_or(|index| !input_ids[index]))
+            {
+                return Err(format!("Track {} has an unknown note input", track.id));
+            }
             if track.events.len() > config::RECORDING_CAPACITY {
                 return Err(format!(
                     "Track {} exceeds the recording capacity of {} events",
@@ -183,7 +284,7 @@ impl Project {
                     "Track {} has invalid, out-of-order, or unreleased notes (positions must be below {} beats, pitches 0–{})",
                     track.id,
                     self.settings.beats,
-                    config::MIDI_MAX_PITCH,
+                    constants::MIDI_MAX_PITCH,
                 )
             };
             let mut held = [false; config::NOTE_ID_COUNT];
@@ -198,7 +299,7 @@ impl Project {
                 previous = e.position_beats;
                 match e.event {
                     LoopNoteEvent::On { id, pitch } => {
-                        if pitch > config::MIDI_MAX_PITCH || held[id as usize] {
+                        if pitch > constants::MIDI_MAX_PITCH || held[id as usize] {
                             return Err(invalid_notes());
                         }
                         held[id as usize] = true;
@@ -228,18 +329,23 @@ mod tests {
     use crate::{envelope::Adsr, synth::VoiceMode, synth_event::SynthEvent, waveform::Waveform};
     fn example() -> Project {
         Project {
-            version: 2,
+            version: config::PROJECT_FORMAT_VERSION,
+            mixer: None,
+            note_routes: None,
+            inputs: None,
             sample_rate: 8000,
             settings: LoopSettings {
                 bpm: 300.0,
                 beats: 1,
             },
             click_enabled: false,
+            click_solo: false,
             selected_synth: 7,
             synths: vec![ProjectSynth {
                 id: 7,
                 name: "Bass".into(),
                 settings: SynthSettings {
+                    amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
                     waveform: Waveform::Sine,
                     mode: VoiceMode::Polyphonic,
                     env: Adsr::new(0.0, 0.0, 1.0, 0.005),
@@ -249,6 +355,7 @@ mod tests {
             tracks: vec![ProjectTrack {
                 id: 9,
                 synth_id: 7,
+                input: Some(crate::input::DEFAULT_INPUT_ID),
                 muted: false,
                 solo: false,
                 volume: 0.5,
@@ -265,6 +372,234 @@ mod tests {
             }],
         }
     }
+    #[test]
+    fn bus_devices_round_trip_and_older_projects_follow_the_default() {
+        let mut project = example();
+        let mut mixer = crate::mixer::MixerConfig::default();
+        mixer.buses[0].device = Some("speaker-device-id".into());
+        project.mixer = Some(mixer);
+        let json = serde_json::to_value(&project).unwrap();
+        let restored: Project = serde_json::from_value(json.clone()).unwrap();
+        restored.validate().unwrap();
+        assert_eq!(
+            restored.mixer.unwrap().buses[0].device.as_deref(),
+            Some("speaker-device-id")
+        );
+        let mut legacy = json;
+        legacy["mixer"]["buses"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("device");
+        assert_eq!(
+            serde_json::from_value::<Project>(legacy)
+                .unwrap()
+                .mixer
+                .unwrap()
+                .buses[0]
+                .device,
+            None
+        );
+    }
+
+    #[test]
+    fn click_mute_and_solo_round_trip_and_restore() {
+        let mut project = example();
+        project.click_enabled = false;
+        project.click_solo = true;
+        let json = serde_json::to_value(&project).unwrap();
+        let restored: Project = serde_json::from_value(json.clone()).unwrap();
+        let monitor = LoopMonitor::default();
+        let mut engine = restored.prepare(8000, monitor.clone());
+        engine.publish_status();
+        assert!(!monitor.read().click_enabled);
+        assert!(monitor.read().click_solo);
+        let mut legacy = json;
+        legacy.as_object_mut().unwrap().remove("click_solo");
+        assert!(
+            !serde_json::from_value::<Project>(legacy)
+                .unwrap()
+                .click_solo
+        );
+    }
+
+    #[test]
+    fn saved_song_loads_and_prepares_with_the_current_format() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/saved_projects/dammit.rustsynth.json"
+        );
+        let project = Project::read(path).unwrap();
+        assert_eq!(project.version, config::PROJECT_FORMAT_VERSION);
+        assert_eq!(project.tracks.len(), 9);
+        assert_eq!(project.synths.len(), 7);
+        let mut engine = project.prepare(48_000, LoopMonitor::default());
+        engine.handle(SynthEvent::PlayLoop(project.settings));
+        assert!((0..48_000).any(|_| engine.next_sample().abs() > 0.001));
+    }
+
+    #[test]
+    fn synth_amplitude_is_saved_and_older_projects_retain_their_previous_level() {
+        let mut project = example();
+        project.synths[0].settings.amplitude = 0.3;
+        let mut json = serde_json::to_value(&project).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Project>(json.clone())
+                .unwrap()
+                .synths[0]
+                .settings
+                .amplitude,
+            0.3
+        );
+        json["synths"][0]["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("amplitude");
+        let legacy: Project = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            legacy.synths[0].settings.amplitude,
+            config::LIVE_NOTE_AMPLITUDE
+        );
+        project.synths[0].settings.amplitude = config::MAX_SYNTH_AMPLITUDE + 1.0;
+        assert!(project.validate().unwrap_err().contains("amplitude"));
+    }
+
+    #[test]
+    fn configurable_inputs_round_trip_with_duplicate_types_and_enforce_caps() {
+        let mut project = example();
+        project.inputs = Some(vec![
+            crate::input::InputConfig {
+                id: crate::input::InputId(1),
+                name: "First keys".into(),
+                kind: crate::input::InputKind::UpperKeys,
+            },
+            crate::input::InputConfig {
+                id: crate::input::InputId(2),
+                name: "Second keys".into(),
+                kind: crate::input::InputKind::UpperKeys,
+            },
+        ]);
+        project.note_routes = Some(vec![crate::input::NoteRoute {
+            input: crate::input::InputId(2),
+            synth_id: 7,
+        }]);
+        project.tracks[0].input = Some(crate::input::InputId(2));
+        project.validate().unwrap();
+        let restored: Project =
+            serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
+        assert_eq!(restored.resolved_inputs(), project.resolved_inputs());
+        assert_eq!(
+            restored.resolved_note_routes(),
+            project.resolved_note_routes()
+        );
+        let template = project.inputs.as_ref().unwrap()[0].clone();
+        project.inputs = Some(
+            (1..=config::MAX_INPUTS as u8 + 1)
+                .map(|id| crate::input::InputConfig {
+                    id: crate::input::InputId(id),
+                    ..template.clone()
+                })
+                .collect(),
+        );
+        assert!(project.validate().unwrap_err().contains("Input limit"));
+        let mut project = example();
+        project.inputs = Some(crate::input::default_inputs());
+        let settings = project.synths[0].settings;
+        for id in 8..=7 + config::MAX_SYNTHS_PER_INPUT as u8 {
+            project.synths.push(ProjectSynth {
+                id,
+                name: format!("Synth {id}"),
+                settings,
+            });
+        }
+        project.note_routes = Some(
+            (7..=7 + config::MAX_SYNTHS_PER_INPUT as u8)
+                .map(|synth_id| crate::input::NoteRoute {
+                    input: crate::input::InputId(1),
+                    synth_id,
+                })
+                .collect(),
+        );
+        assert!(project.validate().unwrap_err().contains("at most"));
+    }
+
+    #[test]
+    fn note_routes_and_track_inputs_round_trip_and_legacy_assignments_load_safely() {
+        let mut project = example();
+        project.note_routes = Some(vec![crate::input::NoteRoute {
+            input: crate::input::SECOND_INPUT_ID,
+            synth_id: 7,
+        }]);
+        project.tracks[0].input = Some(crate::input::SECOND_INPUT_ID);
+        project.validate().unwrap();
+        let mut json = serde_json::to_value(&project).unwrap();
+        let restored: Project = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(restored.note_routes, project.note_routes);
+        assert_eq!(
+            restored.tracks[0].input,
+            Some(crate::input::SECOND_INPUT_ID)
+        );
+        let mut engine = restored.prepare(8000, LoopMonitor::default());
+        engine.handle(SynthEvent::On {
+            input: crate::input::DEFAULT_INPUT_ID,
+            id: 60,
+            pitch: 60,
+        });
+        assert!((0..100).all(|_| engine.next_sample() == 0.0));
+        engine.handle(SynthEvent::On {
+            input: crate::input::SECOND_INPUT_ID,
+            id: 60,
+            pitch: 60,
+        });
+        assert!((0..100).any(|_| engine.next_sample() != 0.0));
+        json.as_object_mut().unwrap().remove("note_routes");
+        json["tracks"][0].as_object_mut().unwrap().remove("input");
+        let legacy: Project = serde_json::from_value(json).unwrap();
+        legacy.validate().unwrap();
+        assert_eq!(legacy.tracks[0].input, Some(crate::input::DEFAULT_INPUT_ID));
+        assert!(legacy.note_routes.is_none());
+        project.note_routes.as_mut().unwrap()[0].input = crate::input::InputId(77);
+        assert!(
+            project
+                .validate()
+                .unwrap_err()
+                .contains("Unknown note input")
+        );
+    }
+
+    #[test]
+    fn projects_preserve_custom_mixer_routes_and_old_files_use_default_routing() {
+        let mut project = example();
+        let mut config = crate::mixer::MixerConfig::default();
+        config.buses[0].outputs = [Some(4), Some(5)];
+        config.add_input(crate::mixer::Source::Track(9));
+        config.inputs[0].sends[0].pan = -1.0;
+        project.mixer = Some(config.clone());
+        project.validate().unwrap();
+        let json = serde_json::to_value(&project).unwrap();
+        let restored: Project = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(restored.mixer.as_ref().unwrap(), &config);
+        assert!(config.validate(2).is_err());
+        let mut engine = restored.prepare(8000, LoopMonitor::default());
+        engine.configure_outputs(6, config).unwrap();
+        engine.handle(SynthEvent::PlayLoop(restored.settings));
+        let mut audible = false;
+        for _ in 0..100 {
+            let mut frame = [0.0; 6];
+            engine.next_frame(&mut frame);
+            assert_eq!([frame[0], frame[1], frame[2], frame[4], frame[5]], [0.0; 5]);
+            audible |= frame[3] != 0.0;
+        }
+        assert!(audible);
+        let mut legacy = json;
+        legacy.as_object_mut().unwrap().remove("mixer");
+        assert!(
+            serde_json::from_value::<Project>(legacy)
+                .unwrap()
+                .mixer
+                .is_none()
+        );
+    }
+
     #[test]
     fn exceeded_limits_name_the_setting_and_allowed_range() {
         let mut project = example();
@@ -351,9 +686,9 @@ mod tests {
     #[test]
     fn invalid_projects_are_rejected_before_preparation() {
         let mut p = example();
-        p.version = 3;
+        p.version = config::PROJECT_FORMAT_VERSION + 1;
         assert!(p.validate().is_err());
-        p.version = 2;
+        p.version = config::PROJECT_FORMAT_VERSION;
         p.tracks[0].synth_id = 100;
         assert!(p.validate().is_err());
         p.tracks[0].synth_id = 7;
