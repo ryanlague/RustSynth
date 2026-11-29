@@ -202,14 +202,14 @@
       "id": 2,
       "name": "Chord Pads",
       "settings": {
-        "amplitude": 0.35,
+        "amplitude": 0.2625,
         "waveform": "Triangle",
         "mode": "Polyphonic",
         "env": {
-          "attack_sec": 0.45,
-          "decay_sec": 0.4,
-          "sustain_level": 0.75,
-          "release_sec": 1.0
+          "attack_sec": 0.3,
+          "decay_sec": 0.0,
+          "sustain_level": 1.0,
+          "release_sec": 0.4
         },
         "octave_shift": 0
       }
@@ -907,23 +907,6 @@
           }
         },
         {
-          "position_beats": 3.44,
-          "event": {
-            "Off": {
-              "id": 57
-            }
-          }
-        },
-        {
-          "position_beats": 3.5,
-          "event": {
-            "On": {
-              "id": 57,
-              "pitch": 57
-            }
-          }
-        },
-        {
           "position_beats": 3.94,
           "event": {
             "Off": {
@@ -1001,40 +984,6 @@
         },
         {
           "position_beats": 9.0,
-          "event": {
-            "On": {
-              "id": 60,
-              "pitch": 60
-            }
-          }
-        },
-        {
-          "position_beats": 10.44,
-          "event": {
-            "Off": {
-              "id": 60
-            }
-          }
-        },
-        {
-          "position_beats": 10.5,
-          "event": {
-            "On": {
-              "id": 60,
-              "pitch": 60
-            }
-          }
-        },
-        {
-          "position_beats": 10.94,
-          "event": {
-            "Off": {
-              "id": 60
-            }
-          }
-        },
-        {
-          "position_beats": 11.0,
           "event": {
             "On": {
               "id": 60,
@@ -1162,23 +1111,6 @@
           }
         },
         {
-          "position_beats": 16.44,
-          "event": {
-            "Off": {
-              "id": 58
-            }
-          }
-        },
-        {
-          "position_beats": 16.5,
-          "event": {
-            "On": {
-              "id": 58,
-              "pitch": 58
-            }
-          }
-        },
-        {
           "position_beats": 16.94,
           "event": {
             "Off": {
@@ -1205,23 +1137,6 @@
         },
         {
           "position_beats": 18.0,
-          "event": {
-            "On": {
-              "id": 62,
-              "pitch": 62
-            }
-          }
-        },
-        {
-          "position_beats": 18.22,
-          "event": {
-            "Off": {
-              "id": 62
-            }
-          }
-        },
-        {
-          "position_beats": 18.25,
           "event": {
             "On": {
               "id": 62,
@@ -1400,23 +1315,6 @@
           }
         },
         {
-          "position_beats": 25.94,
-          "event": {
-            "Off": {
-              "id": 55
-            }
-          }
-        },
-        {
-          "position_beats": 26.0,
-          "event": {
-            "On": {
-              "id": 55,
-              "pitch": 55
-            }
-          }
-        },
-        {
           "position_beats": 26.44,
           "event": {
             "Off": {
@@ -1443,23 +1341,6 @@
         },
         {
           "position_beats": 27.5,
-          "event": {
-            "On": {
-              "id": 48,
-              "pitch": 48
-            }
-          }
-        },
-        {
-          "position_beats": 27.94,
-          "event": {
-            "Off": {
-              "id": 48
-            }
-          }
-        },
-        {
-          "position_beats": 28.0,
           "event": {
             "On": {
               "id": 48,
@@ -1546,23 +1427,6 @@
           }
         },
         {
-          "position_beats": 3.44,
-          "event": {
-            "Off": {
-              "id": 65
-            }
-          }
-        },
-        {
-          "position_beats": 3.5,
-          "event": {
-            "On": {
-              "id": 65,
-              "pitch": 65
-            }
-          }
-        },
-        {
           "position_beats": 3.94,
           "event": {
             "Off": {
@@ -1597,23 +1461,6 @@
           }
         },
         {
-          "position_beats": 7.44,
-          "event": {
-            "Off": {
-              "id": 60
-            }
-          }
-        },
-        {
-          "position_beats": 7.5,
-          "event": {
-            "On": {
-              "id": 60,
-              "pitch": 60
-            }
-          }
-        },
-        {
           "position_beats": 7.94,
           "event": {
             "Off": {
@@ -1635,40 +1482,6 @@
           "event": {
             "Off": {
               "id": 62
-            }
-          }
-        },
-        {
-          "position_beats": 9.0,
-          "event": {
-            "On": {
-              "id": 69,
-              "pitch": 69
-            }
-          }
-        },
-        {
-          "position_beats": 10.44,
-          "event": {
-            "Off": {
-              "id": 69
-            }
-          }
-        },
-        {
-          "position_beats": 10.5,
-          "event": {
-            "On": {
-              "id": 69,
-              "pitch": 69
-            }
-          }
-        },
-        {
-          "position_beats": 10.94,
-          "event": {
-            "Off": {
-              "id": 69
             }
           }
         },
@@ -1708,23 +1521,6 @@
         },
         {
           "position_beats": 12.0,
-          "event": {
-            "On": {
-              "id": 57,
-              "pitch": 57
-            }
-          }
-        },
-        {
-          "position_beats": 12.44,
-          "event": {
-            "Off": {
-              "id": 57
-            }
-          }
-        },
-        {
-          "position_beats": 12.5,
           "event": {
             "On": {
               "id": 65,
@@ -1784,40 +1580,6 @@
           }
         },
         {
-          "position_beats": 15.94,
-          "event": {
-            "Off": {
-              "id": 65
-            }
-          }
-        },
-        {
-          "position_beats": 16.0,
-          "event": {
-            "On": {
-              "id": 65,
-              "pitch": 65
-            }
-          }
-        },
-        {
-          "position_beats": 16.44,
-          "event": {
-            "Off": {
-              "id": 65
-            }
-          }
-        },
-        {
-          "position_beats": 16.5,
-          "event": {
-            "On": {
-              "id": 65,
-              "pitch": 65
-            }
-          }
-        },
-        {
           "position_beats": 16.94,
           "event": {
             "Off": {
@@ -1844,23 +1606,6 @@
         },
         {
           "position_beats": 18.0,
-          "event": {
-            "On": {
-              "id": 70,
-              "pitch": 70
-            }
-          }
-        },
-        {
-          "position_beats": 18.22,
-          "event": {
-            "Off": {
-              "id": 70
-            }
-          }
-        },
-        {
-          "position_beats": 18.25,
           "event": {
             "On": {
               "id": 70,
@@ -1920,23 +1665,6 @@
           }
         },
         {
-          "position_beats": 19.94,
-          "event": {
-            "Off": {
-              "id": 65
-            }
-          }
-        },
-        {
-          "position_beats": 20.0,
-          "event": {
-            "On": {
-              "id": 65,
-              "pitch": 65
-            }
-          }
-        },
-        {
           "position_beats": 20.94,
           "event": {
             "Off": {
@@ -1948,8 +1676,8 @@
           "position_beats": 22.0,
           "event": {
             "On": {
-              "id": 57,
-              "pitch": 57
+              "id": 65,
+              "pitch": 65
             }
           }
         },
@@ -1957,29 +1685,12 @@
           "position_beats": 22.44,
           "event": {
             "Off": {
-              "id": 57
+              "id": 65
             }
           }
         },
         {
           "position_beats": 22.5,
-          "event": {
-            "On": {
-              "id": 60,
-              "pitch": 60
-            }
-          }
-        },
-        {
-          "position_beats": 22.94,
-          "event": {
-            "Off": {
-              "id": 60
-            }
-          }
-        },
-        {
-          "position_beats": 23.0,
           "event": {
             "On": {
               "id": 60,
@@ -2084,25 +1795,8 @@
           "position_beats": 27.5,
           "event": {
             "On": {
-              "id": 55,
-              "pitch": 55
-            }
-          }
-        },
-        {
-          "position_beats": 27.94,
-          "event": {
-            "Off": {
-              "id": 55
-            }
-          }
-        },
-        {
-          "position_beats": 28.0,
-          "event": {
-            "On": {
-              "id": 57,
-              "pitch": 57
+              "id": 60,
+              "pitch": 60
             }
           }
         },
@@ -2110,7 +1804,7 @@
           "position_beats": 29.94,
           "event": {
             "Off": {
-              "id": 57
+              "id": 60
             }
           }
         },
