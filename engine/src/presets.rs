@@ -1,13 +1,13 @@
 use crate::{envelope::Adsr, live_engine::SynthSettings, synth::VoiceMode, waveform::Waveform};
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct SynthPreset {
-    pub(crate) name: &'static str,
-    pub(crate) description: &'static str,
-    pub(crate) settings: SynthSettings,
+pub struct SynthPreset {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub settings: SynthSettings,
 }
 
-pub(crate) fn synth_presets() -> [SynthPreset; 9] {
+pub fn synth_presets() -> [SynthPreset; 9] {
     use VoiceMode::{Legato, Monophonic, Polyphonic};
     use Waveform::{FilteredNoise, Kick, Sawtooth, Sine, Square, Triangle, WhiteNoise};
 

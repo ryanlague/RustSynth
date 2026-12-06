@@ -15,13 +15,13 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct SynthSettings {
+pub struct SynthSettings {
     #[serde(default = "default_amplitude")]
-    pub(crate) amplitude: f64,
-    pub(crate) waveform: Waveform,
-    pub(crate) mode: VoiceMode,
-    pub(crate) env: Adsr,
-    pub(crate) octave_shift: i8,
+    pub amplitude: f64,
+    pub waveform: Waveform,
+    pub mode: VoiceMode,
+    pub env: Adsr,
+    pub octave_shift: i8,
 }
 
 fn default_amplitude() -> f64 {
@@ -30,7 +30,7 @@ fn default_amplitude() -> f64 {
 
 /// A reusable instrument definition plus its live-keyboard voice pool.
 /// Track voice pools stay independent, while sharing this definition's settings.
-pub(crate) struct Instrument {
+pub struct Instrument {
     id: u8,
     settings: SynthSettings,
     keyboard: Option<Synth>,
@@ -40,7 +40,7 @@ pub(crate) struct Instrument {
 }
 
 impl Instrument {
-    pub(crate) fn new(id: u8, settings: SynthSettings) -> Box<Self> {
+    pub fn new(id: u8, settings: SynthSettings) -> Box<Self> {
         let mut keyboard = Synth::new(config::LIVE_VOICES, settings.waveform, settings.mode);
         keyboard.set_envelope(settings.env);
         Box::new(Self {
@@ -52,31 +52,32 @@ impl Instrument {
             next: None,
         })
     }
-    pub(crate) fn attach_scope(&mut self, scope: Oscilloscope) {
+    pub fn attach_scope(&mut self, scope: Oscilloscope) {
         self.scope = Some(ScopeWriter::new(scope));
     }
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct LoopStatus {
-    pub(crate) state: LoopState,
-    pub(crate) settings: LoopSettings,
-    pub(crate) position: usize,
-    pub(crate) length: usize,
-    pub(crate) armed: bool,
-    pub(crate) click_enabled: bool,
-    pub(crate) click_solo: bool,
-    pub(crate) sample_rate: u32,
-    pub(crate) voice_limit_reached: bool,
-    pub(crate) input_note_limit_reached: bool,
-    pub(crate) recording_limit_reached: bool,
-    pub(crate) routing_error: Option<RoutingError>,
-    pub(crate) output_channels: usize,
-    pub(crate) bus_peaks: [f32; config::MAX_MIXER_BUSES],
-    pub(crate) bus_levels: [f32; config::MAX_MIXER_BUSES],
-    pub(crate) track_levels: [f32; config::NOTE_ID_COUNT],
-    pub(crate) synth_levels: [f32; config::NOTE_ID_COUNT],
-    pub(crate) output_clipped: bool,
+pub struct LoopStatus {
+    pub state: LoopState,
+    pub settings: LoopSettings,
+    pub position: usize,
+    pub length: usize,
+    pub armed: bool,
+    pub click_enabled: bool,
+    pub click_solo: bool,
+    pub sample_rate: u32,
+    pub voice_limit_reached: bool,
+    pub input_note_limit_reached: bool,
+    pub recording_limit_reached: bool,
+    pub routing_error: Option<RoutingError>,
+    pub audio_error: Option<crate::audio_error::AudioError>,
+    pub output_channels: usize,
+    pub bus_peaks: [f32; config::MAX_MIXER_BUSES],
+    pub bus_levels: [f32; config::MAX_MIXER_BUSES],
+    pub track_levels: [f32; config::NOTE_ID_COUNT],
+    pub synth_levels: [f32; config::NOTE_ID_COUNT],
+    pub output_clipped: bool,
 }
 
 impl Default for LoopStatus {
@@ -94,6 +95,7 @@ impl Default for LoopStatus {
             input_note_limit_reached: false,
             recording_limit_reached: false,
             routing_error: None,
+            audio_error: None,
             output_channels: 2,
             bus_peaks: [0.0; config::MAX_MIXER_BUSES],
             bus_levels: [0.0; config::MAX_MIXER_BUSES],
@@ -105,17 +107,17 @@ impl Default for LoopStatus {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct TrackStatus {
-    pub(crate) id: u8,
-    pub(crate) synth_id: u8,
-    pub(crate) input: Option<InputId>,
-    pub(crate) state: LoopState,
-    pub(crate) armed: bool,
-    pub(crate) muted: bool,
-    pub(crate) solo: bool,
-    pub(crate) volume: f32,
-    pub(crate) recording_full: bool,
-    pub(crate) level: f32,
+pub struct TrackStatus {
+    pub id: u8,
+    pub synth_id: u8,
+    pub input: Option<InputId>,
+    pub state: LoopState,
+    pub armed: bool,
+    pub muted: bool,
+    pub solo: bool,
+    pub volume: f32,
+    pub recording_full: bool,
+    pub level: f32,
 }
 
 impl TrackStatus {
@@ -136,7 +138,7 @@ impl TrackStatus {
 }
 
 #[derive(Clone)]
-pub(crate) struct LoopMonitor {
+pub struct LoopMonitor {
     status: Arc<Mutex<LoopStatus>>,
     tracks: Arc<Mutex<Vec<TrackStatus>>>,
     retired: Arc<Mutex<Option<Box<LoopTrack>>>>,
@@ -155,15 +157,15 @@ impl Default for LoopMonitor {
 }
 
 impl LoopMonitor {
-    pub(crate) fn register_scope(&self, id: u8, scope: Oscilloscope) {
+    pub fn register_scope(&self, id: u8, scope: Oscilloscope) {
         let mut scopes = self.scopes.lock().unwrap();
         scopes.retain(|(existing, _)| *existing != id);
         scopes.push((id, scope));
     }
-    pub(crate) fn read_scopes(&self) -> Vec<(u8, Oscilloscope)> {
+    pub fn read_scopes(&self) -> Vec<(u8, Oscilloscope)> {
         self.scopes.lock().unwrap().clone()
     }
-    pub(crate) fn read(&self) -> LoopStatus {
+    pub fn read(&self) -> LoopStatus {
         // Destruction of deleted tracks happens on the UI thread, never in audio.
         let mut retired = self.retired.lock().unwrap().take();
         while let Some(mut node) = retired {
@@ -171,7 +173,7 @@ impl LoopMonitor {
         }
         *self.status.lock().unwrap()
     }
-    pub(crate) fn replace_tracks(&self, project: &crate::project::Project) {
+    pub fn replace_tracks(&self, project: &crate::project::Project) {
         *self.tracks.lock().unwrap() = project
             .tracks
             .iter()
@@ -189,13 +191,13 @@ impl LoopMonitor {
             })
             .collect();
     }
-    pub(crate) fn read_tracks(&self) -> Vec<TrackStatus> {
+    pub fn read_tracks(&self) -> Vec<TrackStatus> {
         self.tracks.lock().unwrap().clone()
     }
-    pub(crate) fn register_track(&self, id: u8) {
+    pub fn register_track(&self, id: u8) {
         self.tracks.lock().unwrap().push(TrackStatus::new(id));
     }
-    pub(crate) fn assign_synth(&self, id: u8, synth_id: u8) {
+    pub fn assign_synth(&self, id: u8, synth_id: u8) {
         if let Some(track) = self
             .tracks
             .lock()
@@ -207,17 +209,17 @@ impl LoopMonitor {
         }
     }
 
-    pub(crate) fn remove_track(&self, id: u8) {
+    pub fn remove_track(&self, id: u8) {
         self.tracks.lock().unwrap().retain(|track| track.id != id);
     }
 }
 
 /// Prepared on the UI thread, then transferred into an intrusive list without
 /// allocating or resizing a collection in the audio callback.
-pub(crate) struct LoopTrack {
+pub struct LoopTrack {
     id: u8,
-    pub(crate) synth_id: u8,
-    pub(crate) input: Option<InputId>,
+    pub synth_id: u8,
+    pub input: Option<InputId>,
     playback: Synth,
     looper: Looper,
     muted: bool,
@@ -229,7 +231,7 @@ pub(crate) struct LoopTrack {
 }
 
 impl LoopTrack {
-    pub(crate) fn new(
+    pub fn new(
         id: u8,
         waveform: Waveform,
         mode: VoiceMode,
@@ -280,7 +282,7 @@ impl SynthSignal {
     }
 }
 
-pub(crate) struct LiveEngine {
+pub struct LiveEngine {
     keyboard: Synth,
     keyboard_amplitude: f64,
     synth_signals: [SynthSignal; config::NOTE_ID_COUNT],
@@ -306,7 +308,7 @@ pub(crate) struct LiveEngine {
 }
 
 impl LiveEngine {
-    pub(crate) fn new(
+    pub fn new(
         waveform: Waveform,
         mode: VoiceMode,
         sample_rate: u32,
@@ -373,7 +375,7 @@ impl LiveEngine {
         engine.publish_status();
         engine
     }
-    pub(crate) fn from_project(
+    pub fn from_project(
         project: &crate::project::Project,
         rate: u32,
         monitor: LoopMonitor,
@@ -446,7 +448,7 @@ impl LiveEngine {
         engine
     }
 
-    pub(crate) fn configure_outputs(
+    pub fn configure_outputs(
         &mut self,
         channels: usize,
         config: MixerConfig,
@@ -459,18 +461,18 @@ impl LiveEngine {
     }
 
     /// Keep queued delay audio only when the physical output layout is unchanged.
-    pub(crate) fn update_output_mixer(&mut self, channels: usize, mut mixer: Box<Mixer>) {
+    pub fn update_output_mixer(&mut self, channels: usize, mut mixer: Box<Mixer>) {
         mixer.inherit_delay_history(&mut self.mixer);
         self.set_output_mixer(channels, mixer);
     }
 
-    pub(crate) fn set_output_mixer(&mut self, channels: usize, mut mixer: Box<Mixer>) {
+    pub fn set_output_mixer(&mut self, channels: usize, mut mixer: Box<Mixer>) {
         mixer.set_meter_sample_rate(self.sample_rate);
         self.mixer = mixer;
         self.output_channels = channels;
     }
 
-    pub(crate) fn configure_inputs(&mut self, inputs: &[InputConfig]) -> Result<(), String> {
+    pub fn configure_inputs(&mut self, inputs: &[InputConfig]) -> Result<(), String> {
         let mut table = [None; config::MAX_INPUTS];
         for input in inputs {
             let index = input
@@ -485,7 +487,7 @@ impl LiveEngine {
         self.inputs = table;
         Ok(())
     }
-    pub(crate) fn configure_note_routes(&mut self, routes: &[NoteRoute]) -> Result<(), String> {
+    pub fn configure_note_routes(&mut self, routes: &[NoteRoute]) -> Result<(), String> {
         let mut table = [[false; config::NOTE_ID_COUNT]; config::MAX_INPUTS];
         for route in routes {
             let index = route.input.index().ok_or("Unknown note input")?;
@@ -526,7 +528,7 @@ impl LiveEngine {
             }
         }
     }
-    pub(crate) fn envelope(&self) -> Adsr {
+    pub fn envelope(&self) -> Adsr {
         self.keyboard.envelope()
     }
     fn instrument(&self, id: u8) -> Option<&Instrument> {
@@ -602,7 +604,7 @@ impl LiveEngine {
             track.playback.all_notes_off(rate);
         });
     }
-    pub(crate) fn handle(&mut self, event: SynthEvent) {
+    pub fn handle(&mut self, event: SynthEvent) {
         match event {
             SynthEvent::ConfigureInput { id, kind } => {
                 if let Some(index) = id.index() {
@@ -717,9 +719,21 @@ impl LiveEngine {
                 mixer.inherit_delay_history(&mut self.mixer);
                 std::mem::swap(&mut self.mixer, &mut mixer);
                 self.mixer.set_meter_sample_rate(self.sample_rate);
-                let _ = reply.try_send(mixer);
+                // The UI may close its acknowledgement channel while shutting down.
+                drop(reply.try_send(mixer));
             }
             SynthEvent::ResetMixerMeters => self.mixer.reset_meters(),
+            SynthEvent::ClearAudioError => {
+                self.keyboard.clear_audio_error();
+                let mut nodes = self.instruments.as_deref_mut();
+                while let Some(node) = nodes {
+                    if let Some(synth) = &mut node.keyboard {
+                        synth.clear_audio_error();
+                    }
+                    nodes = node.next.as_deref_mut();
+                }
+                self.each_track(|track| track.playback.clear_audio_error());
+            }
             SynthEvent::ClearVoiceWarning => {
                 self.keyboard.clear_voice_limit_warning();
                 let mut cursor = self.instruments.as_deref_mut();
@@ -757,12 +771,14 @@ impl LiveEngine {
                     }
                     Ok(project)
                 };
-                let _ = reply.try_send(result);
+                // The UI may close its acknowledgement channel while shutting down.
+                drop(reply.try_send(result));
             }
             SynthEvent::ReplaceEngine(mut replacement, reply) => {
                 // Both engines are owned by boxes. The old engine is destroyed by UI.
                 std::mem::swap(self, &mut replacement);
-                let _ = reply.try_send(replacement);
+                // The UI may close its acknowledgement channel while shutting down.
+                drop(reply.try_send(replacement));
             }
             SynthEvent::AddSynth(mut instrument) => {
                 if self.instrument(instrument.id).is_some() {
@@ -883,13 +899,13 @@ impl LiveEngine {
                     self.garbage = Some(track);
                     return;
                 }
-                let settings = self
-                    .instrument(track.synth_id)
-                    .unwrap_or_else(|| self.instrument(1).unwrap())
-                    .settings;
-                if self.instrument(track.synth_id).is_none() {
-                    track.synth_id = 1;
-                }
+                let Some(instrument) = self.instrument(track.synth_id) else {
+                    self.routing_error = Some(RoutingError::UnknownSynth);
+                    track.next = self.garbage.take();
+                    self.garbage = Some(track);
+                    return;
+                };
+                let settings = instrument.settings;
                 track.playback.set_waveform(settings.waveform);
                 track.playback.set_envelope(settings.env);
                 track
@@ -994,11 +1010,11 @@ impl LiveEngine {
             || std::iter::successors(self.tracks.as_deref(), |t| t.next.as_deref()).any(|t| t.solo)
     }
     #[cfg(test)]
-    pub(crate) fn next_sample(&mut self) -> f32 {
+    pub fn next_sample(&mut self) -> f32 {
         let mut frame = [0.0; 2];
         self.next_frame(&mut frame)
     }
-    pub(crate) fn next_frame(&mut self, frame: &mut [f32]) -> f32 {
+    pub fn next_frame(&mut self, frame: &mut [f32]) -> f32 {
         self.mixer.begin_frame();
         let has_solo = self.has_solo();
         let rate = self.sample_rate;
@@ -1034,11 +1050,20 @@ impl LiveEngine {
             while let Some(event) = track.looper.next_event() {
                 match event {
                     LoopNoteEvent::On { id, pitch } => {
-                        let shift = std::iter::successors(instruments, |node| node.next.as_deref())
-                            .find(|node| node.id == track.synth_id)
-                            .map(|node| node.settings.octave_shift)
-                            .unwrap_or(0);
-                        Self::note_on(&mut track.playback, u16::from(id), pitch, shift, rate)
+                        if let Some(instrument) =
+                            std::iter::successors(instruments, |node| node.next.as_deref())
+                                .find(|node| node.id == track.synth_id)
+                        {
+                            Self::note_on(
+                                &mut track.playback,
+                                u16::from(id),
+                                pitch,
+                                instrument.settings.octave_shift,
+                                rate,
+                            );
+                        } else {
+                            self.routing_error = Some(RoutingError::UnknownSynth);
+                        }
                     }
                     LoopNoteEvent::Off { id } => {
                         track
@@ -1159,7 +1184,7 @@ impl LiveEngine {
         }
         self.mixer.finish_frame(frame)
     }
-    pub(crate) fn flush_scopes(&mut self) {
+    pub fn flush_scopes(&mut self) {
         let mut node = self.instruments.as_deref_mut();
         while let Some(instrument) = node {
             if let Some(scope) = &mut instrument.scope {
@@ -1168,7 +1193,7 @@ impl LiveEngine {
             node = instrument.next.as_deref_mut();
         }
     }
-    pub(crate) fn scope_trigger(&self) -> bool {
+    pub fn scope_trigger(&self) -> bool {
         let has_solo = self.has_solo();
         let tracks = std::iter::successors(self.tracks.as_deref(), |track| track.next.as_deref())
             .filter(|track| {
@@ -1207,7 +1232,7 @@ impl LiveEngine {
                 phase < std::f64::consts::TAU * frequency / f64::from(self.sample_rate)
             })
     }
-    pub(crate) fn publish_status(&mut self) {
+    pub fn publish_status(&mut self) {
         let mut state = if self.transport.running {
             LoopState::Playing
         } else {
@@ -1271,6 +1296,17 @@ impl LiveEngine {
                 input_note_limit_reached: self.input_note_limit_reached,
                 recording_limit_reached,
                 routing_error: self.routing_error,
+                audio_error: self
+                    .keyboard
+                    .audio_error()
+                    .or_else(|| {
+                        std::iter::successors(self.instruments.as_deref(), |n| n.next.as_deref())
+                            .find_map(|n| n.keyboard.as_ref().and_then(Synth::audio_error))
+                    })
+                    .or_else(|| {
+                        std::iter::successors(self.tracks.as_deref(), |t| t.next.as_deref())
+                            .find_map(|t| t.playback.audio_error())
+                    }),
                 output_channels: self.output_channels,
                 bus_peaks: self.mixer.meters().0,
                 bus_levels: self.mixer.levels(),
@@ -1295,6 +1331,27 @@ impl LiveEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_errors_are_published_and_can_be_dismissed() {
+        use crate::audio_error::AudioError;
+        let monitor = LoopMonitor::default();
+        let mut engine = LiveEngine::new(
+            Waveform::FilteredNoise,
+            VoiceMode::Polyphonic,
+            48_000,
+            monitor.clone(),
+        );
+        engine.keyboard.note_on(1, f64::NAN, 0.5, 0.25, 48_000);
+        engine.publish_status();
+        assert_eq!(
+            monitor.read().audio_error,
+            Some(AudioError::InvalidFrequency)
+        );
+        engine.handle(SynthEvent::ClearAudioError);
+        engine.publish_status();
+        assert_eq!(monitor.read().audio_error, None);
+    }
 
     #[test]
     fn replacing_physical_outputs_starts_with_empty_delay_buffers() {

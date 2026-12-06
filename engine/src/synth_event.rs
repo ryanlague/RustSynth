@@ -2,13 +2,14 @@ use crate::live_engine::{Instrument, LoopTrack, SynthSettings};
 use crate::looper::LoopSettings;
 use crate::waveform::Waveform;
 
-pub(crate) enum SynthEvent {
+pub enum SynthEvent {
     SetMixer(
         Box<crate::mixer::Mixer>,
         std::sync::mpsc::SyncSender<Box<crate::mixer::Mixer>>,
     ),
     ResetMixerMeters,
     ClearVoiceWarning,
+    ClearAudioError,
     Snapshot(
         Box<crate::project::Project>,
         std::sync::mpsc::SyncSender<Result<Box<crate::project::Project>, String>>,

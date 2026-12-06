@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A short history of the actual mono output, shared with the UI.
 #[derive(Clone)]
-pub(crate) struct Oscilloscope {
+pub struct Oscilloscope {
     buffer: Arc<Mutex<SampleBuffer>>,
     sample_count: usize,
     window_ms: usize,
@@ -14,7 +14,7 @@ struct SampleBuffer {
     triggers: Vec<bool>,
 }
 
-pub(crate) struct ScopeCapture<'a> {
+pub struct ScopeCapture<'a> {
     buffer: MutexGuard<'a, SampleBuffer>,
 }
 
@@ -56,7 +56,7 @@ impl ScopeWriter {
 }
 
 impl ScopeCapture<'_> {
-    pub(crate) fn push(&mut self, sample: f32, trigger: bool) {
+    pub fn push(&mut self, sample: f32, trigger: bool) {
         let next = self.buffer.next;
         self.buffer.samples[next] = sample;
         self.buffer.triggers[next] = trigger;
@@ -65,11 +65,11 @@ impl ScopeCapture<'_> {
 }
 
 impl Oscilloscope {
-    pub(crate) fn new(sample_rate: u32) -> Self {
+    pub fn new(sample_rate: u32) -> Self {
         Self::with_window(sample_rate, crate::config::SCOPE_WINDOW_MS)
     }
 
-    pub(crate) fn with_window(sample_rate: u32, window_ms: usize) -> Self {
+    pub fn with_window(sample_rate: u32, window_ms: usize) -> Self {
         assert!(
             sample_rate > 0 && window_ms > 0,
             "Oscilloscope sample rate and window must be positive"
@@ -95,16 +95,16 @@ impl Oscilloscope {
         }
     }
 
-    pub(crate) fn window_ms(&self) -> usize {
+    pub fn window_ms(&self) -> usize {
         self.window_ms
     }
 
-    pub(crate) fn sample_count(&self) -> usize {
+    pub fn sample_count(&self) -> usize {
         self.sample_count
     }
 
-    pub(crate) fn try_capture(&self) -> Option<ScopeCapture<'_>> {
-        // Audio never waits for drawing; all storage is allocated up front.
+    pub fn try_capture(&self) -> Option<ScopeCapture<'_>> {
+        // Audio never waits for drawing; a busy UI skips this visual-only capture.
         self.buffer
             .try_lock()
             .ok()
@@ -112,7 +112,7 @@ impl Oscilloscope {
     }
 
     #[cfg(test)]
-    pub(crate) fn capture(&self, output: &[f32], channels: usize) {
+    pub fn capture(&self, output: &[f32], channels: usize) {
         if let Some(mut capture) = self.try_capture() {
             for frame in output.chunks_exact(channels) {
                 capture.push(frame[0], false);
@@ -120,7 +120,7 @@ impl Oscilloscope {
         }
     }
 
-    pub(crate) fn snapshot(&self, output: &mut [f32]) {
+    pub fn snapshot(&self, output: &mut [f32]) {
         assert_eq!(output.len(), self.sample_count);
         if let Ok(buffer) = self.buffer.lock() {
             let history_len = buffer.samples.len();

@@ -9,7 +9,7 @@ pub(crate) struct Noise {
 }
 
 impl Noise {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         static NEXT_SEED: AtomicU64 = AtomicU64::new(0x1234_5678_9abc_def0);
         Self {
             state: NEXT_SEED.fetch_add(1, Ordering::Relaxed),
@@ -17,11 +17,15 @@ impl Noise {
         }
     }
 
-    pub(crate) fn tune(&mut self, frequency: f64, sample_rate: u32) {
-        self.filter.tune(frequency, sample_rate);
+    pub fn tune(
+        &mut self,
+        frequency: f64,
+        sample_rate: u32,
+    ) -> Result<(), crate::audio_error::AudioError> {
+        self.filter.tune(frequency, sample_rate)
     }
 
-    pub(crate) fn reset_filter(&mut self) {
+    pub fn reset_filter(&mut self) {
         self.filter.reset();
     }
 
@@ -37,7 +41,7 @@ impl Noise {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) enum Waveform {
+pub enum Waveform {
     Sine,
     Triangle,
     Square,
@@ -48,7 +52,7 @@ pub(crate) enum Waveform {
 }
 
 impl Waveform {
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Sine => "Sine",
             Self::Triangle => "Triangle",
@@ -86,7 +90,7 @@ impl Waveform {
         }
     }
 
-    pub(crate) fn frequency_at(&self, base_frequency: f64, time: f64) -> f64 {
+    pub fn frequency_at(&self, base_frequency: f64, time: f64) -> f64 {
         if *self == Self::Kick {
             // A short pitch transient falls from four times the note frequency
             // toward its body pitch. The amplitude still follows the normal ADSR.

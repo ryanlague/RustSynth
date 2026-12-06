@@ -2,6 +2,33 @@
 
 A Rust synth learning project with live keyboard playback and WAV rendering.
 
+
+## Workspace layout
+
+- `engine/` (`rust_synth_engine`): synthesis, note events, transport, looper,
+  mixer, presets, project files, and reusable waveform capture. It depends only
+  on Serde and serde_json; no desktop UI or audio-device libraries.
+- `desktop/` (`rust_synth`): desktop UI, computer keyboard input, device streams,
+  macOS Bluetooth diagnostics, and WAV output. It imports the shared engine.
+- `figurine/`: separate executable depending on the engine. Its entry point is
+  currently a startup message; standalone playback and networking are not yet implemented.
+
+Run commands from the repository root so relative project paths continue to use
+`saved_projects/`:
+
+```sh
+cargo run                             # Desktop (default workspace member)
+cargo run -- --wav                    # Render the demo to wave.wav
+cargo run -p figurine                 # Figurine startup placeholder
+cargo check --workspace --all-targets
+cargo test --workspace
+cargo build -p figurine --release     # Builds without desktop dependencies
+```
+
+The root `Cargo.toml` owns workspace membership and release settings. Each
+package declares its own dependencies; `Cargo.lock` and `target/` are shared.
+The figurine's engine dependency remains unused until playback is wired up.
+
 ## Play live
 
 ```sh
@@ -74,9 +101,9 @@ close the window with its close button.
 Live mode starts with sine waves in polyphonic mode. Live keys and each loop track have independent pools of eight voices, all using
 their linked synth’s voice mode. Each card’s waveform and envelope controls apply
 to that synth and its linked tracks, independently of which card is selected. Initial waveform
-and voice mode are chosen in `src/main.rs`; audio setup is in `src/live.rs`.
-`src/ui.rs` draws the window, `src/keyboard.rs` tracks musical keys, and
-`src/synth_event.rs` defines messages sent to the audio callback. The live output layer supports floating-point and integer PCM device configurations.
+and voice mode are chosen in `desktop/src/main.rs`; audio setup is in `desktop/src/live.rs`.
+`desktop/src/ui.rs` draws the window, `desktop/src/keyboard.rs` tracks musical keys, and
+`engine/src/synth_event.rs` defines messages sent to the audio callback. The live output layer supports floating-point and integer PCM device configurations.
 
 ## Multiple synths and track routing
 
@@ -132,7 +159,7 @@ continue untouched. Synth names, track assignments, and recorded notes are kept.
 A changed voice mode releases that synth’s notes; waveform changes affect held
 voices and ADSR changes apply to new notes. Manual edits show **Custom** unless the settings match a preset.
 To create a separate preset instrument, click Add synth first, then choose its
-preset and name it. The built-in sounds are defined in `src/presets.rs`.
+preset and name it. The built-in sounds are defined in `engine/src/presets.rs`.
 
 The **Octave shift** setting is independent for each synth, from −3 to +3 octaves.
 Bass and Kick default to −2, Lead to +1, and the other built-in presets to 0. Keyboard Shift and
@@ -204,9 +231,9 @@ Takes have a bounded capacity of 1,024 incoming events plus space to finish held
 notes. Additional presses beyond that limit are omitted from the recording.
 Closing the window stops both instruments and the click.
 
-`src/transport.rs` owns the shared sample clock. `src/live_engine.rs` routes live
-notes, manages tracks, and mixes playback. `src/looper.rs` stores each take and
-follows the transport position. `src/metronome.rs` generates the shared click.
+`engine/src/transport.rs` owns the shared sample clock. `engine/src/live_engine.rs` routes live
+notes, manages tracks, and mixes playback. `engine/src/looper.rs` stores each take and
+follows the transport position. `engine/src/metronome.rs` generates the shared click.
 
 ## Render the demo
 

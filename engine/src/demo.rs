@@ -1,6 +1,6 @@
 use crate::{envelope::Adsr, note::Note};
 
-pub(crate) fn demo_1() -> Vec<Note> {
+pub fn demo_1() -> Vec<Note> {
     // An A-minor phrase. Long anchor notes return between the shorter notes
     // above them when played in legato or monophonic mode.
     // Each entry is (frequency, start seconds, held seconds, amplitude).

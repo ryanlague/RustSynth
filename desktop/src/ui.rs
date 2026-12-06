@@ -1,7 +1,7 @@
 use crate::config;
 #[cfg(test)]
 use crate::presets::{SynthPreset, synth_presets};
-use std::sync::mpsc::Sender;
+use std::{cell::RefCell, sync::mpsc::Sender};
 
 use eframe::egui::{self, Event, Key};
 
@@ -152,6 +152,7 @@ enum Page {
 struct SynthApp {
     page: Page,
     sender: Sender<SynthEvent>,
+    command_error: RefCell<Option<String>>,
     audio_output: Option<crate::audio_output::AudioOutput>,
     keys: Keys,
     waveform: Waveform,
@@ -193,6 +194,7 @@ impl SynthApp {
     ) -> Self {
         Self {
             sender,
+            command_error: RefCell::new(None),
             audio_output: None,
             page: Page::Main,
             keys: Keys::default(),
@@ -233,6 +235,13 @@ impl SynthApp {
             project_error: false,
             pending_save: None,
             pending_load: None,
+        }
+    }
+
+    fn send_event(&self, event: SynthEvent) {
+        if self.sender.send(event).is_err() {
+            *self.command_error.borrow_mut() =
+                Some("Audio engine disconnected; the requested change was not applied.".into());
         }
     }
 
@@ -461,7 +470,7 @@ impl SynthApp {
         self.env = settings.env;
         self.octave_shift = settings.octave_shift;
         self.amplitude = settings.amplitude;
-        let _ = self.sender.send(SynthEvent::SelectSynth(id));
+        self.send_event(SynthEvent::SelectSynth(id));
     }
 
     fn add_synth(&mut self) {
@@ -486,7 +495,7 @@ impl SynthApp {
             name: format!("Synth {id}"),
             settings,
         });
-        let _ = self.sender.send(SynthEvent::AddSynth(instrument));
+        self.send_event(SynthEvent::AddSynth(instrument));
         self.mixer.reset_source(Source::Synth(id));
         self.select_synth(id);
     }
@@ -512,7 +521,7 @@ impl SynthApp {
         if enabled {
             self.note_routes.push(NoteRoute { input, synth_id });
         }
-        let _ = self.sender.send(SynthEvent::NoteRoute {
+        self.send_event(SynthEvent::NoteRoute {
             input,
             synth_id,
             enabled,
@@ -534,7 +543,7 @@ impl SynthApp {
             name: format!("Input {}", id.0),
             kind: InputKind::UpperKeys,
         });
-        let _ = self.sender.send(SynthEvent::ConfigureInput {
+        self.send_event(SynthEvent::ConfigureInput {
             id,
             kind: InputKind::UpperKeys,
         });
@@ -544,7 +553,7 @@ impl SynthApp {
         self.project_message.clear();
         self.inputs.retain(|input| input.id != id);
         self.note_routes.retain(|route| route.input != id);
-        let _ = self.sender.send(SynthEvent::RemoveInput(id));
+        self.send_event(SynthEvent::RemoveInput(id));
     }
     fn input_controls(&mut self, ui: &mut egui::Ui) {
         egui::Frame::group(ui.style())
@@ -625,7 +634,7 @@ impl SynthApp {
                     });
                 }
                 for (id, kind) in edits {
-                    let _ = self.sender.send(SynthEvent::ConfigureInput { id, kind });
+                    self.send_event(SynthEvent::ConfigureInput { id, kind });
                 }
                 for (input, synth, enabled) in routes {
                     self.set_note_route(input, synth, enabled);
@@ -692,7 +701,7 @@ impl SynthApp {
                 });
             });
         for (id, settings) in edits {
-            let _ = self.sender.send(SynthEvent::EditSynth { id, settings });
+            self.send_event(SynthEvent::EditSynth { id, settings });
             if id == self.selected_synth {
                 self.waveform = settings.waveform;
                 self.voice_mode = settings.mode;
@@ -724,7 +733,7 @@ impl SynthApp {
         self.octave_shift = preset.settings.octave_shift;
         self.amplitude = preset.settings.amplitude;
         self.remember_synth_settings();
-        let _ = self.sender.send(SynthEvent::EditSynth {
+        self.send_event(SynthEvent::EditSynth {
             id: self.selected_synth,
             settings: preset.settings,
         });
@@ -736,7 +745,7 @@ impl SynthApp {
         if shift != self.octave_shift {
             self.octave_shift = shift;
             self.remember_synth_settings();
-            let _ = self.sender.send(SynthEvent::EditSynth {
+            self.send_event(SynthEvent::EditSynth {
                 id: self.selected_synth,
                 settings: self
                     .synths
@@ -753,7 +762,7 @@ impl SynthApp {
         if self.voice_mode != voice_mode {
             self.voice_mode = voice_mode;
             self.remember_synth_settings();
-            let _ = self.sender.send(SynthEvent::EditSynth {
+            self.send_event(SynthEvent::EditSynth {
                 id: self.selected_synth,
                 settings: self
                     .synths
@@ -769,7 +778,7 @@ impl SynthApp {
         if self.waveform != waveform {
             self.waveform = waveform;
             self.remember_synth_settings();
-            let _ = self.sender.send(SynthEvent::SetWaveform(waveform));
+            self.send_event(SynthEvent::SetWaveform(waveform));
         }
     }
 
@@ -778,7 +787,7 @@ impl SynthApp {
         if self.env != env {
             self.env = env;
             self.remember_synth_settings();
-            let _ = self.sender.send(SynthEvent::EditSynth {
+            self.send_event(SynthEvent::EditSynth {
                 id: self.selected_synth,
                 settings: self
                     .synths
@@ -792,7 +801,7 @@ impl SynthApp {
 
     fn play_loop(&mut self) {
         if self.loop_status.state == LoopState::Stopped && self.loop_settings.is_valid() {
-            let _ = self.sender.send(SynthEvent::PlayLoop(self.loop_settings));
+            self.send_event(SynthEvent::PlayLoop(self.loop_settings));
         }
     }
 
@@ -806,7 +815,7 @@ impl SynthApp {
     fn arm_track(&mut self, id: u8) {
         self.select_track(id);
         if self.loop_status.state != LoopState::Stopped {
-            let _ = self.sender.send(SynthEvent::ArmTrack(id));
+            self.send_event(SynthEvent::ArmTrack(id));
         }
     }
 
@@ -834,7 +843,7 @@ impl SynthApp {
             .or_else(|| self.inputs.first().map(|input| input.id));
         self.loop_monitor.register_track(id);
         self.loop_monitor.assign_synth(id, self.selected_synth);
-        let _ = self.sender.send(SynthEvent::AddTrack(track));
+        self.send_event(SynthEvent::AddTrack(track));
         self.mixer.reset_source(Source::Track(id));
     }
 
@@ -855,7 +864,7 @@ impl SynthApp {
                 )
                 .changed()
             {
-                let _ = self.sender.send(SynthEvent::SetBpm(self.loop_settings.bpm));
+                self.send_event(SynthEvent::SetBpm(self.loop_settings.bpm));
             }
             ui.add_enabled_ui(stopped, |ui| {
                 ui.label("Beats");
@@ -886,7 +895,7 @@ impl SynthApp {
                 .on_hover_text("Stop and rewind transport")
                 .clicked()
             {
-                let _ = self.sender.send(SynthEvent::StopLoop);
+                self.send_event(SynthEvent::StopLoop);
             }
             ui.weak("Each track records on the next loop boundary.");
         });
@@ -918,7 +927,7 @@ impl SynthApp {
 
     fn release_all(&mut self) {
         self.keys.clear();
-        let _ = self.sender.send(SynthEvent::AllOff);
+        self.send_event(SynthEvent::AllOff);
     }
 
     // Releases are handled even while a UI control owns keyboard focus.
@@ -992,7 +1001,7 @@ impl SynthApp {
                                 _ => None,
                             };
                             if let Some(command) = command {
-                                let _ = self.sender.send(command);
+                                self.send_event(command);
                             }
                         }
                     }
@@ -1072,6 +1081,8 @@ impl SynthApp {
         });
         let status = self.loop_status;
         let show_status = !self.project_message.is_empty()
+            || self.command_error.borrow().is_some()
+            || status.audio_error.is_some()
             || status.routing_error.is_some()
             || status.input_note_limit_reached
             || status.output_clipped
@@ -1080,6 +1091,17 @@ impl SynthApp {
             egui::TopBottomPanel::bottom("operation_status").show(ctx,|ui| {
                 if !self.project_message.is_empty() {ui.colored_label(if self.project_error {ui.visuals().error_fg_color}else{ui.visuals().text_color()},&self.project_message);}
                 let color=ui.visuals().error_fg_color;
+                if let Some(error) = self.command_error.borrow().as_deref() {
+                    ui.colored_label(color, error);
+                }
+                if let Some(error) = status.audio_error {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.colored_label(color, error.message());
+                        if ui.small_button("Dismiss audio error").clicked() {
+                            self.send_event(SynthEvent::ClearAudioError);
+                        }
+                    });
+                }
                 if let Some(error)=status.routing_error {ui.colored_label(color,error.message());}
                 if status.input_note_limit_reached {ui.colored_label(color,format!("Held-input note limit reached ({}); some presses were ignored.",config::MAX_HELD_INPUT_NOTES));}
                 if status.recording_limit_reached {ui.colored_label(color,format!("Recording limit reached ({} events); a track omitted some presses. Start a new take to clear.",config::MAX_RECORDED_EVENTS));}
@@ -1091,7 +1113,7 @@ impl SynthApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.colored_label(ui.visuals().error_fg_color,
                         format!("Voice limit reached ({} per synth/track); earlier notes were replaced.", config::LIVE_VOICES));
-                    if ui.small_button("Dismiss").clicked() { let _ = self.sender.send(SynthEvent::ClearVoiceWarning); }
+                    if ui.small_button("Dismiss").clicked() { self.send_event(SynthEvent::ClearVoiceWarning); }
                 });
             });
         }
@@ -1213,10 +1235,10 @@ impl SynthApp {
                                     self.selected_track = None;
                                 }
                                 self.loop_monitor.remove_track(id);
-                                let _ = self.sender.send(SynthEvent::DeleteTrack(id));
+                                self.send_event(SynthEvent::DeleteTrack(id));
                             }
                             TrackAction::Input(id, input) => {
-                                let _ = self.sender.send(SynthEvent::TrackInput { id, input });
+                                self.send_event(SynthEvent::TrackInput { id, input });
                             }
                             TrackAction::Synth(id, synth_id) => {
                                 self.loop_monitor.assign_synth(id, synth_id);
@@ -1224,7 +1246,7 @@ impl SynthApp {
                                     self.select_synth(synth_id);
                                     self.selected_track = Some(id);
                                 }
-                                let _ = self.sender.send(SynthEvent::TrackSynth { id, synth_id });
+                                self.send_event(SynthEvent::TrackSynth { id, synth_id });
                             }
                         }
                     }
@@ -1314,7 +1336,7 @@ impl SynthApp {
         }
         if closing || close {
             self.release_all();
-            let _ = self.sender.send(SynthEvent::Shutdown);
+            self.send_event(SynthEvent::Shutdown);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
@@ -1327,7 +1349,7 @@ impl eframe::App for SynthApp {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.release_all();
-        let _ = self.sender.send(SynthEvent::Shutdown);
+        self.send_event(SynthEvent::Shutdown);
     }
 }
 
@@ -1790,7 +1812,7 @@ mod tests {
         while let Ok(event) = receiver.try_recv() {
             engine.handle(event);
         }
-        assert!((0..100).any(|_| engine.next_sample() != 0.0));
+        assert!((0..100).any(|_| engine.next_frame(&mut [0.0; 2]) != 0.0));
         app.show_project = true;
         std::fs::remove_file(&path).unwrap();
         // A missing file must leave the loaded session intact and show its error.
@@ -2288,7 +2310,7 @@ mod tests {
         draw(&mut app, &ctx, vec![]);
         assert!(app.loop_status.armed);
         for _ in 0..32_000 {
-            engine.next_sample();
+            engine.next_frame(&mut [0.0; 2]);
         }
         engine.publish_status();
         let output = draw(&mut app, &ctx, vec![]);
@@ -2500,7 +2522,12 @@ mod tests {
         app.synth_expanded = true;
         app.inputs_expanded = true;
         let ctx = egui::Context::default();
-        scope.capture(&[0.1, -0.1, 0.05, -0.05], 1);
+        {
+            let mut capture = scope.try_capture().unwrap();
+            for sample in [0.1, -0.1, 0.05, -0.05] {
+                capture.push(sample, false);
+            }
+        }
         draw(&mut app, &ctx, vec![]);
         let output = draw(&mut app, &ctx, vec![]);
         assert_eq!(app.scope_samples, [0.1, -0.1, 0.05, -0.05]);
@@ -2522,7 +2549,12 @@ mod tests {
         let points = trace(&output);
         assert!(points[0].y < points[1].y);
         assert!(points[0].x < points[1].x);
-        scope.capture(&[0.0; 4], 1);
+        {
+            let mut capture = scope.try_capture().unwrap();
+            for sample in [0.0; 4] {
+                capture.push(sample, false);
+            }
+        }
         let output = draw(&mut app, &ctx, vec![]);
         let points = trace(&output);
         assert!(points.iter().all(|point| point.y == points[0].y));

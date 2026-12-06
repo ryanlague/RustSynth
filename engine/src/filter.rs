@@ -1,3 +1,5 @@
+use crate::audio_error::AudioError;
+
 /// A unity-peak band-pass biquad with a fixed, broad Q of 1.
 /// Coefficients: https://www.w3.org/TR/audio-eq-cookbook/ (RBJ).
 #[derive(Default)]
@@ -12,16 +14,13 @@ pub(crate) struct BandPass {
 }
 
 impl BandPass {
-    pub(crate) fn tune(&mut self, frequency: f64, sample_rate: u32) {
-        let rate = sample_rate.max(1);
-        let frequency = if frequency.is_finite() {
-            frequency
-        } else {
-            440.0
-        };
+    /// Invalid parameters leave coefficients and filter history unchanged.
+    pub(crate) fn tune(&mut self, frequency: f64, sample_rate: u32) -> Result<(), AudioError> {
+        AudioError::validate(frequency, sample_rate)?;
+        let rate = sample_rate;
         let frequency = frequency.clamp(0.001, f64::from(rate) * 0.45);
         if self.frequency == frequency && self.sample_rate == rate {
-            return;
+            return Ok(());
         }
         self.frequency = frequency;
         self.sample_rate = rate;
@@ -31,6 +30,7 @@ impl BandPass {
         self.b0 = alpha / a0;
         self.a1 = -2.0 * omega.cos() / a0;
         self.a2 = (1.0 - alpha) / a0;
+        Ok(())
     }
 
     pub(crate) fn reset(&mut self) {
@@ -52,7 +52,7 @@ mod tests {
 
     fn response(center: f64, input_frequency: f64) -> f64 {
         let mut filter = BandPass::default();
-        filter.tune(center, 48_000);
+        filter.tune(center, 48_000).unwrap();
         let mut energy = 0.0;
         for index in 0..48_000 {
             let input = (std::f64::consts::TAU * input_frequency * index as f64 / 48_000.0).sin();
@@ -63,6 +63,25 @@ mod tests {
             }
         }
         (energy / 44_000.0).sqrt()
+    }
+
+    #[test]
+    fn invalid_tuning_preserves_coefficients_and_history() {
+        let mut filter = BandPass::default();
+        let mut reference = BandPass::default();
+        filter.tune(1000.0, 48_000).unwrap();
+        reference.tune(1000.0, 48_000).unwrap();
+        assert_eq!(filter.process(1.0), reference.process(1.0));
+        for frequency in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -1.0] {
+            assert_eq!(
+                filter.tune(frequency, 48_000),
+                Err(AudioError::InvalidFrequency)
+            );
+        }
+        assert_eq!(filter.tune(1000.0, 0), Err(AudioError::InvalidSampleRate));
+        for _ in 0..100 {
+            assert_eq!(filter.process(0.0), reference.process(0.0));
+        }
     }
 
     #[test]

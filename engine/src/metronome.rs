@@ -1,5 +1,5 @@
 use crate::config;
-pub(crate) struct Metronome {
+pub struct Metronome {
     sample_rate: u32,
     enabled: bool,
     next_beat: u32,
@@ -10,7 +10,7 @@ pub(crate) struct Metronome {
 }
 
 impl Metronome {
-    pub(crate) fn new(sample_rate: u32) -> Self {
+    pub fn new(sample_rate: u32) -> Self {
         Self {
             sample_rate,
             enabled: true,
@@ -22,23 +22,18 @@ impl Metronome {
         }
     }
 
-    pub(crate) fn enabled(&self) -> bool {
+    pub fn enabled(&self) -> bool {
         self.enabled
     }
 
-    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+    pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
         if !enabled {
             self.remaining = 0;
         }
     }
 
-    pub(crate) fn next_sample(
-        &mut self,
-        position: Option<usize>,
-        length: usize,
-        beats: u32,
-    ) -> f64 {
+    pub fn next_sample(&mut self, position: Option<usize>, length: usize, beats: u32) -> f64 {
         let Some(position) = position else {
             self.remaining = 0;
             self.next_beat = 0;

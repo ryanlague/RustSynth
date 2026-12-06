@@ -1262,7 +1262,8 @@ mod tests {
         let plan = output_plan(&config, &choices, "laptop").unwrap();
         assert_eq!(plan.channels, 4);
         assert_eq!(plan.compiled.buses[1].outputs, [Some(3), Some(4)]);
-        let mut mixer = Mixer::prepare(plan.compiled, plan.channels).unwrap();
+        let mut mixer =
+            Mixer::prepare_at_rate(plan.compiled, plan.channels, config::LIVE_SAMPLE_RATE).unwrap();
         mixer.begin_frame();
         mixer.add(Source::Synth(1), 0.2);
         mixer.add(Source::Synth(2), 0.7);

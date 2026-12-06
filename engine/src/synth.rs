@@ -1,14 +1,14 @@
 use crate::{envelope::Adsr, note::Note, voice::Voice, waveform::Waveform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) enum VoiceMode {
+pub enum VoiceMode {
     Polyphonic,
     Monophonic,
     Legato,
 }
 
 impl VoiceMode {
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Polyphonic => "Polyphonic",
             Self::Monophonic => "Monophonic",
@@ -23,7 +23,7 @@ struct LiveNote {
     voice_index: usize,
 }
 
-pub(crate) struct Synth {
+pub struct Synth {
     voices: Vec<Voice>,
     next_voice: usize,
     mode: VoiceMode,
@@ -31,10 +31,11 @@ pub(crate) struct Synth {
     live_notes: Vec<LiveNote>,
     env: Adsr,
     voice_limit_reached: bool,
+    audio_error: Option<crate::audio_error::AudioError>,
 }
 
 impl Synth {
-    pub(crate) fn new(voice_count: usize, waveform: Waveform, mode: VoiceMode) -> Self {
+    pub fn new(voice_count: usize, waveform: Waveform, mode: VoiceMode) -> Self {
         assert!(voice_count > 0, "Synth needs at least one voice");
 
         let mut voices = Vec::new();
@@ -51,20 +52,21 @@ impl Synth {
             live_notes: Vec::with_capacity(crate::config::NOTE_ID_COUNT),
             env: Adsr::default(),
             voice_limit_reached: false,
+            audio_error: None,
         }
     }
 
-    pub(crate) fn set_waveform(&mut self, waveform: Waveform) {
+    pub fn set_waveform(&mut self, waveform: Waveform) {
         for voice in &mut self.voices {
             voice.set_waveform(waveform);
         }
     }
 
-    pub(crate) fn set_envelope(&mut self, env: Adsr) {
+    pub fn set_envelope(&mut self, env: Adsr) {
         self.env = env;
     }
 
-    pub(crate) fn set_voice_mode(&mut self, mode: VoiceMode, sample_rate: u32) {
+    pub fn set_voice_mode(&mut self, mode: VoiceMode, sample_rate: u32) {
         if self.mode != mode {
             self.all_notes_off(sample_rate);
             self.held_notes.clear();
@@ -73,11 +75,11 @@ impl Synth {
         }
     }
 
-    pub(crate) fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         self.voices.iter().any(|voice| voice.active)
     }
 
-    pub(crate) fn envelope(&self) -> Adsr {
+    pub fn envelope(&self) -> Adsr {
         self.env
     }
 
@@ -106,7 +108,10 @@ impl Synth {
         }
     }
 
-    pub(crate) fn play_note(&mut self, note: &Note, global_amplitude: f64, sample_rate: u32) {
+    pub fn play_note(&mut self, note: &Note, global_amplitude: f64, sample_rate: u32) {
+        if !self.validate_audio(note.frequency, sample_rate) {
+            return;
+        }
         let keep_envelope = matches!(self.mode, VoiceMode::Legato) && !self.held_notes.is_empty();
 
         match self.mode {
@@ -125,7 +130,7 @@ impl Synth {
         }
     }
 
-    pub(crate) fn note_on(
+    pub fn note_on(
         &mut self,
         id: u16,
         frequency: f64,
@@ -133,6 +138,9 @@ impl Synth {
         global_amplitude: f64,
         sample_rate: u32,
     ) {
+        if !self.validate_audio(frequency, sample_rate) {
+            return;
+        }
         if self.live_notes.iter().any(|held| held.id == id) {
             return;
         }
@@ -170,7 +178,7 @@ impl Synth {
         });
     }
 
-    pub(crate) fn note_off(&mut self, id: u16, global_amplitude: f64, sample_rate: u32) {
+    pub fn note_off(&mut self, id: u16, global_amplitude: f64, sample_rate: u32) {
         let Some(index) = self.live_notes.iter().position(|held| held.id == id) else {
             return;
         };
@@ -201,15 +209,38 @@ impl Synth {
         }
     }
 
-    pub(crate) fn voice_limit_reached(&self) -> bool {
+    /// Last rejected audio parameter, retained until explicitly cleared.
+    pub fn audio_error(&self) -> Option<crate::audio_error::AudioError> {
+        self.audio_error
+            .or_else(|| self.voices.iter().find_map(|voice| voice.audio_error))
+    }
+
+    pub fn clear_audio_error(&mut self) {
+        self.audio_error = None;
+        for voice in &mut self.voices {
+            voice.audio_error = None;
+        }
+    }
+
+    fn validate_audio(&mut self, frequency: f64, sample_rate: u32) -> bool {
+        match crate::audio_error::AudioError::validate(frequency, sample_rate) {
+            Ok(()) => true,
+            Err(error) => {
+                self.audio_error = Some(error);
+                false
+            }
+        }
+    }
+
+    pub fn voice_limit_reached(&self) -> bool {
         self.voice_limit_reached
     }
 
-    pub(crate) fn clear_voice_limit_warning(&mut self) {
+    pub fn clear_voice_limit_warning(&mut self) {
         self.voice_limit_reached = false;
     }
 
-    pub(crate) fn all_notes_off(&mut self, sample_rate: u32) {
+    pub fn all_notes_off(&mut self, sample_rate: u32) {
         self.live_notes.clear();
         for voice in &mut self.voices {
             voice.release(sample_rate);
@@ -228,7 +259,7 @@ impl Synth {
         latest_ended
     }
 
-    pub(crate) fn update_held_notes(&mut self, time: f64, global_amplitude: f64, sample_rate: u32) {
+    pub fn update_held_notes(&mut self, time: f64, global_amplitude: f64, sample_rate: u32) {
         if !self.remove_ended_note(time) {
             return;
         }
@@ -250,7 +281,11 @@ impl Synth {
         }
     }
 
-    pub(crate) fn next_sample(&mut self, sample_rate: u32) -> f64 {
+    pub fn next_sample(&mut self, sample_rate: u32) -> f64 {
+        if sample_rate == 0 {
+            self.audio_error = Some(crate::audio_error::AudioError::InvalidSampleRate);
+            return 0.0;
+        }
         let mut mixed_sample = 0.0;
 
         for voice in &mut self.voices {
@@ -259,7 +294,7 @@ impl Synth {
         mixed_sample
     }
 
-    pub(crate) fn lowest_oscillator(&self) -> Option<(f64, f64)> {
+    pub fn lowest_oscillator(&self) -> Option<(f64, f64)> {
         self.voices
             .iter()
             .filter_map(Voice::oscillator_position)
@@ -267,7 +302,7 @@ impl Synth {
     }
 
     #[cfg(test)]
-    pub(crate) fn scope_trigger(&self, sample_rate: u32) -> bool {
+    pub fn scope_trigger(&self, sample_rate: u32) -> bool {
         self.lowest_oscillator().is_some_and(|(frequency, phase)| {
             phase < std::f64::consts::TAU * frequency / f64::from(sample_rate)
         })
@@ -278,6 +313,37 @@ impl Synth {
 mod tests {
     use super::*;
     use crate::config;
+
+    #[test]
+    fn invalid_notes_do_not_steal_or_poison_an_existing_voice() {
+        use crate::audio_error::AudioError;
+        let mut synth = Synth::new(1, Waveform::Sine, VoiceMode::Polyphonic);
+        let mut reference = Synth::new(1, Waveform::Sine, VoiceMode::Polyphonic);
+        synth.note_on(1, 440.0, 0.5, 0.25, 48_000);
+        reference.note_on(1, 440.0, 0.5, 0.25, 48_000);
+        for frequency in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -1.0] {
+            synth.note_on(2, frequency, 0.5, 0.25, 48_000);
+            assert_eq!(synth.audio_error(), Some(AudioError::InvalidFrequency));
+        }
+        let invalid_note = Note {
+            frequency: f64::NAN,
+            start_sec: 0.0,
+            duration_sec: 1.0,
+            amplitude: 0.5,
+            env: Adsr::default(),
+        };
+        synth.play_note(&invalid_note, 0.25, 48_000);
+        synth.note_on(2, 880.0, 0.5, 0.25, 0);
+        assert_eq!(synth.audio_error(), Some(AudioError::InvalidSampleRate));
+        assert_eq!(synth.next_sample(0), 0.0);
+        assert!(!synth.voice_limit_reached());
+        for _ in 0..100 {
+            assert_eq!(synth.next_sample(48_000), reference.next_sample(48_000));
+        }
+        synth.clear_audio_error();
+        assert_eq!(synth.audio_error(), None);
+    }
+
     use crate::demo::demo_1;
 
     #[test]

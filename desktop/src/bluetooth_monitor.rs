@@ -28,6 +28,7 @@ struct Stats {
     links: Vec<Link>,
     error: Option<String>,
     omitted_links: u64,
+    malformed_reports: u64,
 }
 
 fn field<T: std::str::FromStr>(line: &str, marker: &str) -> Option<T> {
@@ -55,9 +56,11 @@ impl Stats {
                 field::<f32>(line, "ReTx ="),
                 field(line, "RSSI ="),
             ) else {
+                self.malformed_reports = self.malformed_reports.saturating_add(1);
                 return;
             };
             if !retransmissions.is_finite() || !(0.0..=100.0).contains(&retransmissions) {
+                self.malformed_reports = self.malformed_reports.saturating_add(1);
                 return;
             }
             let link = Link {
@@ -207,6 +210,15 @@ impl BluetoothMonitor {
                 stats.queue_drops, stats.other_flushes
             ),
         );
+        if stats.malformed_reports > 0 {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!(
+                    "Malformed Bluetooth reports ignored: {}",
+                    stats.malformed_reports
+                ),
+            );
+        }
         if let Some(time) = stats.last_drop {
             ui.small(format!(
                 "Last observed drop: {:.0}s ago",

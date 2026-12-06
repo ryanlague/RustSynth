@@ -14,6 +14,7 @@ pub(crate) struct Voice {
     note_off_sec: f64,
     env: Adsr,
     noise: Noise,
+    pub(crate) audio_error: Option<crate::audio_error::AudioError>,
 }
 
 impl Voice {
@@ -28,6 +29,7 @@ impl Voice {
             note_off_sec: 0.0,
             env: Adsr::new(0.0, 0.0, 1.0, 0.0),
             noise: Noise::new(),
+            audio_error: None,
         }
     }
 
@@ -93,8 +95,10 @@ impl Voice {
                 return 0.0;
             }
 
-            if self.waveform == Waveform::FilteredNoise {
-                self.noise.tune(self.frequency, sample_rate);
+            if self.waveform == Waveform::FilteredNoise
+                && let Err(error) = self.noise.tune(self.frequency, sample_rate)
+            {
+                self.audio_error = Some(error);
             }
             let gain = self.env.gain(time, self.note_off_sec);
             let sample =

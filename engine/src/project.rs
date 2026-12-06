@@ -7,13 +7,13 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct ProjectSynth {
+pub struct ProjectSynth {
     pub id: u8,
     pub name: String,
     pub settings: SynthSettings,
 }
 #[derive(Serialize, Deserialize)]
-pub(crate) struct ProjectTrack {
+pub struct ProjectTrack {
     pub id: u8,
     pub synth_id: u8,
     #[serde(default = "default_track_input")]
@@ -25,7 +25,7 @@ pub(crate) struct ProjectTrack {
     pub events: Vec<RecordedEvent>,
 }
 #[derive(Serialize, Deserialize)]
-pub(crate) struct Project {
+pub struct Project {
     pub version: u32,
     #[serde(default)]
     pub mixer: Option<crate::mixer::MixerConfig>,
@@ -460,7 +460,7 @@ mod tests {
     fn saved_song_loads_and_prepares_with_the_current_format() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/saved_projects/dammit.rustsynth.json"
+            "/../saved_projects/dammit.rustsynth.json"
         );
         let project = Project::read(path).unwrap();
         assert_eq!(project.version, config::PROJECT_FORMAT_VERSION);

@@ -3,7 +3,7 @@ use crate::config;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub(crate) enum Source {
+pub enum Source {
     Track(u8),
     Synth(u8),
     Click,
@@ -18,12 +18,12 @@ impl Source {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum BusKind {
+pub enum BusKind {
     Mono,
     Stereo,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Bus {
+pub struct Bus {
     pub id: u8,
     pub name: String,
     #[serde(default)]
@@ -39,24 +39,24 @@ pub(crate) struct Bus {
     pub solo: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Send {
+pub struct Send {
     pub bus: u8,
     pub gain: f32,
     pub pan: f32,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Input {
+pub struct Input {
     pub source: Source,
     pub sends: Vec<Send>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct OutputDelay {
+pub struct OutputDelay {
     pub device: String,
     pub delay_ms: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(crate) struct MixerConfig {
+pub struct MixerConfig {
     #[serde(default)]
     pub output_delays: Vec<OutputDelay>,
     pub buses: Vec<Bus>,
@@ -225,7 +225,7 @@ struct Gains {
     right: f32,
 }
 
-pub(crate) struct Mixer {
+pub struct Mixer {
     pub config: MixerConfig,
     // Direct indexing: no route searching, allocation, or locking in render calls.
     sends: Box<[[Gains; config::MAX_MIXER_BUSES]]>,

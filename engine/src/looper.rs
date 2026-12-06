@@ -1,15 +1,15 @@
 use crate::config;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LoopState {
+pub enum LoopState {
     Stopped,
     Recording,
     Playing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct LoopSettings {
-    pub(crate) bpm: f64,
-    pub(crate) beats: u32,
+pub struct LoopSettings {
+    pub bpm: f64,
+    pub beats: u32,
 }
 
 impl Default for LoopSettings {
@@ -22,13 +22,13 @@ impl Default for LoopSettings {
 }
 
 impl LoopSettings {
-    pub(crate) fn is_valid(&self) -> bool {
+    pub fn is_valid(&self) -> bool {
         self.bpm.is_finite()
             && (config::MIN_BPM..=config::MAX_BPM).contains(&self.bpm)
             && (config::MIN_LOOP_BEATS..=config::MAX_LOOP_BEATS).contains(&self.beats)
     }
 
-    pub(crate) fn length_samples(&self, sample_rate: u32) -> usize {
+    pub fn length_samples(&self, sample_rate: u32) -> usize {
         assert!(self.bpm.is_finite() && self.bpm > 0.0);
         assert!(self.beats > 0);
         assert!(sample_rate > 0);
@@ -39,18 +39,18 @@ impl LoopSettings {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) enum LoopNoteEvent {
+pub enum LoopNoteEvent {
     On { id: u8, pitch: u8 },
     Off { id: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct RecordedEvent {
-    pub(crate) position_beats: f64,
-    pub(crate) event: LoopNoteEvent,
+pub struct RecordedEvent {
+    pub position_beats: f64,
+    pub event: LoopNoteEvent,
 }
 
-pub(crate) struct Looper {
+pub struct Looper {
     state: LoopState,
     settings: LoopSettings,
     position_samples: usize,
@@ -64,7 +64,7 @@ pub(crate) struct Looper {
 }
 
 impl Looper {
-    pub(crate) fn new(settings: LoopSettings, sample_rate: u32) -> Self {
+    pub fn new(settings: LoopSettings, sample_rate: u32) -> Self {
         Self {
             state: LoopState::Stopped,
             settings,
@@ -79,21 +79,21 @@ impl Looper {
         }
     }
 
-    pub(crate) fn events(&self) -> &[RecordedEvent] {
+    pub fn events(&self) -> &[RecordedEvent] {
         &self.events
     }
 
-    pub(crate) fn restore(&mut self, events: &[RecordedEvent]) {
+    pub fn restore(&mut self, events: &[RecordedEvent]) {
         self.events.clear();
         self.events.extend_from_slice(events);
     }
 
     #[cfg(test)]
-    pub(crate) fn events_for_test(&self) -> Vec<RecordedEvent> {
+    pub fn events_for_test(&self) -> Vec<RecordedEvent> {
         self.events.clone()
     }
 
-    pub(crate) fn record_event(&mut self, event: LoopNoteEvent) {
+    pub fn record_event(&mut self, event: LoopNoteEvent) {
         if self.state != LoopState::Recording {
             return;
         }
@@ -129,7 +129,7 @@ impl Looper {
         }
     }
 
-    pub(crate) fn configure(&mut self, settings: LoopSettings, sample_rate: u32) {
+    pub fn configure(&mut self, settings: LoopSettings, sample_rate: u32) {
         assert_eq!(self.state, LoopState::Stopped);
         if self.settings.beats != settings.beats {
             self.events.clear();
@@ -140,7 +140,7 @@ impl Looper {
         self.length_samples = settings.length_samples(sample_rate);
     }
 
-    pub(crate) fn set_bpm(&mut self, bpm: f64, position: usize, sample_rate: u32) {
+    pub fn set_bpm(&mut self, bpm: f64, position: usize, sample_rate: u32) {
         self.settings.bpm = bpm;
         self.sample_rate = sample_rate;
         self.length_samples = self.settings.length_samples(sample_rate);
@@ -148,30 +148,30 @@ impl Looper {
         // Keep the playback cursor and held notes: already played events must not retrigger.
     }
 
-    pub(crate) fn state(&self) -> LoopState {
+    pub fn state(&self) -> LoopState {
         self.state
     }
     #[cfg(test)]
-    pub(crate) fn position(&self) -> usize {
+    pub fn position(&self) -> usize {
         self.position_samples
     }
     #[cfg(test)]
-    pub(crate) fn length(&self) -> usize {
+    pub fn length(&self) -> usize {
         self.length_samples
     }
-    pub(crate) fn settings(&self) -> LoopSettings {
+    pub fn settings(&self) -> LoopSettings {
         self.settings
     }
 
-    pub(crate) fn recording_full(&self) -> bool {
+    pub fn recording_full(&self) -> bool {
         self.recording_full
     }
 
-    pub(crate) fn armed(&self) -> bool {
+    pub fn armed(&self) -> bool {
         self.armed
     }
 
-    pub(crate) fn play(&mut self) {
+    pub fn play(&mut self) {
         if self.state == LoopState::Stopped {
             self.position_samples = 0;
             self.next_event_idx = 0;
@@ -180,13 +180,13 @@ impl Looper {
         }
     }
 
-    pub(crate) fn arm_recording(&mut self) {
+    pub fn arm_recording(&mut self) {
         if self.state == LoopState::Playing {
             self.armed = true;
         }
     }
 
-    pub(crate) fn start_recording(&mut self) {
+    pub fn start_recording(&mut self) {
         self.armed = false;
         self.events.clear();
         self.recording_full = false;
@@ -208,7 +208,7 @@ impl Looper {
         }
     }
 
-    pub(crate) fn stop(&mut self) {
+    pub fn stop(&mut self) {
         if self.state == LoopState::Recording {
             self.finish_recording(self.position_samples);
         }
@@ -219,7 +219,7 @@ impl Looper {
     }
 
     #[cfg(test)]
-    pub(crate) fn advance(&mut self) {
+    pub fn advance(&mut self) {
         if self.state == LoopState::Stopped {
             return;
         }
@@ -228,7 +228,7 @@ impl Looper {
         self.follow_transport(if wrapped { 0 } else { next }, wrapped);
     }
 
-    pub(crate) fn follow_transport(&mut self, position: usize, wrapped: bool) {
+    pub fn follow_transport(&mut self, position: usize, wrapped: bool) {
         if self.state == LoopState::Stopped {
             return;
         }
@@ -252,7 +252,7 @@ impl Looper {
             .max(self.events.last().map_or(0.0, |e| e.position_beats))
     }
 
-    pub(crate) fn next_event(&mut self) -> Option<LoopNoteEvent> {
+    pub fn next_event(&mut self) -> Option<LoopNoteEvent> {
         if self.state != LoopState::Playing {
             return None;
         }

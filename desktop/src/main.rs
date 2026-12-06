@@ -1,35 +1,20 @@
+use rust_synth_engine::{
+    config, constants, demo, envelope, input, live_engine, looper, mixer, oscilloscope, presets,
+    project, synth, synth_event, waveform,
+};
+
 mod audio_output;
 mod audio_settings;
 mod audio_settings_ui;
 mod bluetooth_monitor;
-mod config;
-mod constants;
-mod delay;
-mod demo;
-mod envelope;
-mod filter;
-mod input;
 mod keyboard;
 mod live;
-mod live_engine;
-mod looper;
-mod metronome;
-mod mixer;
 mod mixer_ui;
-mod note;
-mod oscilloscope;
 mod output_buffer;
-mod presets;
-mod project;
 mod scope_ui;
-mod synth;
-mod synth_event;
 mod synth_ui;
-mod transport;
 mod ui;
-mod voice;
 mod wav;
-mod waveform;
 
 use crate::{
     demo::demo_1,
@@ -37,25 +22,19 @@ use crate::{
     waveform::Waveform,
 };
 
-enum AudioMode {
-    Live,
-    Wav,
-}
-
 fn main() {
-    let audio_mode = match std::env::args().nth(1).as_deref() {
-        None | Some("--live") => AudioMode::Live,
-        Some("--wav") => AudioMode::Wav,
+    match std::env::args().nth(1).as_deref() {
+        None | Some("--live") => run_desktop(),
+        Some("--wav") => render_wav(),
         _ => {
             eprintln!("Usage: cargo run -- [--live | --wav]");
             std::process::exit(2);
         }
-    };
-
-    match audio_mode {
-        AudioMode::Wav => render_wav(),
-        AudioMode::Live => live::play_live(Waveform::Sine, VoiceMode::Polyphonic),
     }
+}
+
+fn run_desktop() {
+    live::play_live(Waveform::Sine, VoiceMode::Polyphonic);
 }
 
 fn render_wav() {

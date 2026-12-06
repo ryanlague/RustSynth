@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub(crate) struct InputId(pub u8);
+pub struct InputId(pub u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum InputKind {
+pub enum InputKind {
     UpperKeys,
     LowerKeys,
 }
@@ -19,15 +19,15 @@ impl InputKind {
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct InputConfig {
+pub struct InputConfig {
     pub id: InputId,
     pub name: String,
     pub kind: InputKind,
 }
 // Stable default ID; an input’s type is stored separately and can be changed.
-pub(crate) const DEFAULT_INPUT_ID: InputId = InputId(1);
+pub const DEFAULT_INPUT_ID: InputId = InputId(1);
 #[cfg(test)]
-pub(crate) const SECOND_INPUT_ID: InputId = InputId(2);
+pub const SECOND_INPUT_ID: InputId = InputId(2);
 impl InputId {
     pub fn index(self) -> Option<usize> {
         usize::from(self.0)
@@ -44,25 +44,25 @@ impl Default for InputId {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct NoteRoute {
+pub struct NoteRoute {
     pub input: InputId,
     pub synth_id: u8,
 }
-pub(crate) fn default_inputs() -> Vec<InputConfig> {
+pub fn default_inputs() -> Vec<InputConfig> {
     vec![InputConfig {
         id: DEFAULT_INPUT_ID,
         name: "Input 1".into(),
         kind: InputKind::UpperKeys,
     }]
 }
-pub(crate) fn default_routes(synth_id: u8) -> Vec<NoteRoute> {
+pub fn default_routes(synth_id: u8) -> Vec<NoteRoute> {
     vec![NoteRoute {
         input: DEFAULT_INPUT_ID,
         synth_id,
     }]
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RoutingError {
+pub enum RoutingError {
     InputLimit,
     ConnectionLimit,
     UnknownInput,
