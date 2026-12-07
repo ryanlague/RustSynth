@@ -1041,6 +1041,56 @@ impl LiveEngine {
         let mut frame = [0.0; 2];
         self.next_frame(&mut frame)
     }
+    /// Prepare a fresh assignment at a musical position before handing it to audio.
+    pub fn start_at_beat(&mut self, beat: f64) {
+        let settings = self.transport.settings;
+        self.handle(SynthEvent::PlayLoop(settings));
+        let rate = self.sample_rate;
+        let position = ((beat * 60.0 / settings.bpm * f64::from(rate)).round() as usize)
+            .min(self.transport.length - 1);
+        self.transport.position = position;
+        self.metronome
+            .seek(position, self.transport.length, settings.beats);
+        let instruments = self.instruments.as_deref();
+        let mut tracks = self.tracks.as_deref_mut();
+        while let Some(track) = tracks {
+            if position > 0 {
+                track.looper.follow_transport(position - 1, false);
+                let mut held = Vec::new();
+                while let Some(event) = track.looper.next_event() {
+                    match event {
+                        LoopNoteEvent::On { id, pitch } => held.push((id, pitch)),
+                        LoopNoteEvent::Off { id } => held.retain(|&(key, _)| key != id),
+                    }
+                }
+                if let Some(synth) = std::iter::successors(instruments, |s| s.next.as_deref())
+                    .find(|s| s.id == track.synth_id)
+                {
+                    for (id, pitch) in held {
+                        Self::note_on(
+                            &mut track.playback,
+                            u16::from(id),
+                            pitch,
+                            synth.settings.octave_shift,
+                            rate,
+                        );
+                    }
+                }
+                track.looper.follow_transport(position, false);
+            }
+            tracks = track.next.as_deref_mut();
+        }
+    }
+
+    /// Preserve oscillator and envelope state for tracks that stay on this player.
+    pub fn inherit_playing_voices(&mut self, previous: &mut Self) {
+        self.each_track(|track| {
+            if let Some(old) = previous.track_mut(track.id) {
+                std::mem::swap(&mut track.playback, &mut old.playback);
+            }
+        });
+    }
+
     pub fn next_frame(&mut self, frame: &mut [f32]) -> f32 {
         self.mixer.begin_frame();
         let has_solo = self.has_solo();

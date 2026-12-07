@@ -14,16 +14,19 @@ pub(crate) fn expect(reader: &mut impl Read, expected: &[u8]) -> io::Result<()> 
     Ok(())
 }
 
-pub(crate) fn send_part(writer: &mut impl Write, ids: &[u8], song: &[u8]) -> io::Result<()> {
+pub(crate) fn send_tracks(writer: &mut impl Write, ids: &[u8]) -> io::Result<()> {
     writer.write_all(&(ids.len() as u16).to_be_bytes())?;
-    writer.write_all(ids)?;
+    writer.write_all(ids)
+}
+
+pub(crate) fn send_song(writer: &mut impl Write, song: &[u8]) -> io::Result<()> {
     writer.write_all(&(song.len() as u32).to_be_bytes())?;
     writer.write_all(song)
 }
 
-pub(crate) fn receive_part(
+pub(crate) fn receive_tracks(
     reader: &mut impl Read,
-) -> Result<(Vec<u8>, Project), Box<dyn std::error::Error>> {
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut count = [0; 2];
     reader.read_exact(&mut count)?;
     let count = usize::from(u16::from_be_bytes(count));
@@ -32,6 +35,10 @@ pub(crate) fn receive_part(
     }
     let mut ids = vec![0; count];
     reader.read_exact(&mut ids)?;
+    Ok(ids)
+}
+
+pub(crate) fn receive_song(reader: &mut impl Read) -> Result<Project, Box<dyn std::error::Error>> {
     let mut size = [0; 4];
     reader.read_exact(&mut size)?;
     let size = u32::from_be_bytes(size);
@@ -42,7 +49,7 @@ pub(crate) fn receive_part(
     reader.read_exact(&mut bytes)?;
     let project: Project = serde_json::from_slice(&bytes)?;
     project.validate()?;
-    Ok((ids, project))
+    Ok(project)
 }
 
 // Each probe samples the peer's audio clock. The shortest round trip gives

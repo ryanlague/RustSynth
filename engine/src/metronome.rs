@@ -33,6 +33,14 @@ impl Metronome {
         }
     }
 
+    pub(crate) fn seek(&mut self, position: usize, length: usize, beats: u32) {
+        self.next_beat = (0..beats)
+            .find(|&beat| {
+                (f64::from(beat) * length as f64 / f64::from(beats)).round() as usize >= position
+            })
+            .unwrap_or(beats);
+    }
+
     pub fn next_sample(&mut self, position: Option<usize>, length: usize, beats: u32) -> f64 {
         let Some(position) = position else {
             self.remaining = 0;

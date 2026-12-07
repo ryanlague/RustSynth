@@ -3,6 +3,7 @@ mod bandmate;
 mod conductor;
 mod player;
 mod protocol;
+mod schedule;
 
 use clap::Parser;
 use conductor::Conductor;
@@ -24,9 +25,13 @@ struct Args {
     #[arg(long, value_delimiter = ',', value_parser = parse_track_id)]
     tracks: Option<Vec<u8>>,
 
-    /// Host a session for two bandmates.
+    /// Host a session that bandmates can join during playback.
     #[arg(long, conflicts_with = "tracks")]
     listen: Option<std::net::SocketAddr>,
+
+    /// When a changed assignment takes effect during playback.
+    #[arg(long, value_enum, default_value = "next-note")]
+    schedule: schedule::Schedule,
 
     /// Join a conductor and prepare the assigned tracks.
     #[arg(long, conflicts_with_all = ["listen", "project", "tracks"])]
@@ -50,6 +55,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         tracks,
         listen,
         connect,
+        schedule,
     } = Args::parse();
 
     if let Some(address) = connect {
@@ -62,7 +68,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         Project::read(&path).map_err(|error| format!("Could not load {path}: {error}"))?;
 
     if let Some(address) = listen {
-        let mut conductor = Conductor::new(address)?;
+        let mut conductor = Conductor::new(address, schedule)?;
         return conductor.host(&project);
     }
     let player = PreparedPlayer::new(&project, tracks.as_deref())?;

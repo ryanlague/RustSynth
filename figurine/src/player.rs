@@ -1,9 +1,13 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rust_synth_engine::{
-    live_engine::LoopMonitor, mixer::MixerConfig, project::Project, synth_event::SynthEvent,
+    live_engine::{LiveEngine, LoopMonitor},
+    mixer::MixerConfig,
+    project::Project,
+    synth_event::SynthEvent,
 };
 use std::{
     error::Error,
+    sync::mpsc::{Receiver, SyncSender, sync_channel},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -15,8 +19,12 @@ const WAITING: u64 = u64::MAX;
 
 pub(crate) struct PreparedPlayer {
     stream: cpal::Stream,
+    changes: SyncSender<(u64, Box<LiveEngine>)>,
+    retired: Receiver<Box<LiveEngine>>,
+    channels: usize,
     deadline: Arc<AtomicU64>,
     first_frame: Arc<AtomicU64>,
+    applied: Arc<AtomicU64>,
     pub(crate) sample_rate: u32,
 }
 
@@ -29,16 +37,15 @@ impl PreparedPlayer {
         let supported = device.default_output_config()?;
         let sample_rate = supported.sample_rate();
         let channels = usize::from(supported.channels());
-        let monitor = LoopMonitor::default();
-        let mut engine = match tracks {
-            Some(ids) => project.prepare_tracks(ids, sample_rate, monitor)?,
-            None => project.prepare(sample_rate, monitor),
-        };
-        engine.configure_outputs(channels, MixerConfig::for_device(channels))?;
-
+        let mut engine = Self::engine(project, tracks, sample_rate, channels)?;
+        let (changes, incoming) = sync_channel::<(u64, Box<LiveEngine>)>(1);
+        let (retire, retired) = sync_channel(1);
+        let mut pending = None;
         let deadline = Arc::new(AtomicU64::new(WAITING));
         let first_frame = Arc::new(AtomicU64::new(WAITING));
         let target = deadline.clone();
+        let applied = Arc::new(AtomicU64::new(WAITING));
+        let switched = applied.clone();
         let onset = first_frame.clone();
         let settings = project.settings;
         let mut playing = false;
@@ -52,6 +59,15 @@ impl PreparedPlayer {
         let stream = device.build_output_stream(
             supported.into(),
             move |output: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                if pending.is_none() {
+                    pending = incoming.try_recv().ok();
+                }
+                let playback_ns = info.timestamp().playback.as_nanos();
+                let switch_frame = pending.as_ref().map(|(time, _)| {
+                    ((u128::from(*time) * 1000).saturating_sub(playback_ns)
+                        * u128::from(sample_rate))
+                    .div_ceil(1_000_000_000)
+                });
                 let mut skip = 0;
                 if !playing {
                     output.fill(0.0);
@@ -74,7 +90,15 @@ impl PreparedPlayer {
                         Ordering::Release,
                     );
                 }
-                for frame in output[skip..].chunks_exact_mut(channels) {
+                for (i, frame) in output[skip..].chunks_exact_mut(channels).enumerate() {
+                    if switch_frame == Some((i + skip / channels) as u128)
+                        && let Some((time, mut next)) = pending.take()
+                    {
+                        next.inherit_playing_voices(&mut engine);
+                        let old = std::mem::replace(&mut engine, next);
+                        let _ = retire.try_send(old);
+                        switched.store(time, Ordering::Release);
+                    }
                     engine.next_frame(frame);
                 }
             },
@@ -84,10 +108,49 @@ impl PreparedPlayer {
         stream.play()?;
         Ok(Self {
             stream,
+            changes,
+            retired,
+            channels,
             deadline,
             first_frame,
+            applied,
             sample_rate,
         })
+    }
+
+    fn engine(
+        project: &Project,
+        tracks: Option<&[u8]>,
+        sample_rate: u32,
+        channels: usize,
+    ) -> Result<Box<LiveEngine>, Box<dyn Error>> {
+        let monitor = LoopMonitor::default();
+        let mut engine = match tracks {
+            Some(ids) => project.prepare_tracks(ids, sample_rate, monitor)?,
+            None => project.prepare(sample_rate, monitor),
+        };
+        engine.configure_outputs(channels, MixerConfig::for_device(channels))?;
+
+        Ok(engine)
+    }
+
+    pub(crate) fn prepare_part(
+        &self,
+        project: &Project,
+        tracks: &[u8],
+    ) -> Result<Box<LiveEngine>, Box<dyn Error>> {
+        Self::engine(project, Some(tracks), self.sample_rate, self.channels)
+    }
+
+    pub(crate) fn switch_at(&self, time: u64, next: Box<LiveEngine>) -> Result<(), Box<dyn Error>> {
+        while self.retired.try_recv().is_ok() {}
+        self.changes
+            .try_send((time, next))
+            .map_err(|_| "Audio assignment queue unavailable".into())
+    }
+
+    pub(crate) fn applied(&self, time: u64) -> bool {
+        self.applied.load(Ordering::Acquire) == time
     }
 
     pub(crate) fn now_us(&self) -> u64 {
