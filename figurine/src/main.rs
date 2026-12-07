@@ -12,7 +12,7 @@ mod song_change;
 use character::Character;
 use clap::{Parser, Subcommand};
 use player::{PlayerPreset, PreparedPlayer};
-use rust_synth_engine::{instrument_set::InstrumentSet, instrument_type::Family, project::Project};
+use rust_synth_engine::{instrument_set::InstrumentSet, instrument_type::Family, song::Song};
 use std::{
     error::Error,
     io::{self, Write},
@@ -69,7 +69,7 @@ struct Args {
 enum Command {
     /// Ask a running conductor to switch songs.
     ChangeSong {
-        /// Project name on the conductor.
+        /// Song name on the conductor.
         song: String,
         /// Conductor address and port.
         #[arg(long, default_value = "127.0.0.1:9000")]
@@ -136,8 +136,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let path =
         resolve_project(project.ok_or("A project name is required for playback or listening")?);
 
-    let project =
-        Project::read(&path).map_err(|error| format!("Could not load {path}: {error}"))?;
+    let project = Song::read(&path).map_err(|error| format!("Could not load {path}: {error}"))?;
 
     if let Some(address) = listen {
         return session::host(address, schedule, project, instruments, family, character);
@@ -157,7 +156,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 fn resolve_project(argument: String) -> String {
     let path = std::path::Path::new(&argument);
     if path.file_name() == Some(path.as_os_str()) && path.extension().is_none() {
-        Project::default_path(&argument)
+        Song::default_path(&argument)
     } else {
         argument
     }
@@ -255,7 +254,7 @@ mod tests {
     fn resolves_names_and_preserves_explicit_paths() {
         assert_eq!(
             resolve_project("hey_jude".into()),
-            Project::default_path("hey_jude")
+            Song::default_path("hey_jude")
         );
         for path in [
             "./hey_jude",

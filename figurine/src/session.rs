@@ -2,7 +2,7 @@ use crate::character::Character;
 use crate::{bandmate, conductor::Conductor, schedule::Schedule};
 use rust_synth_engine::instrument_set::InstrumentSet;
 use rust_synth_engine::instrument_type::Family;
-use rust_synth_engine::project::Project;
+use rust_synth_engine::song::Song;
 use std::{
     error::Error,
     net::{SocketAddr, TcpListener, TcpStream},
@@ -14,7 +14,7 @@ pub(crate) const HOST_PLAYER_ID: u8 = 1;
 pub(crate) fn host(
     address: SocketAddr,
     schedule: Schedule,
-    project: Project,
+    project: Song,
     instruments: InstrumentSet,
     preference: Option<Family>,
     character: Option<Character>,

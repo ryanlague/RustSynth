@@ -1,5 +1,5 @@
 //! One-shot song requests share the session listener without joining as a player.
-use rust_synth_engine::project::Project;
+use rust_synth_engine::song::Song;
 use std::{
     error::Error,
     io::{self, Read, Write},
@@ -21,7 +21,7 @@ pub(super) fn project_path(name: &str) -> io::Result<String> {
             "Expected a project name such as hey_jude",
         ));
     }
-    Ok(Project::default_path(name))
+    Ok(Song::default_path(name))
 }
 
 pub(super) fn request(address: SocketAddr, name: &str) -> Result<(), Box<dyn Error>> {
@@ -68,7 +68,7 @@ mod tests {
     fn requests_select_only_named_projects_in_the_conductors_directory() {
         assert_eq!(
             project_path("hey_jude").unwrap(),
-            Project::default_path("hey_jude")
+            Song::default_path("hey_jude")
         );
         for name in ["", ".", "..", "../hey_jude", "/tmp/song", "two\nlines"] {
             assert!(project_path(name).is_err());

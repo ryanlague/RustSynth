@@ -1,5 +1,5 @@
 use clap::ValueEnum;
-use rust_synth_engine::{looper::LoopNoteEvent, project::Project};
+use rust_synth_engine::{looper::LoopNoteEvent, song::Song};
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub(crate) enum Schedule {
@@ -18,7 +18,7 @@ impl Schedule {
     /// Return a clock deadline and its musical position in beats.
     pub(crate) fn handoff(
         self,
-        project: &Project,
+        project: &Song,
         first: u64,
         earliest: u64,
         length: u64,

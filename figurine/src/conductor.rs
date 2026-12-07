@@ -7,7 +7,7 @@ use crate::{
     schedule::Schedule,
     session::HOST_PLAYER_ID,
 };
-use rust_synth_engine::{config, project::Project};
+use rust_synth_engine::{config, song::Song};
 use std::{
     error::Error,
     io::{self, Read},
@@ -27,14 +27,14 @@ struct Handoff {
 }
 
 struct SessionSong {
-    project: Project,
+    project: Song,
     bytes: Vec<u8>,
     tracks: Vec<Track>,
     loop_length_us: u64,
 }
 
 impl SessionSong {
-    fn new(project: Project) -> Result<Self> {
+    fn new(project: Song) -> Result<Self> {
         let song_bytes = serde_json::to_vec(&project)?;
         if song_bytes.len() as u64 > config::MAX_PROJECT_FILE_BYTES {
             return Err("Song exceeds project size limit".into());
@@ -84,7 +84,7 @@ pub(crate) struct Conductor {
 }
 
 impl Conductor {
-    pub(crate) fn new(address: SocketAddr, schedule: Schedule, project: Project) -> Result<Self> {
+    pub(crate) fn new(address: SocketAddr, schedule: Schedule, project: Song) -> Result<Self> {
         let listener = TcpListener::bind(address)?;
         listener.set_nonblocking(true)?;
         Ok(Self {
@@ -183,7 +183,7 @@ impl Conductor {
             return Err("A song change is already queued".into());
         }
         let path = crate::song_change::project_path(name)?;
-        let project = Project::read(&path).map_err(|e| format!("Could not load {name}: {e}"))?;
+        let project = Song::read(&path).map_err(|e| format!("Could not load {name}: {e}"))?;
         self.next_song = Some(SessionSong::new(project)?);
         println!("Song change queued: {name}.");
         Ok(())

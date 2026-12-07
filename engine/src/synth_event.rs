@@ -11,8 +11,8 @@ pub enum SynthEvent {
     ClearVoiceWarning,
     ClearAudioError,
     Snapshot(
-        Box<crate::project::Project>,
-        std::sync::mpsc::SyncSender<Result<Box<crate::project::Project>, String>>,
+        Box<crate::song::Song>,
+        std::sync::mpsc::SyncSender<Result<Box<crate::song::Song>, String>>,
     ),
     ReplaceEngine(
         Box<crate::live_engine::LiveEngine>,

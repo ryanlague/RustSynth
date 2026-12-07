@@ -3,9 +3,9 @@ use crate::{
     config,
     envelope::Adsr,
     input::{InputConfig, NoteRoute},
+    instrument::Instrument,
     live_engine::SynthSettings,
     presets::{InstrumentKind, synth_presets},
-    project::ProjectInstrument,
     synth::VoiceMode,
     waveform::Waveform,
 };
@@ -19,8 +19,8 @@ pub(crate) struct NamedSynth {
 }
 
 impl NamedSynth {
-    pub fn project_instrument(&self) -> ProjectInstrument {
-        ProjectInstrument {
+    pub fn project_instrument(&self) -> Instrument {
+        Instrument {
             id: self.id,
             name: self.name.clone(),
             kind: self.kind,
@@ -28,8 +28,8 @@ impl NamedSynth {
     }
 }
 
-impl From<ProjectInstrument> for NamedSynth {
-    fn from(slot: ProjectInstrument) -> Self {
+impl From<Instrument> for NamedSynth {
+    fn from(slot: Instrument) -> Self {
         Self {
             id: slot.id,
             name: slot.name,

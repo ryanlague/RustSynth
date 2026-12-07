@@ -1,7 +1,7 @@
 use clap::Parser;
 use rust_synth_engine::{
-    config, constants, demo, envelope, input, live_engine, looper, mixer, oscilloscope, presets,
-    project, synth, synth_event, waveform,
+    config, constants, demo, envelope, input, instrument, live_engine, looper, mixer, oscilloscope,
+    presets, song, synth, synth_event, waveform,
 };
 
 mod audio_output;

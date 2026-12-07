@@ -1,10 +1,10 @@
 //! Plain-text assignment table shared by the host and bandmate terminals.
 use crate::{assignment::Assignment, character::CharacterName};
-use rust_synth_engine::{instrument_set::InstrumentSet, project::Project};
+use rust_synth_engine::{instrument_set::InstrumentSet, song::Song};
 use std::fmt::Write;
 
 pub(super) fn table(
-    song: &Project,
+    song: &Song,
     parts: &[Assignment],
     player_info: impl Fn(u8) -> (CharacterName, InstrumentSet),
 ) -> String {
@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn shows_shared_instrument_labels_and_doubled_tracks_in_order() {
-        let song = Project::read(concat!(
+        let song = song::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/projects/hey_jude.rustsynth.json"
         ))

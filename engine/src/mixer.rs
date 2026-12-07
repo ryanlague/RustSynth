@@ -85,7 +85,7 @@ impl MixerConfig {
     pub fn save_profile(&self, path: &str) -> Result<(), String> {
         self.validate(config::MAX_OUTPUT_CHANNELS)?;
         let data = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        crate::project::write_json_file(path, &data)
+        crate::song::write_json_file(path, &data)
     }
 
     pub fn load_profile(path: &str) -> Result<Self, String> {

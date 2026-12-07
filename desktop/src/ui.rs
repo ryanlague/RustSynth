@@ -134,7 +134,7 @@ fn loop_track_controls(
 use crate::presets::InstrumentKind;
 use crate::synth_ui::NamedSynth;
 
-type SaveReply = Result<Box<crate::project::Project>, String>;
+type SaveReply = Result<Box<crate::song::Song>, String>;
 struct SynthTrace {
     id: u8,
     scope: Oscilloscope,
@@ -224,7 +224,7 @@ impl SynthApp {
             selected_synth: 1,
             selected_track: None,
             mixer_path: "data/preset_mixers/default.mixer.json".into(),
-            project_path: crate::project::Project::default_path("recording"),
+            project_path: crate::song::Song::default_path("recording"),
             project_message: String::new(),
             project_error: false,
             pending_save: None,
@@ -287,8 +287,8 @@ impl SynthApp {
         }
     }
     fn save_project(&mut self) {
-        use crate::project::{Project, ProjectTrack};
-        let project = Box::new(Project {
+        use crate::song::{Song, SongTrack};
+        let project = Box::new(Song {
             version: config::PROJECT_FORMAT_VERSION,
             note_routes: Some(self.note_routes.clone()),
             inputs: Some(self.inputs.clone()),
@@ -306,7 +306,7 @@ impl SynthApp {
                 .loop_monitor
                 .read_tracks()
                 .iter()
-                .map(|t| ProjectTrack {
+                .map(|t| SongTrack {
                     id: t.id,
                     instrument_id: t.synth_id,
                     input: t.input,
@@ -332,7 +332,7 @@ impl SynthApp {
         }
     }
     fn load_project(&mut self) -> Result<(), String> {
-        let project = crate::project::Project::read(&self.project_path)
+        let project = crate::song::Song::read(&self.project_path)
             .map_err(|e| format!("{}: {e}", self.project_path))?;
         let channels = self.loop_status.output_channels;
         let mut mixer_config = self.mixer.config.clone();
@@ -398,7 +398,7 @@ impl SynthApp {
 
     fn project_controls(&mut self, ui: &mut egui::Ui) {
         ui.separator();
-        ui.label("Project file");
+        ui.label("Song file");
         ui.text_edit_singleline(&mut self.project_path);
         ui.horizontal(|ui| {
             let stopped = self.loop_status.state == LoopState::Stopped;
@@ -1812,9 +1812,10 @@ mod tests {
         draw(&mut app, &ctx, vec![]);
         let output = draw(&mut app, &ctx, vec![]);
         assert!(
-            !output.shapes.iter().any(
-                |s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text=="Project file")
-            )
+            !output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text=="Song file"))
         );
         click(&mut app, &ctx, text_position(&output, "☰"));
         let output = draw(&mut app, &ctx, vec![]);

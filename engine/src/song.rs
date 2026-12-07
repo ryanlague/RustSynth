@@ -1,31 +1,15 @@
 //! Versioned, editable recordings. Disk I/O and preparation run on the UI thread.
+use crate::instrument::Instrument;
+use crate::instrument_set::InstrumentSet;
 use crate::{config, constants};
-use crate::{instrument_set::InstrumentSet, presets::InstrumentKind};
 use crate::{
     live_engine::{LiveEngine, LoopMonitor},
     looper::{LoopNoteEvent, LoopSettings, RecordedEvent},
 };
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Serialize, Deserialize)]
-pub struct ProjectInstrument {
-    pub id: u8,
-    pub name: String,
-    pub kind: InstrumentKind,
-}
-impl ProjectInstrument {
-    pub fn label(&self) -> &str {
-        let name = self.name.trim();
-        if name.is_empty() {
-            self.kind.preset().name
-        } else {
-            name
-        }
-    }
-}
-
 #[derive(Serialize, Deserialize)]
-pub struct ProjectTrack {
+pub struct SongTrack {
     pub id: u8,
     #[serde(alias = "synth_id")]
     pub instrument_id: u8,
@@ -38,7 +22,7 @@ pub struct ProjectTrack {
     pub events: Vec<RecordedEvent>,
 }
 #[derive(Serialize, Deserialize)]
-pub struct Project {
+pub struct Song {
     pub version: u32,
     #[serde(default)]
     pub note_routes: Option<Vec<crate::input::NoteRoute>>,
@@ -50,13 +34,13 @@ pub struct Project {
     #[serde(default)]
     pub click_solo: bool,
     pub selected_instrument: u8,
-    pub instruments: Vec<ProjectInstrument>,
-    pub tracks: Vec<ProjectTrack>,
+    pub instruments: Vec<Instrument>,
+    pub tracks: Vec<SongTrack>,
 }
 fn default_track_input() -> Option<crate::input::InputId> {
     Some(crate::input::DEFAULT_INPUT_ID)
 }
-impl ProjectTrack {
+impl SongTrack {
     pub fn validate(&self, loop_beats: u32) -> Result<(), String> {
         let length = f64::from(loop_beats);
         if self.events.len() > config::RECORDING_CAPACITY {
@@ -109,7 +93,7 @@ impl ProjectTrack {
     }
 }
 
-impl Project {
+impl Song {
     pub fn default_path(name: &str) -> String {
         format!(
             "{}/{name}{}",
@@ -118,7 +102,7 @@ impl Project {
         )
     }
 
-    pub fn track_instrument(&self, id: u8) -> Option<&ProjectInstrument> {
+    pub fn track_instrument(&self, id: u8) -> Option<&Instrument> {
         let track = self.tracks.iter().find(|track| track.id == id)?;
         self.instruments
             .iter()
@@ -177,7 +161,7 @@ impl Project {
         // Bound untrusted input before allocating/deserializing it.
         if file.metadata().map_err(|e| e.to_string())?.len() > config::MAX_PROJECT_FILE_BYTES {
             return Err(format!(
-                "Project exceeds {} bytes",
+                "Song exceeds {} bytes",
                 config::MAX_PROJECT_FILE_BYTES
             ));
         }
@@ -221,7 +205,7 @@ impl Project {
                         .find(|p| p.settings.waveform == synth.settings.waveform)
                 })
                 .ok_or_else(|| format!("Choose an instrument for legacy synth {}", synth.name))?;
-            instruments.push(ProjectInstrument {
+            instruments.push(Instrument {
                 id: synth.id,
                 name: synth.name,
                 kind: preset.instrument,
@@ -356,7 +340,7 @@ impl Project {
         if let Some(ids) = tracks {
             for id in ids {
                 if !self.tracks.iter().any(|track| track.id == *id) {
-                    return Err(format!("Project has no track with id {id}"));
+                    return Err(format!("Song has no track with id {id}"));
                 }
             }
         }
@@ -407,8 +391,8 @@ pub(crate) fn write_json_file(path: &str, data: &[u8]) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::synth_event::SynthEvent;
-    fn example() -> Project {
-        Project {
+    fn example() -> Song {
+        Song {
             version: config::PROJECT_FORMAT_VERSION,
             note_routes: None,
             inputs: None,
@@ -420,12 +404,12 @@ mod tests {
             click_enabled: false,
             click_solo: false,
             selected_instrument: 7,
-            instruments: vec![ProjectInstrument {
+            instruments: vec![Instrument {
                 id: 7,
                 name: "Bass".into(),
                 kind: InstrumentKind::Bass,
             }],
-            tracks: vec![ProjectTrack {
+            tracks: vec![SongTrack {
                 id: 9,
                 instrument_id: 7,
                 input: Some(crate::input::DEFAULT_INPUT_ID),
@@ -460,7 +444,7 @@ mod tests {
     fn loading_a_legacy_song_does_not_import_its_output_devices() {
         let mut json = serde_json::to_value(example()).unwrap();
         json["mixer"] = serde_json::json!({"buses": [{"device": "old speakers"}]});
-        let song: Project = serde_json::from_value(json).unwrap();
+        let song: Song = serde_json::from_value(json).unwrap();
         song.validate().unwrap();
         assert!(serde_json::to_value(song).unwrap().get("mixer").is_none());
     }
@@ -471,7 +455,7 @@ mod tests {
         project.click_enabled = false;
         project.click_solo = true;
         let json = serde_json::to_value(&project).unwrap();
-        let restored: Project = serde_json::from_value(json.clone()).unwrap();
+        let restored: Song = serde_json::from_value(json.clone()).unwrap();
         let monitor = LoopMonitor::default();
         let mut engine = restored.prepare(8000, monitor.clone());
         engine.publish_status();
@@ -479,11 +463,7 @@ mod tests {
         assert!(monitor.read().click_solo);
         let mut legacy = json;
         legacy.as_object_mut().unwrap().remove("click_solo");
-        assert!(
-            !serde_json::from_value::<Project>(legacy)
-                .unwrap()
-                .click_solo
-        );
+        assert!(!serde_json::from_value::<Song>(legacy).unwrap().click_solo);
     }
 
     #[test]
@@ -492,7 +472,7 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../data/projects/dammit.rustsynth.json"
         );
-        let project = Project::read(path).unwrap();
+        let project = Song::read(path).unwrap();
         assert_eq!(project.version, config::PROJECT_FORMAT_VERSION);
         assert_eq!(project.tracks.len(), 9);
         assert_eq!(project.instruments.len(), 7);
@@ -530,10 +510,10 @@ mod tests {
             let mut json = serde_json::to_value(&project).unwrap();
             assert!(json["instruments"][0].get("settings").is_none());
             assert_eq!(json["tracks"][0]["instrument_id"], 7);
-            let song: Project = serde_json::from_value(json.clone()).unwrap();
+            let song: Song = serde_json::from_value(json.clone()).unwrap();
             assert_eq!(song.instruments[0].kind, kind);
             json["instruments"][0]["kind"] = "unknown".into();
-            assert!(serde_json::from_value::<Project>(json).is_err());
+            assert!(serde_json::from_value::<Song>(json).is_err());
         }
     }
 
@@ -558,7 +538,7 @@ mod tests {
         }]);
         project.tracks[0].input = Some(crate::input::InputId(2));
         project.validate().unwrap();
-        let restored: Project =
+        let restored: Song =
             serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
         assert_eq!(restored.resolved_inputs(), project.resolved_inputs());
         assert_eq!(
@@ -579,7 +559,7 @@ mod tests {
         project.inputs = Some(crate::input::default_inputs());
         let kind = project.instruments[0].kind;
         for id in 8..=7 + config::MAX_SYNTHS_PER_INPUT as u8 {
-            project.instruments.push(ProjectInstrument {
+            project.instruments.push(Instrument {
                 id,
                 name: format!("Synth {id}"),
                 kind,
@@ -606,7 +586,7 @@ mod tests {
         project.tracks[0].input = Some(crate::input::SECOND_INPUT_ID);
         project.validate().unwrap();
         let mut json = serde_json::to_value(&project).unwrap();
-        let restored: Project = serde_json::from_value(json.clone()).unwrap();
+        let restored: Song = serde_json::from_value(json.clone()).unwrap();
         assert_eq!(restored.note_routes, project.note_routes);
         assert_eq!(
             restored.tracks[0].input,
@@ -627,7 +607,7 @@ mod tests {
         assert!((0..100).any(|_| engine.next_sample() != 0.0));
         json.as_object_mut().unwrap().remove("note_routes");
         json["tracks"][0].as_object_mut().unwrap().remove("input");
-        let legacy: Project = serde_json::from_value(json).unwrap();
+        let legacy: Song = serde_json::from_value(json).unwrap();
         legacy.validate().unwrap();
         assert_eq!(legacy.tracks[0].input, Some(crate::input::DEFAULT_INPUT_ID));
         assert!(legacy.note_routes.is_none());
@@ -697,7 +677,7 @@ mod tests {
         project.validate().unwrap();
         let mut json = serde_json::to_value(&project).unwrap();
         json["instruments"][0]["id"] = serde_json::json!(256);
-        assert!(serde_json::from_value::<Project>(json).is_err());
+        assert!(serde_json::from_value::<Song>(json).is_err());
     }
 
     #[test]
@@ -705,21 +685,16 @@ mod tests {
         let mut p = example();
         p.tracks[0].solo = true;
         let mut json = serde_json::to_value(&p).unwrap();
-        assert!(
-            serde_json::from_value::<Project>(json.clone())
-                .unwrap()
-                .tracks[0]
-                .solo
-        );
+        assert!(serde_json::from_value::<Song>(json.clone()).unwrap().tracks[0].solo);
         json["tracks"][0].as_object_mut().unwrap().remove("solo");
-        assert!(!serde_json::from_value::<Project>(json).unwrap().tracks[0].solo);
+        assert!(!serde_json::from_value::<Song>(json).unwrap().tracks[0].solo);
     }
 
     #[test]
     fn json_round_trip_restores_audio_routing_and_rescales_timing() {
         let original = example();
         let json = serde_json::to_string_pretty(&original).unwrap();
-        let restored: Project = serde_json::from_str(&json).unwrap();
+        let restored: Song = serde_json::from_str(&json).unwrap();
         restored.validate().unwrap();
         assert_eq!(restored.instruments[0].name, "Bass");
         for rate in [8000, 16000] {
@@ -754,7 +729,7 @@ mod tests {
         p.tracks[0].events[1].position_beats = 0.5;
         p.tracks[0].events.pop();
         assert!(p.validate().is_err());
-        assert!(serde_json::from_str::<Project>("not json").is_err());
+        assert!(serde_json::from_str::<Song>("not json").is_err());
     }
     #[test]
     fn disk_save_is_reloadable_and_can_replace_an_existing_project() {
@@ -767,9 +742,9 @@ mod tests {
         p.write(path).unwrap();
         p.instruments[0].name = "Edited".into();
         p.write(path).unwrap();
-        assert_eq!(Project::read(path).unwrap().instruments[0].name, "Edited");
+        assert_eq!(Song::read(path).unwrap().instruments[0].name, "Edited");
         assert_eq!(
-            Project::read(&format!("{path}.bak")).unwrap().instruments[0].name,
+            Song::read(&format!("{path}.bak")).unwrap().instruments[0].name,
             "Bass"
         );
         std::fs::remove_file(path).unwrap();

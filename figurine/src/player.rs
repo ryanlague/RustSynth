@@ -3,7 +3,7 @@ use rust_synth_engine::{
     instrument_set::InstrumentSet,
     live_engine::{LiveEngine, LoopMonitor},
     mixer::MixerConfig,
-    project::Project,
+    song::Song,
     synth_event::SynthEvent,
 };
 use std::{
@@ -71,7 +71,7 @@ pub(crate) struct PreparedPlayer {
 
 impl PreparedPlayer {
     pub(crate) fn new(
-        project: &Project,
+        song: &Song,
         tracks: Option<&[u8]>,
         instruments: InstrumentSet,
     ) -> Result<Self, Box<dyn Error>> {
@@ -82,7 +82,7 @@ impl PreparedPlayer {
         let supported = device.default_output_config()?;
         let sample_rate = supported.sample_rate();
         let channels = usize::from(supported.channels());
-        let mut engine = Self::engine(project, tracks, sample_rate, channels, instruments)?;
+        let mut engine = Self::engine(song, tracks, sample_rate, channels, instruments)?;
         let (changes, incoming) = sync_channel::<EngineChange>(1);
         let (retire, retired) = sync_channel(1);
         let mut pending = None;
@@ -90,7 +90,7 @@ impl PreparedPlayer {
         let target = deadline.clone();
         let applied = Arc::new(AtomicU64::new(WAITING));
         let switched = applied.clone();
-        let settings = project.settings;
+        let settings = song.settings;
         let mut playing = false;
         if supported.sample_format() != cpal::SampleFormat::F32 {
             return Err(format!(
@@ -159,14 +159,14 @@ impl PreparedPlayer {
     }
 
     fn engine(
-        project: &Project,
+        song: &Song,
         tracks: Option<&[u8]>,
         sample_rate: u32,
         channels: usize,
         instruments: InstrumentSet,
     ) -> Result<Box<LiveEngine>, Box<dyn Error>> {
         let monitor = LoopMonitor::default();
-        let mut engine = project.prepare_for_player(tracks, sample_rate, monitor, instruments)?;
+        let mut engine = song.prepare_for_player(tracks, sample_rate, monitor, instruments)?;
         engine.configure_outputs(channels, MixerConfig::for_device(channels))?;
 
         Ok(engine)
@@ -174,11 +174,11 @@ impl PreparedPlayer {
 
     pub(crate) fn prepare_part(
         &self,
-        project: &Project,
+        song: &Song,
         tracks: &[u8],
     ) -> Result<Box<LiveEngine>, Box<dyn Error>> {
         Self::engine(
-            project,
+            song,
             Some(tracks),
             self.sample_rate,
             self.channels,

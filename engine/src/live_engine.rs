@@ -193,7 +193,7 @@ impl LoopMonitor {
         }
         *self.status.lock().unwrap()
     }
-    pub fn replace_tracks(&self, project: &crate::project::Project) {
+    pub fn replace_tracks(&self, project: &crate::song::Song) {
         *self.tracks.lock().unwrap() = project
             .tracks
             .iter()
@@ -395,16 +395,12 @@ impl LiveEngine {
         engine.publish_status();
         engine
     }
-    pub fn from_project(
-        project: &crate::project::Project,
-        rate: u32,
-        monitor: LoopMonitor,
-    ) -> Box<Self> {
+    pub fn from_project(project: &crate::song::Song, rate: u32, monitor: LoopMonitor) -> Box<Self> {
         Self::from_project_tracks(project, rate, monitor, None, InstrumentSet::default())
     }
 
     pub(crate) fn from_project_tracks(
-        project: &crate::project::Project,
+        project: &crate::song::Song,
         rate: u32,
         monitor: LoopMonitor,
         ids: Option<&[u8]>,
@@ -2203,7 +2199,7 @@ mod tests {
         engine.handle(SynthEvent::PlayLoop(settings));
         let expected: Vec<_> = (0..1600).map(|_| engine.next_sample()).collect();
         engine.handle(SynthEvent::StopLoop);
-        let project = Box::new(crate::project::Project {
+        let project = Box::new(crate::song::Song {
             version: config::PROJECT_FORMAT_VERSION,
             note_routes: None,
             inputs: None,
@@ -2212,12 +2208,12 @@ mod tests {
             click_enabled: false,
             click_solo: false,
             selected_instrument: 1,
-            instruments: vec![crate::project::ProjectInstrument {
+            instruments: vec![crate::song::ProjectInstrument {
                 id: 1,
                 name: "Original".into(),
                 kind,
             }],
-            tracks: vec![crate::project::ProjectTrack {
+            tracks: vec![crate::song::ProjectTrack {
                 id: 1,
                 instrument_id: 1,
                 input: Some(DEFAULT_INPUT_ID),
