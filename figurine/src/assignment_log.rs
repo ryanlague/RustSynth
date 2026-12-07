@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn shows_shared_instrument_labels_and_doubled_tracks_in_order() {
-        let song = song::read(concat!(
+        let song = Song::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/projects/hey_jude.rustsynth.json"
         ))

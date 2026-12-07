@@ -16,26 +16,19 @@ impl Schedule {
     }
 
     /// Return a clock deadline and its musical position in beats.
-    pub(crate) fn handoff(
-        self,
-        project: &Song,
-        first: u64,
-        earliest: u64,
-        length: u64,
-    ) -> (u64, f64) {
+    pub(crate) fn handoff(self, song: &Song, first: u64, earliest: u64, length: u64) -> (u64, f64) {
         let elapsed = earliest - first;
         let cycle = first + elapsed / length * length;
         let boundary = first + elapsed.div_ceil(length) * length;
         if matches!(self, Self::LoopBoundary) {
             return (boundary, 0.0);
         }
-        project
-            .tracks
+        song.tracks
             .iter()
             .flat_map(|track| &track.events)
             .filter(|e| matches!(e.event, LoopNoteEvent::On { .. }))
             .map(|e| {
-                let offset = (e.position_beats / f64::from(project.settings.beats) * length as f64)
+                let offset = (e.position_beats / f64::from(song.settings.beats) * length as f64)
                     .round() as u64;
                 let time = cycle + offset.min(length - 1);
                 (

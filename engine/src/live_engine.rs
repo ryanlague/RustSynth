@@ -2208,12 +2208,12 @@ mod tests {
             click_enabled: false,
             click_solo: false,
             selected_instrument: 1,
-            instruments: vec![crate::song::ProjectInstrument {
+            instruments: vec![crate::instrument::Instrument {
                 id: 1,
                 name: "Original".into(),
                 kind,
             }],
-            tracks: vec![crate::song::ProjectTrack {
+            tracks: vec![crate::song::SongTrack {
                 id: 1,
                 instrument_id: 1,
                 input: Some(DEFAULT_INPUT_ID),

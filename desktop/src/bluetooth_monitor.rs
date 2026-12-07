@@ -93,18 +93,21 @@ impl BluetoothMonitor {
         if !cfg!(target_os = "macos") {
             return Err("Bluetooth log monitoring is available on macOS only.".into());
         }
+        self.start_reader(Command::new("/usr/bin/log").args([
+            "stream",
+            "--style",
+            "compact",
+            "--level",
+            "info",
+            "--predicate",
+            PREDICATE,
+        ]))
+    }
+
+    fn start_reader(&mut self, command: &mut Command) -> Result<(), String> {
         self.stop();
         self.stats = Arc::new(Mutex::new(Stats::default()));
-        let mut child = Command::new("/usr/bin/log")
-            .args([
-                "stream",
-                "--style",
-                "compact",
-                "--level",
-                "info",
-                "--predicate",
-                PREDICATE,
-            ])
+        let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -259,13 +262,13 @@ impl Drop for BluetoothMonitor {
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     #[test]
-    #[ignore = "requires access to macOS unified logs"]
-    fn system_log_reader_starts_and_is_reaped_on_stop() {
+    fn log_reader_starts_and_is_reaped_on_stop() {
         let mut monitor = BluetoothMonitor::default();
-        monitor.start().unwrap();
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        monitor
+            .start_reader(Command::new("sleep").arg("60"))
+            .unwrap();
         assert!(
             monitor
                 .child

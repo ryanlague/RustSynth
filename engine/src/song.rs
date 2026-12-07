@@ -390,7 +390,7 @@ pub(crate) fn write_json_file(path: &str, data: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::synth_event::SynthEvent;
+    use crate::{presets::InstrumentKind, synth_event::SynthEvent};
     fn example() -> Song {
         Song {
             version: config::PROJECT_FORMAT_VERSION,

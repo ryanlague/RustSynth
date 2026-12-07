@@ -1,4 +1,4 @@
-// Control messages have fixed lengths. Track IDs and project JSON have length prefixes.
+// Control messages have fixed lengths. Track IDs and song JSON have length prefixes.
 use crate::character::Character;
 use rust_synth_engine::{
     config, instrument_set::InstrumentSet, instrument_type::Family, song::Song,
@@ -149,13 +149,13 @@ pub(crate) fn receive_song(reader: &mut impl Read) -> Result<Song, Box<dyn std::
     reader.read_exact(&mut size)?;
     let size = u32::from_be_bytes(size);
     if u64::from(size) > config::MAX_PROJECT_FILE_BYTES {
-        return Err("Song exceeds project size limit".into());
+        return Err("Song exceeds the size limit".into());
     }
     let mut bytes = vec![0; size as usize];
     reader.read_exact(&mut bytes)?;
-    let project: Song = serde_json::from_slice(&bytes)?;
-    project.validate()?;
-    Ok(project)
+    let song: Song = serde_json::from_slice(&bytes)?;
+    song.validate()?;
+    Ok(song)
 }
 
 pub(crate) fn read_time(reader: &mut impl Read) -> io::Result<u64> {

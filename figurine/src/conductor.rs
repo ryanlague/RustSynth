@@ -27,24 +27,24 @@ struct Handoff {
 }
 
 struct SessionSong {
-    project: Song,
+    score: Song,
     bytes: Vec<u8>,
     tracks: Vec<Track>,
     loop_length_us: u64,
 }
 
 impl SessionSong {
-    fn new(project: Song) -> Result<Self> {
-        let song_bytes = serde_json::to_vec(&project)?;
+    fn new(song: Song) -> Result<Self> {
+        let song_bytes = serde_json::to_vec(&song)?;
         if song_bytes.len() as u64 > config::MAX_PROJECT_FILE_BYTES {
-            return Err("Song exceeds project size limit".into());
+            return Err("Song exceeds the size limit".into());
         }
-        let loop_length_us = project.settings.length_samples(1_000_000) as u64;
-        let tracks = project
+        let loop_length_us = song.settings.length_samples(1_000_000) as u64;
+        let tracks = song
             .tracks
             .iter()
             .map(|track| {
-                let slot = project
+                let slot = song
                     .instruments
                     .iter()
                     .find(|slot| slot.id == track.instrument_id)
@@ -59,7 +59,7 @@ impl SessionSong {
             return Err("A session needs at least one track".into());
         }
         Ok(Self {
-            project,
+            score: song,
             bytes: song_bytes,
             tracks,
             loop_length_us,
@@ -84,13 +84,13 @@ pub(crate) struct Conductor {
 }
 
 impl Conductor {
-    pub(crate) fn new(address: SocketAddr, schedule: Schedule, project: Song) -> Result<Self> {
+    pub(crate) fn new(address: SocketAddr, schedule: Schedule, song: Song) -> Result<Self> {
         let listener = TcpListener::bind(address)?;
         listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
             schedule,
-            song: SessionSong::new(project)?,
+            song: SessionSong::new(song)?,
             next_song: None,
             epoch: Instant::now(),
             peers: Vec::new(),
@@ -182,9 +182,9 @@ impl Conductor {
         if self.next_song.is_some() {
             return Err("A song change is already queued".into());
         }
-        let path = crate::song_change::project_path(name)?;
-        let project = Song::read(&path).map_err(|e| format!("Could not load {name}: {e}"))?;
-        self.next_song = Some(SessionSong::new(project)?);
+        let path = crate::song_change::named_song_path(name)?;
+        let song = Song::read(&path).map_err(|e| format!("Could not load {name}: {e}"))?;
+        self.next_song = Some(SessionSong::new(song)?);
         println!("Song change queued: {name}.");
         Ok(())
     }
@@ -297,7 +297,7 @@ impl Conductor {
         let parts = Assignment::distribute(&self.song.tracks, &requests)?;
         println!(
             "{}",
-            crate::assignment_log::table(&self.song.project, &parts, |id| {
+            crate::assignment_log::table(&self.song.score, &parts, |id| {
                 let peer = self
                     .peers
                     .iter()
@@ -326,7 +326,7 @@ impl Conductor {
         };
         let (time, beat) = match self.playback_start_us {
             Some(start) => schedule.handoff(
-                &timing_song.project,
+                &timing_song.score,
                 start,
                 earliest,
                 timing_song.loop_length_us,

@@ -14,12 +14,12 @@ pub(crate) const HOST_PLAYER_ID: u8 = 1;
 pub(crate) fn host(
     address: SocketAddr,
     schedule: Schedule,
-    project: Song,
+    song: Song,
     instruments: InstrumentSet,
     preference: Option<Family>,
     character: Option<Character>,
 ) -> Result<(), Box<dyn Error>> {
-    let conductor = Conductor::new(address, schedule, project)?;
+    let conductor = Conductor::new(address, schedule, song)?;
     // Establish player 1 before accepting bandmates on the public listener.
     let (client, server) = loopback_pair()?;
     let player = thread::Builder::new()

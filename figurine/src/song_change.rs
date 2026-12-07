@@ -10,7 +10,7 @@ use std::{
 
 pub(super) const GREETING: &[u8; 6] = b"SONG1\n";
 
-pub(super) fn project_path(name: &str) -> io::Result<String> {
+pub(super) fn named_song_path(name: &str) -> io::Result<String> {
     if name.is_empty()
         || name.len() > 255
         || Path::new(name).file_name() != Some(name.as_ref())
@@ -18,14 +18,14 @@ pub(super) fn project_path(name: &str) -> io::Result<String> {
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "Expected a project name such as hey_jude",
+            "Expected a song name such as hey_jude",
         ));
     }
     Ok(Song::default_path(name))
 }
 
 pub(super) fn request(address: SocketAddr, name: &str) -> Result<(), Box<dyn Error>> {
-    project_path(name)?;
+    named_song_path(name)?;
     let timeout = Duration::from_secs(15);
     let mut stream = TcpStream::connect_timeout(&address, timeout)?;
     stream.set_read_timeout(Some(timeout))?;
@@ -65,13 +65,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn requests_select_only_named_projects_in_the_conductors_directory() {
+    fn requests_select_only_named_songs_in_the_conductors_directory() {
         assert_eq!(
-            project_path("hey_jude").unwrap(),
+            named_song_path("hey_jude").unwrap(),
             Song::default_path("hey_jude")
         );
         for name in ["", ".", "..", "../hey_jude", "/tmp/song", "two\nlines"] {
-            assert!(project_path(name).is_err());
+            assert!(named_song_path(name).is_err());
         }
     }
 }

@@ -19,7 +19,7 @@ Run commands from the repository root so relative project paths continue to use
 ```sh
 cargo run                             # Desktop (default workspace member)
 cargo run -- --wav                    # Render the demo to wave.wav
-cargo run -p figurine                 # Figurine startup placeholder
+cargo run -p figurine -- --help       # Show figurine commands
 cargo check --workspace --all-targets
 cargo test --workspace
 cargo build -p figurine --release     # Builds without desktop dependencies
@@ -154,18 +154,18 @@ From the repository root, pass a project name such as `hey_jude` or `dammit`. Th
 To hear two players on the laptop, start the host in one terminal and press Enter to play:
 
 ```sh
-cargo run -p figurine -- hey_jude --listen 127.0.0.1:9000
+cargo run -p figurine -- start-conductor hey_jude --listen 127.0.0.1:9000
 ```
 
 Join from another terminal with the mellow player:
 
 ```sh
-cargo run -p figurine -- --connect 127.0.0.1:9000 --player-preset mellow
+cargo run -p figurine -- join-band --player-preset mellow
 ```
 
-The same flag works for the host’s local player and for standalone playback.
+The same flag works for the host’s local player. Use `join-band --address HOST:PORT` when the conductor is elsewhere.
 
-Choose a character with `--character Wren` for standalone playback, the host, or a bandmate. Each copy can choose its own sound preset and instrument family. Multiple Wrens appear as **Wren**, **Wren 2**, etc., and keep their labels while connected. Omit the flag for automatic naming.
+Choose a character with `--character Wren` for the host or a bandmate. Each copy can choose its own sound preset and instrument family. Multiple Wrens appear as **Wren**, **Wren 2**, etc., and keep their labels while connected. Omit the flag for automatic naming.
 
 An explicit `--player-preset` selects the sound. With `--character` alone, the player uses that character’s preset below. Omitting both flags selects the standard instrument set, even when the conductor assigns a bird name.
 
@@ -199,7 +199,7 @@ Pass `--prefer percussion` to a host or joining player. Other top-level choices 
 For example, run a host with `dammit` and join from another terminal:
 
 ```sh
-cargo run -p figurine -- --connect 127.0.0.1:9000 --prefer percussion
+cargo run -p figurine -- join-band --prefer percussion
 ```
 
 On each join or leave the conductor reserves requested families first. Players without a preference take whole unclaimed families. When there are more players than families, they share subcategories within unclaimed families first. When there are more families than players, a player can cover multiple whole families. Two percussion players split whole branches when possible, such as Drumset and Electronic. Within Drumset, it can split again into Kick, Snare, and Hi-hat. Tracks of the same type are shuffled and dealt among the players sharing that type. The hierarchy supports eight levels including the family.
@@ -320,9 +320,9 @@ You can also select live mode explicitly with `cargo run -- --live`.
 ## Check the project
 
 ```sh
-cargo fmt --check
-cargo check
-cargo test
+cargo fmt --all --check
+cargo check --workspace
+cargo test --workspace
 ```
 
 ## Track selection and solo
