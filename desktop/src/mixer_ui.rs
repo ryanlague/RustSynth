@@ -83,18 +83,22 @@ impl MixerUi {
             self.error = self.config.validate(config::MAX_OUTPUT_CHANNELS).err();
             return;
         }
-        match Mixer::prepare_at_rate(self.config.clone(), self.channels, self.sample_rate) {
-            Ok(mixer) => {
-                let (reply, receiver) = std::sync::mpsc::sync_channel(1);
-                if sender.send(SynthEvent::SetMixer(mixer, reply)).is_ok() {
-                    self.pending = Some(receiver);
-                    self.error = None;
-                } else {
-                    self.error = Some("Audio disconnected".into());
-                }
-            }
-            Err(error) => self.error = Some(format!("Mixer changes not applied: {error}")),
-        }
+        self.error = Mixer::prepare_at_rate(self.config.clone(), self.channels, self.sample_rate)
+            .and_then(|mixer| self.send_mixer(mixer, sender))
+            .err();
+    }
+
+    pub(crate) fn send_mixer(
+        &mut self,
+        mixer: Box<Mixer>,
+        sender: &Sender<SynthEvent>,
+    ) -> Result<(), String> {
+        let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+        sender
+            .send(SynthEvent::SetMixer(mixer, reply))
+            .map_err(|_| "Audio disconnected")?;
+        self.pending = Some(receiver);
+        Ok(())
     }
     fn add_bus(&mut self) {
         if let Some(id) = (1..=config::MAX_MIXER_BUSES as u8)

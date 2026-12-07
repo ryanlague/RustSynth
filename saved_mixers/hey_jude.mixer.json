@@ -1,0 +1,165 @@
+{
+  "output_delays": [],
+  "buses": [
+    {
+      "id": 1,
+      "name": "TV Left",
+      "device": "coreaudio:C0-95-CF-AC-4E-68:output",
+      "delay_ms": 0.0,
+      "kind": "Stereo",
+      "outputs": [
+        1,
+        2
+      ],
+      "gain": 1.0,
+      "muted": false
+    },
+    {
+      "id": 2,
+      "name": "TV Right",
+      "device": "coreaudio:C0-95-CF-B6-93-22:output",
+      "delay_ms": 0.0,
+      "kind": "Stereo",
+      "outputs": [
+        1,
+        2
+      ],
+      "gain": 1.0,
+      "muted": false
+    },
+    {
+      "id": 3,
+      "name": "Recorded MacBook",
+      "device": "coreaudio:BuiltInSpeakerDevice",
+      "delay_ms": 0.0,
+      "kind": "Stereo",
+      "outputs": [
+        1,
+        2
+      ],
+      "gain": 1.0,
+      "muted": false
+    },
+    {
+      "id": 4,
+      "name": "Live MacBook",
+      "device": "coreaudio:BuiltInSpeakerDevice",
+      "delay_ms": 0.0,
+      "kind": "Stereo",
+      "outputs": [
+        1,
+        2
+      ],
+      "gain": 1.0,
+      "muted": false
+    }
+  ],
+  "inputs": [
+    {
+      "source": {
+        "Track": 1
+      },
+      "sends": [
+        {
+          "bus": 3,
+          "gain": 1.0,
+          "pan": 0.0
+        }
+      ]
+    },
+    {
+      "source": {
+        "Synth": 1
+      },
+      "sends": [
+        {
+          "bus": 4,
+          "gain": 1.0,
+          "pan": 0.0
+        }
+      ]
+    },
+    {
+      "source": "Click",
+      "sends": [
+        {
+          "bus": 1,
+          "gain": 1.0,
+          "pan": 0.0
+        }
+      ]
+    },
+    {
+      "source": {
+        "Track": 2
+      },
+      "sends": [
+        {
+          "bus": 1,
+          "gain": 1.0,
+          "pan": 0.0
+        }
+      ]
+    },
+    {
+      "source": {
+        "Track": 3
+      },
+      "sends": [
+        {
+          "bus": 2,
+          "gain": 1.0,
+          "pan": 0.0
+        }
+      ]
+    },
+    {
+      "source": {
+        "Track": 4
+      },
+      "sends": [
+        {
+          "bus": 1,
+          "gain": 1.0,
+          "pan": 0.0
+        }
+      ]
+    },
+    {
+      "source": {
+        "Track": 5
+      },
+      "sends": [
+        {
+          "bus": 2,
+          "gain": 1.0,
+          "pan": 0.0
+        }
+      ]
+    },
+    {
+      "source": {
+        "Track": 6
+      },
+      "sends": [
+        {
+          "bus": 3,
+          "gain": 1.0,
+          "pan": 0.0
+        }
+      ]
+    },
+    {
+      "source": {
+        "Synth": 2
+      },
+      "sends": [
+        {
+          "bus": 4,
+          "gain": 1.0,
+          "pan": 0.0
+        }
+      ]
+    }
+  ]
+}

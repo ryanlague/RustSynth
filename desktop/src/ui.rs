@@ -155,11 +155,6 @@ struct SynthApp {
     command_error: RefCell<Option<String>>,
     audio_output: Option<crate::audio_output::AudioOutput>,
     keys: Keys,
-    waveform: Waveform,
-    voice_mode: VoiceMode,
-    env: Adsr,
-    octave_shift: i8,
-    amplitude: f64,
     focused: bool,
     show_how_to: bool,
     show_project: bool,
@@ -177,6 +172,7 @@ struct SynthApp {
     inputs: Vec<InputConfig>,
     selected_synth: u8,
     selected_track: Option<u8>,
+    mixer_path: String,
     project_path: String,
     project_message: String,
     project_error: bool,
@@ -198,11 +194,6 @@ impl SynthApp {
             audio_output: None,
             page: Page::Main,
             keys: Keys::default(),
-            waveform,
-            voice_mode,
-            env,
-            octave_shift: 0,
-            amplitude: config::LIVE_NOTE_AMPLITUDE,
             focused: true,
             show_how_to: false,
             show_project: false,
@@ -230,6 +221,7 @@ impl SynthApp {
             inputs: default_inputs(),
             selected_synth: 1,
             selected_track: None,
+            mixer_path: "saved_mixers/default.mixer.json".into(),
             project_path: "saved_projects/recording.rustsynth.json".into(),
             project_message: String::new(),
             project_error: false,
@@ -294,18 +286,8 @@ impl SynthApp {
     }
     fn save_project(&mut self) {
         use crate::project::{Project, ProjectTrack};
-        let validation = self.audio_output.as_ref().map_or_else(
-            || self.mixer.config.validate(self.loop_status.output_channels),
-            |output| output.prepare(&self.mixer.config).map(|_| ()),
-        );
-        if let Err(error) = validation {
-            self.project_error = true;
-            self.project_message = format!("Save failed: {error}");
-            return;
-        }
         let project = Box::new(Project {
             version: config::PROJECT_FORMAT_VERSION,
-            mixer: Some(self.mixer.config.clone()),
             note_routes: Some(self.note_routes.clone()),
             inputs: Some(self.inputs.clone()),
             sample_rate: self.loop_status.sample_rate,
@@ -347,10 +329,7 @@ impl SynthApp {
         let project = crate::project::Project::read(&self.project_path)
             .map_err(|e| format!("{}: {e}", self.project_path))?;
         let channels = self.loop_status.output_channels;
-        let mut mixer_config = project
-            .mixer
-            .clone()
-            .unwrap_or_else(|| MixerConfig::for_device(channels));
+        let mut mixer_config = self.mixer.config.clone();
         let prepared_output = if let Some(output) = &mut self.audio_output {
             output.refresh_routes(&mut mixer_config)?;
             let prepared = output.prepare(&mixer_config)?;
@@ -378,17 +357,6 @@ impl SynthApp {
         self.loop_monitor.replace_tracks(&project);
         self.loop_settings = project.settings;
         self.selected_synth = project.selected_synth;
-        let settings = project
-            .synths
-            .iter()
-            .find(|s| s.id == project.selected_synth)
-            .unwrap()
-            .settings;
-        self.waveform = settings.waveform;
-        self.voice_mode = settings.mode;
-        self.env = settings.env;
-        self.octave_shift = settings.octave_shift;
-        self.amplitude = settings.amplitude;
         self.note_routes = project.resolved_note_routes();
         self.inputs = project.resolved_inputs();
         self.synths = project.synths;
@@ -399,6 +367,25 @@ impl SynthApp {
         self.project_message = "Loading…".into();
         Ok(())
     }
+    fn load_mixer_profile(&mut self) -> Result<(), String> {
+        let mut mixer = MixerConfig::load_profile(&self.mixer_path)?;
+        let channels = if let Some(output) = &mut self.audio_output {
+            output.refresh_routes(&mut mixer)?;
+            output.configure_project(&mixer)?
+        } else {
+            let channels = self.loop_status.output_channels;
+            let prepared = crate::mixer::Mixer::prepare_at_rate(
+                mixer.clone(),
+                channels,
+                self.loop_status.sample_rate,
+            )?;
+            self.mixer.send_mixer(prepared, &self.sender)?;
+            channels
+        };
+        self.mixer.load(mixer, channels);
+        Ok(())
+    }
+
     fn project_controls(&mut self, ui: &mut egui::Ui) {
         ui.separator();
         ui.label("Project file");
@@ -424,6 +411,29 @@ impl SynthApp {
             }
         });
         ui.weak("Loading replaces the current session. Save it first if you want to keep it.");
+        ui.separator();
+        ui.label("Mixer profile");
+        ui.text_edit_singleline(&mut self.mixer_path);
+        ui.horizontal(|ui| {
+            let result = if ui.button("Save mixer").clicked() {
+                self.mixer
+                    .config
+                    .save_profile(&self.mixer_path)
+                    .map(|_| "Saved mixer profile")
+            } else if ui.button("Load mixer").clicked() {
+                self.load_mixer_profile().map(|_| "Loaded mixer profile")
+            } else {
+                return;
+            };
+            self.project_error = result.is_err();
+            match result {
+                Ok(message) => {
+                    self.project_message = message.into();
+                    self.show_project = false;
+                }
+                Err(error) => self.project_message = format!("Mixer profile: {error}"),
+            }
+        });
         if !self.project_message.is_empty() {
             ui.colored_label(
                 if self.project_error {
@@ -436,19 +446,21 @@ impl SynthApp {
         }
     }
 
-    fn remember_synth_settings(&mut self) {
-        let settings = SynthSettings {
-            amplitude: self.amplitude,
-            octave_shift: self.octave_shift,
-            waveform: self.waveform,
-            mode: self.voice_mode,
-            env: self.env,
-        };
+    fn selected_settings(&self) -> SynthSettings {
         self.synths
+            .iter()
+            .find(|s| s.id == self.selected_synth)
+            .expect("selected synth exists")
+            .settings
+    }
+
+    fn selected_settings_mut(&mut self) -> &mut SynthSettings {
+        &mut self
+            .synths
             .iter_mut()
-            .find(|synth| synth.id == self.selected_synth)
-            .unwrap()
-            .settings = settings;
+            .find(|s| s.id == self.selected_synth)
+            .expect("selected synth exists")
+            .settings
     }
 
     fn select_synth(&mut self, id: u8) {
@@ -456,20 +468,10 @@ impl SynthApp {
             return;
         }
         self.selected_track = None;
-        let Some(settings) = self
-            .synths
-            .iter()
-            .find(|synth| synth.id == id)
-            .map(|synth| synth.settings)
-        else {
+        if !self.synths.iter().any(|synth| synth.id == id) {
             return;
-        };
+        }
         self.selected_synth = id;
-        self.waveform = settings.waveform;
-        self.voice_mode = settings.mode;
-        self.env = settings.env;
-        self.octave_shift = settings.octave_shift;
-        self.amplitude = settings.amplitude;
         self.send_event(SynthEvent::SelectSynth(id));
     }
 
@@ -479,13 +481,7 @@ impl SynthApp {
             self.project_message = "Cannot add synth: all 255 synth IDs are in use.".into();
             return;
         };
-        let settings = SynthSettings {
-            amplitude: self.amplitude,
-            octave_shift: self.octave_shift,
-            waveform: self.waveform,
-            mode: self.voice_mode,
-            env: self.env,
-        };
+        let settings = self.selected_settings();
         let mut instrument = Instrument::new(id, settings);
         let scope = Oscilloscope::new(self.loop_status.sample_rate);
         self.loop_monitor.register_scope(id, scope.clone());
@@ -702,13 +698,6 @@ impl SynthApp {
             });
         for (id, settings) in edits {
             self.send_event(SynthEvent::EditSynth { id, settings });
-            if id == self.selected_synth {
-                self.waveform = settings.waveform;
-                self.voice_mode = settings.mode;
-                self.env = settings.env;
-                self.octave_shift = settings.octave_shift;
-                self.amplitude = settings.amplitude;
-            }
         }
         if let Some(id) = select {
             self.select_synth(id);
@@ -717,86 +706,50 @@ impl SynthApp {
 
     #[cfg(test)]
     fn apply_preset(&mut self, preset: SynthPreset) {
-        let current = SynthSettings {
-            amplitude: self.amplitude,
-            octave_shift: self.octave_shift,
-            waveform: self.waveform,
-            mode: self.voice_mode,
-            env: self.env,
-        };
-        if current == preset.settings {
-            return;
+        self.apply_settings(preset.settings);
+    }
+
+    #[cfg(test)]
+    fn apply_settings(&mut self, settings: SynthSettings) {
+        if self.selected_settings() != settings {
+            *self.selected_settings_mut() = settings;
+            self.send_event(SynthEvent::EditSynth {
+                id: self.selected_synth,
+                settings,
+            });
         }
-        self.waveform = preset.settings.waveform;
-        self.voice_mode = preset.settings.mode;
-        self.env = preset.settings.env;
-        self.octave_shift = preset.settings.octave_shift;
-        self.amplitude = preset.settings.amplitude;
-        self.remember_synth_settings();
-        self.send_event(SynthEvent::EditSynth {
-            id: self.selected_synth,
-            settings: preset.settings,
-        });
     }
 
     #[cfg(test)]
     fn set_octave_shift(&mut self, shift: i8) {
-        let shift = shift.clamp(config::MIN_OCTAVE_SHIFT, config::MAX_OCTAVE_SHIFT);
-        if shift != self.octave_shift {
-            self.octave_shift = shift;
-            self.remember_synth_settings();
-            self.send_event(SynthEvent::EditSynth {
-                id: self.selected_synth,
-                settings: self
-                    .synths
-                    .iter()
-                    .find(|s| s.id == self.selected_synth)
-                    .unwrap()
-                    .settings,
-            });
-        }
+        self.apply_settings(SynthSettings {
+            octave_shift: shift.clamp(config::MIN_OCTAVE_SHIFT, config::MAX_OCTAVE_SHIFT),
+            ..self.selected_settings()
+        });
     }
 
     #[cfg(test)]
-    fn set_voice_mode(&mut self, voice_mode: VoiceMode) {
-        if self.voice_mode != voice_mode {
-            self.voice_mode = voice_mode;
-            self.remember_synth_settings();
-            self.send_event(SynthEvent::EditSynth {
-                id: self.selected_synth,
-                settings: self
-                    .synths
-                    .iter()
-                    .find(|s| s.id == self.selected_synth)
-                    .unwrap()
-                    .settings,
-            });
-        }
+    fn set_voice_mode(&mut self, mode: VoiceMode) {
+        self.apply_settings(SynthSettings {
+            mode,
+            ..self.selected_settings()
+        });
     }
 
     fn set_waveform(&mut self, waveform: Waveform) {
-        if self.waveform != waveform {
-            self.waveform = waveform;
-            self.remember_synth_settings();
+        let settings = self.selected_settings_mut();
+        if settings.waveform != waveform {
+            settings.waveform = waveform;
             self.send_event(SynthEvent::SetWaveform(waveform));
         }
     }
 
     #[cfg(test)]
     fn set_envelope(&mut self, env: Adsr) {
-        if self.env != env {
-            self.env = env;
-            self.remember_synth_settings();
-            self.send_event(SynthEvent::EditSynth {
-                id: self.selected_synth,
-                settings: self
-                    .synths
-                    .iter()
-                    .find(|s| s.id == self.selected_synth)
-                    .unwrap()
-                    .settings,
-            });
-        }
+        self.apply_settings(SynthSettings {
+            env,
+            ..self.selected_settings()
+        });
     }
 
     fn play_loop(&mut self) {
@@ -827,11 +780,12 @@ impl SynthApp {
             return;
         };
         // Allocate voices and recording storage here, outside the audio callback.
+        let settings = self.selected_settings();
         let mut track = LoopTrack::new(
             id,
-            self.waveform,
-            self.voice_mode,
-            self.env,
+            settings.waveform,
+            settings.mode,
+            settings.env,
             self.loop_status.sample_rate,
         );
         track.synth_id = self.selected_synth;
@@ -1328,10 +1282,10 @@ impl SynthApp {
             || egui::Popup::is_any_open(ctx)
             || self.pending_load.is_some()
             || self.pending_save.is_some();
-        let previous = self.waveform;
+        let previous = self.selected_settings().waveform;
         let held_before = self.keys.held_count();
         let close = self.handle_input(&events, focused, captured);
-        if previous != self.waveform || held_before != self.keys.held_count() {
+        if previous != self.selected_settings().waveform || held_before != self.keys.held_count() {
             ctx.request_repaint();
         }
         if closing || close {
@@ -1533,7 +1487,7 @@ mod tests {
             }
         ));
         assert_eq!(app.selected_synth, 1);
-        assert_eq!(app.waveform, Waveform::Sine);
+        assert_eq!(app.selected_settings().waveform, Waveform::Sine);
         assert_eq!(app.synths[0].settings.waveform, Waveform::Sine);
         assert_eq!(app.synths[1].settings.waveform, Waveform::Square);
         assert!(receiver.try_recv().is_err());
@@ -1890,7 +1844,7 @@ mod tests {
             row_text_position(&output, "▶ Synths", "Triangle sound"),
         );
         assert_eq!(app.selected_synth, 2);
-        assert_eq!(app.waveform, Waveform::Triangle);
+        assert_eq!(app.selected_settings().waveform, Waveform::Triangle);
         assert!(matches!(
             receiver.try_recv().unwrap(),
             SynthEvent::SelectSynth(2)
@@ -1901,7 +1855,7 @@ mod tests {
         assert!(app.synth_expanded);
         let output = draw(&mut app, &ctx, vec![]);
         text_position(&output, "Waveform");
-        assert_eq!(app.waveform, Waveform::Triangle);
+        assert_eq!(app.selected_settings().waveform, Waveform::Triangle);
     }
 
     #[test]
@@ -1955,7 +1909,7 @@ mod tests {
         let output = draw(&mut app, &ctx, vec![]);
         click(&mut app, &ctx, text_position(&output, "Track 2"));
         assert_eq!(app.selected_track, Some(2));
-        assert_eq!(app.waveform, Waveform::Triangle);
+        assert_eq!(app.selected_settings().waveform, Waveform::Triangle);
         assert!(matches!(
             receiver.try_recv().unwrap(),
             SynthEvent::SelectSynth(2)
@@ -1980,9 +1934,9 @@ mod tests {
         click(&mut app, &ctx, text_position(&output, "Sine keys"));
         let output = draw(&mut app, &ctx, vec![]);
         click(&mut app, &ctx, text_position(&output, "Kick"));
-        assert_eq!(app.waveform, Waveform::Kick);
-        assert_eq!(app.octave_shift, -2);
-        assert_eq!(app.env.sustain_level(), 0.0);
+        assert_eq!(app.selected_settings().waveform, Waveform::Kick);
+        assert_eq!(app.selected_settings().octave_shift, -2);
+        assert_eq!(app.selected_settings().env.sustain_level(), 0.0);
         assert!(
             matches!(receiver.try_recv(), Ok(SynthEvent::EditSynth {settings,..}) if settings.waveform == Waveform::Kick)
         );
@@ -2007,12 +1961,12 @@ mod tests {
         let default_shift = bass.settings.octave_shift;
         let custom_shift = if default_shift != -3 { -3 } else { 2 };
         app.apply_preset(bass);
-        assert_eq!(app.octave_shift, default_shift);
+        assert_eq!(app.selected_settings().octave_shift, default_shift);
         assert!(
             matches!(receiver.try_recv(), Ok(SynthEvent::EditSynth{settings,..}) if settings.octave_shift == default_shift)
         );
         app.add_synth();
-        assert_eq!(app.octave_shift, default_shift);
+        assert_eq!(app.selected_settings().octave_shift, default_shift);
         assert!(matches!(receiver.try_recv(), Ok(SynthEvent::AddSynth(_))));
         assert!(matches!(
             receiver.try_recv(),
@@ -2024,9 +1978,9 @@ mod tests {
             Ok(SynthEvent::EditSynth{settings,..}) if settings.octave_shift == custom_shift
         ));
         app.select_synth(1);
-        assert_eq!(app.octave_shift, default_shift);
+        assert_eq!(app.selected_settings().octave_shift, default_shift);
         app.select_synth(2);
-        assert_eq!(app.octave_shift, custom_shift);
+        assert_eq!(app.selected_settings().octave_shift, custom_shift);
         let ctx = egui::Context::default();
         draw(&mut app, &ctx, vec![]);
         let output = draw(&mut app, &ctx, vec![]);
@@ -2060,7 +2014,7 @@ mod tests {
         };
         assert_eq!(settings.waveform, Waveform::WhiteNoise);
         assert_eq!(settings.env.sustain_level(), 0.0);
-        assert_eq!(app.env, settings.env);
+        assert_eq!(app.selected_settings().env, settings.env);
         assert_eq!(app.synths[0].settings, settings);
         assert_eq!(app.synths[0].name, "Synth 1");
         assert!(receiver.try_recv().is_err());
@@ -2134,10 +2088,10 @@ mod tests {
         engine.publish_status();
         assert_eq!(app.loop_monitor.read_tracks()[0].synth_id, 2);
         app.select_synth(1);
-        assert_eq!(app.waveform, Waveform::Sine);
+        assert_eq!(app.selected_settings().waveform, Waveform::Sine);
         engine.handle(receiver.try_recv().unwrap());
         app.select_synth(2);
-        assert_eq!(app.waveform, Waveform::WhiteNoise);
+        assert_eq!(app.selected_settings().waveform, Waveform::WhiteNoise);
         engine.handle(receiver.try_recv().unwrap());
         assert_eq!(app.synths[1].name, "Noise");
     }
@@ -2336,7 +2290,7 @@ mod tests {
         );
         app.synth_expanded = true;
         app.inputs_expanded = true;
-        assert_eq!(app.waveform, Waveform::Triangle);
+        assert_eq!(app.selected_settings().waveform, Waveform::Triangle);
         app.set_waveform(Waveform::Triangle);
         assert!(receiver.try_recv().is_err());
         app.set_waveform(Waveform::Square);
@@ -2345,7 +2299,7 @@ mod tests {
             Ok(SynthEvent::SetWaveform(Waveform::Square))
         ));
         app.handle_input(&[key(Key::Num4, true)], true, false);
-        assert_eq!(app.waveform, Waveform::Sawtooth);
+        assert_eq!(app.selected_settings().waveform, Waveform::Sawtooth);
         assert!(matches!(
             receiver.try_recv(),
             Ok(SynthEvent::SetWaveform(Waveform::Sawtooth))
@@ -2356,7 +2310,7 @@ mod tests {
             Ok(SynthEvent::SetWaveform(Waveform::WhiteNoise))
         ));
         app.handle_input(&[key(Key::Num6, true)], true, false);
-        assert_eq!(app.waveform, Waveform::FilteredNoise);
+        assert_eq!(app.selected_settings().waveform, Waveform::FilteredNoise);
         assert!(matches!(
             receiver.try_recv(),
             Ok(SynthEvent::SetWaveform(Waveform::FilteredNoise))
@@ -2397,7 +2351,7 @@ mod tests {
             })
         ));
         assert!(receiver.try_recv().is_err());
-        assert_eq!(app.waveform, Waveform::Sine);
+        assert_eq!(app.selected_settings().waveform, Waveform::Sine);
         assert_eq!(app.keys.held_count(), 0);
     }
 
@@ -2483,7 +2437,7 @@ mod tests {
         let output = draw(&mut app, &ctx, vec![]);
         let square = text_position(&output, "Square");
         click(&mut app, &ctx, square);
-        assert_eq!(app.waveform, Waveform::Square);
+        assert_eq!(app.selected_settings().waveform, Waveform::Square);
         assert!(matches!(
             receiver.try_recv(),
             Ok(SynthEvent::EditSynth {
@@ -2598,7 +2552,7 @@ mod tests {
             let ctx = egui::Context::default();
             draw(&mut app, &ctx, vec![]);
             let output = draw(&mut app, &ctx, vec![]);
-            assert_eq!(app.env, initial);
+            assert_eq!(app.selected_settings().env, initial);
             assert!(receiver.try_recv().is_err());
             let label_pos = text_position(&output, label);
             // Sliders start at the panel's left edge, before their value and label.
@@ -2610,7 +2564,7 @@ mod tests {
                 panic!("Expected envelope update");
             };
             let env = settings.env;
-            assert_eq!(env, app.env);
+            assert_eq!(env, app.selected_settings().env);
             match label {
                 "Attack" => assert_ne!(env.attack_sec(), initial.attack_sec()),
                 "Decay" => assert_ne!(env.decay_sec(), initial.decay_sec()),
@@ -2651,7 +2605,7 @@ mod tests {
         click(&mut app, &ctx, text_position(&output, "Legato"));
         let output = draw(&mut app, &ctx, vec![]);
         click(&mut app, &ctx, text_position(&output, "Monophonic"));
-        assert_eq!(app.voice_mode, VoiceMode::Monophonic);
+        assert_eq!(app.selected_settings().mode, VoiceMode::Monophonic);
         assert_eq!(app.keys.held_count(), 1);
         assert!(matches!(
             receiver.try_recv(),

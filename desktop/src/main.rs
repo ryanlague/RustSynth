@@ -1,3 +1,4 @@
+use clap::Parser;
 use rust_synth_engine::{
     config, constants, demo, envelope, input, live_engine, looper, mixer, oscilloscope, presets,
     project, synth, synth_event, waveform,
@@ -22,14 +23,23 @@ use crate::{
     waveform::Waveform,
 };
 
+#[derive(Parser)]
+#[command(about = "Play the live synth or render the demo")]
+struct Args {
+    /// Launch the live synth (default).
+    #[arg(long, conflicts_with = "wav")]
+    live: bool,
+
+    /// Render the demo to wave.wav.
+    #[arg(long)]
+    wav: bool,
+}
+
 fn main() {
-    match std::env::args().nth(1).as_deref() {
-        None | Some("--live") => run_desktop(),
-        Some("--wav") => render_wav(),
-        _ => {
-            eprintln!("Usage: cargo run -- [--live | --wav]");
-            std::process::exit(2);
-        }
+    if Args::parse().wav {
+        render_wav();
+    } else {
+        run_desktop();
     }
 }
 

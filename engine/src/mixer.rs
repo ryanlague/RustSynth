@@ -82,6 +82,22 @@ impl Default for MixerConfig {
     }
 }
 impl MixerConfig {
+    pub fn save_profile(&self, path: &str) -> Result<(), String> {
+        self.validate(config::MAX_OUTPUT_CHANNELS)?;
+        let data = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        crate::project::write_json_file(path, &data)
+    }
+
+    pub fn load_profile(path: &str) -> Result<Self, String> {
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        if file.metadata().map_err(|e| e.to_string())?.len() > config::MAX_PROJECT_FILE_BYTES {
+            return Err("Mixer profile is too large".into());
+        }
+        let mixer: Self = serde_json::from_reader(file).map_err(|e| e.to_string())?;
+        mixer.validate(config::MAX_OUTPUT_CHANNELS)?;
+        Ok(mixer)
+    }
+
     pub fn for_device(channels: usize) -> Self {
         let mut config = Self::default();
         if channels == 1 {

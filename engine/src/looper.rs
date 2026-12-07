@@ -21,11 +21,41 @@ impl Default for LoopSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoopSettingsError {
+    Bpm,
+    Beats,
+}
+
+impl std::fmt::Display for LoopSettingsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bpm => write!(f, "BPM must be {}–{}", config::MIN_BPM, config::MAX_BPM),
+            Self::Beats => write!(
+                f,
+                "Loop length must be {}–{} beats",
+                config::MIN_LOOP_BEATS,
+                config::MAX_LOOP_BEATS
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LoopSettingsError {}
+
 impl LoopSettings {
+    pub fn validate(&self) -> Result<(), LoopSettingsError> {
+        if !(config::MIN_BPM..=config::MAX_BPM).contains(&self.bpm) {
+            return Err(LoopSettingsError::Bpm);
+        }
+        if !(config::MIN_LOOP_BEATS..=config::MAX_LOOP_BEATS).contains(&self.beats) {
+            return Err(LoopSettingsError::Beats);
+        }
+        Ok(())
+    }
+
     pub fn is_valid(&self) -> bool {
-        self.bpm.is_finite()
-            && (config::MIN_BPM..=config::MAX_BPM).contains(&self.bpm)
-            && (config::MIN_LOOP_BEATS..=config::MAX_LOOP_BEATS).contains(&self.beats)
+        self.validate().is_ok()
     }
 
     pub fn length_samples(&self, sample_rate: u32) -> usize {

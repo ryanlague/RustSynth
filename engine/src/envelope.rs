@@ -1,3 +1,5 @@
+use crate::config;
+
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Adsr {
     attack_sec: f64,
@@ -14,6 +16,22 @@ impl Adsr {
             sustain_level: s,
             release_sec: r,
         }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, value, max) in [
+            ("attack", self.attack_sec, config::MAX_ATTACK_SEC),
+            ("decay", self.decay_sec, config::MAX_DECAY_SEC),
+            ("sustain", self.sustain_level, 1.0),
+            ("release", self.release_sec, config::MAX_RELEASE_SEC),
+        ] {
+            if !(0.0..=max).contains(&value) {
+                return Err(format!(
+                    "envelope {name} must be finite and between 0 and {max}"
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn attack_sec(&self) -> f64 {

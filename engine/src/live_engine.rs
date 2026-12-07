@@ -24,6 +24,25 @@ pub struct SynthSettings {
     pub octave_shift: i8,
 }
 
+impl SynthSettings {
+    pub fn validate(&self) -> Result<(), String> {
+        if !(0.0..=config::MAX_SYNTH_AMPLITUDE).contains(&self.amplitude) {
+            return Err(format!(
+                "amplitude must be 0–{}",
+                config::MAX_SYNTH_AMPLITUDE
+            ));
+        }
+        if !(config::MIN_OCTAVE_SHIFT..=config::MAX_OCTAVE_SHIFT).contains(&self.octave_shift) {
+            return Err(format!(
+                "octave shift must be {}–{}",
+                config::MIN_OCTAVE_SHIFT,
+                config::MAX_OCTAVE_SHIFT
+            ));
+        }
+        self.env.validate()
+    }
+}
+
 fn default_amplitude() -> f64 {
     config::LIVE_NOTE_AMPLITUDE
 }
@@ -380,6 +399,15 @@ impl LiveEngine {
         rate: u32,
         monitor: LoopMonitor,
     ) -> Box<Self> {
+        Self::from_project_tracks(project, rate, monitor, None)
+    }
+
+    pub(crate) fn from_project_tracks(
+        project: &crate::project::Project,
+        rate: u32,
+        monitor: LoopMonitor,
+        ids: Option<&[u8]>,
+    ) -> Box<Self> {
         let first = &project.synths[0];
         let mut engine = Box::new(Self::new(
             first.settings.waveform,
@@ -388,10 +416,6 @@ impl LiveEngine {
             LoopMonitor::default(),
         ));
         engine.monitor = monitor;
-        if let Some(mixer) = &project.mixer {
-            engine.mixer = Mixer::prepare_at_rate(mixer.clone(), config::MAX_OUTPUT_CHANNELS, rate)
-                .expect("validated project mixer");
-        }
         engine.instruments = None;
         engine.monitor.scopes.lock().unwrap().clear();
         for saved in &project.synths {
@@ -419,6 +443,9 @@ impl LiveEngine {
         engine.click_solo = project.click_solo;
         engine.tracks = None;
         for saved in project.tracks.iter().rev() {
+            if ids.is_some_and(|ids| !ids.contains(&saved.id)) {
+                continue;
+            }
             let settings = engine.instrument(saved.synth_id).unwrap().settings;
             let mut track = LoopTrack::new(
                 saved.id,
@@ -2118,7 +2145,6 @@ mod tests {
         let settings = engine.transport.settings;
         let project = Box::new(crate::project::Project {
             version: config::PROJECT_FORMAT_VERSION,
-            mixer: None,
             note_routes: None,
             inputs: None,
             sample_rate: 8000,

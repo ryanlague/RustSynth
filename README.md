@@ -346,8 +346,9 @@ New tracks and live synths initially send to the first bus. Deleted track sends
 are retained internally for release tails; a reused track ID starts with the
 first-bus routing again.
 
-Projects include bus names, gain/mute, sends, pan, and output assignments. Older
-projects without mixer data continue to load with default routing.
+Use **☰ → Save / Load → Save mixer** or **Load mixer** to store and recall a mixer profile.
+Profiles contain buses, gain/mute, sends, pan, and device assignments. Loading a song keeps
+the current mixer. The bundled songs have matching profiles in `saved_mixers/`.
 Missing devices fall back to Default with a warning. Invalid channel assignments
 on connected devices are rejected, preserving the current session. Mixer configuration is prepared on the
 UI thread and swapped into audio between buffers; the previous mixer is reclaimed
@@ -465,12 +466,12 @@ are local to the chosen device. For example, assign Master to the laptop and a
 second bus to a Bluetooth speaker, then choose those buses in channel ROUTE TO
 slots. Multiple buses can share one device, or use different devices at once.
 
-Explicit bus device IDs are saved with projects. Older projects use Default.
-On project load or Refresh, missing bus devices fall back to the current app
+Mixer profiles store explicit bus device IDs.
+On mixer profile load or Refresh, missing bus devices fall back to the current app
 Default output with a visible routing warning. If the app default disappeared,
 the system default (or another usable output) is chosen. Fallback channel
 assignments adapt to the replacement, including mono outputs. Connected-device
-routes are preserved. Fallback changes are saved only when you save the project.
+routes are preserved. Fallback changes are saved only when you save the mixer profile.
 Other invalid hardware channels show an error and preserve the running output.
 Opening all new streams must succeed before replacing the previous group. The app does not change the OS default.
 The Default output selection itself remains session-local.
@@ -539,13 +540,11 @@ Output delays** adds a separate delay to every channel of a physical device.
 The two values add: a 130 ms bus delay and 20 ms output delay produce 150 ms of
 additional delay. They do not replace hardware, Bluetooth, or queue latency.
 Both default to zero, accept up to `MAX_AUDIO_DELAY_MS` (500 ms), and save with
-the project; existing songs without these fields load with zero added delay.
+the mixer profile.
 
 Use two buses to the MacBook for immediate live monitoring and delayed recorded
-playback. `hey_jude` keeps tracks 1–2 on its two TV Bluetooth speakers, sends
-tracks 3–6 to **Recorded MacBook** (130 ms), and live synths to **Live MacBook**
-(0 ms). Physical output delays remain zero. The 130 ms value is an initial
-estimate to tune by ear, not automatic acoustic synchronization.
+playback. The `hey_jude` mixer profile keeps tracks 1–2 on its two TV Bluetooth speakers, sends
+tracks 3–6 to **Recorded MacBook**, and live synths to **Live MacBook**. All saved delays currently default to zero.
 
 Delay buffers are allocated before rendering, at the engine sample rate, only
 for nonzero delays. Delay or routing edits can clear queued audio briefly;
@@ -554,4 +553,4 @@ and recording positions do not change.
 
 Bus **S** buttons solo one or more buses; other buses become silent. **M** still
 mutes a soloed bus. Bus solos are independent of track solos, preserve routing,
-and save with the project. Older projects load with all bus solos off.
+and save with the mixer profile.
