@@ -1,4 +1,11 @@
-use crate::{PreparedPlayer, protocol};
+use crate::{
+    character::{Character, CharacterName},
+    player::PreparedPlayer,
+    protocol::{self, Command},
+    session::HOST_PLAYER_ID,
+};
+use rust_synth_engine::instrument_set::InstrumentSet;
+use rust_synth_engine::instrument_type::Family;
 use std::{
     error::Error,
     io::{self, Read, Write},
@@ -10,13 +17,14 @@ use std::{
     thread,
 };
 
-pub(crate) fn join(address: SocketAddr) -> Result<(), Box<dyn Error>> {
+pub(crate) fn join(
+    address: SocketAddr,
+    instruments: InstrumentSet,
+    preference: Option<Family>,
+    character: Option<Character>,
+) -> Result<(), Box<dyn Error>> {
     let mut stream = TcpStream::connect(address)?;
-    stream.set_nodelay(true)?;
-    stream.write_all(b"HELLO\n")?;
-    protocol::expect(&mut stream, b"WELCOME\n")?;
-    let mut id = [0];
-    stream.read_exact(&mut id)?;
+    let (id, name) = handshake(&mut stream, preference, character, instruments)?;
     let socket = stream.try_clone()?;
     let leaving = Arc::new(AtomicBool::new(false));
     let requested = Arc::clone(&leaving);
@@ -29,60 +37,115 @@ pub(crate) fn join(address: SocketAddr) -> Result<(), Box<dyn Error>> {
                 let _ = socket.shutdown(Shutdown::Both);
             }
         })?;
-    println!("Player {} connected. Press Enter to leave.", id[0]);
-    let result = follow(stream, id[0]);
+    println!("{} connected. Press Enter to leave.", name);
+    let result = follow(stream, id, name, instruments);
     if leaving.load(Ordering::Acquire) {
-        println!("Player {} left the session.", id[0]);
+        println!("{} left the session.", name);
         Ok(())
     } else {
         result
     }
 }
 
-fn follow(mut stream: TcpStream, id: u8) -> Result<(), Box<dyn Error>> {
+pub(crate) fn run_local(
+    mut stream: TcpStream,
+    instruments: InstrumentSet,
+    preference: Option<Family>,
+    character: Option<Character>,
+) -> Result<(), Box<dyn Error>> {
+    let (id, name) = handshake(&mut stream, preference, character, instruments)?;
+    follow(stream, id, name, instruments)
+}
+
+fn handshake(
+    stream: &mut TcpStream,
+    preference: Option<Family>,
+    character: Option<Character>,
+    instruments: InstrumentSet,
+) -> io::Result<(u8, CharacterName)> {
+    stream.set_nodelay(true)?;
+    protocol::send_hello(stream, preference, character, instruments)?;
+    protocol::expect(stream, b"WELCOME\n")?;
+    let mut welcome = [0; 2];
+    stream.read_exact(&mut welcome)?;
+    let [id, number] = welcome;
+    if id == 0 || number == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid player identity",
+        ));
+    }
+    Ok((
+        id,
+        CharacterName {
+            character: character.unwrap_or_else(|| Character::for_player(id)),
+            number,
+        },
+    ))
+}
+
+fn follow(
+    mut stream: TcpStream,
+    id: u8,
+    name: CharacterName,
+    instruments: InstrumentSet,
+) -> Result<(), Box<dyn Error>> {
     let mut song = protocol::receive_song(&mut stream)?;
-    song.click_enabled = false;
-    let player = PreparedPlayer::new(&song, Some(&[]))?;
+    // Only the first player renders the song's metronome.
+    let is_host_player = id == HOST_PLAYER_ID;
+    song.click_enabled &= is_host_player;
+    let player = PreparedPlayer::new(&song, Some(&[]), instruments)?;
+    let mut keep_voices = false;
     let mut pending = None;
-    let mut scheduled = 0;
+    let mut scheduled_time = None;
     let mut reported = false;
-    let mut playing = false;
     loop {
-        let mut command = [0];
-        stream.read_exact(&mut command)?;
-        match command[0] {
-            b'A' => {
-                let tracks = protocol::receive_tracks(&mut stream)?;
-                pending = Some(player.prepare_part(&song, &tracks)?);
-                println!("Player {} assigned tracks {:?}", id, tracks);
+        match Command::read(&mut stream)? {
+            Command::ReplaceSong => {
+                song = protocol::receive_song(&mut stream)?;
+                song.click_enabled &= is_host_player;
+                pending = None;
+                keep_voices = false;
                 stream.write_all(b"READY\n")?;
             }
-            b'S' => stream.write_all(&player.now_us().to_be_bytes())?,
-            b'P' => {
-                let time = protocol::read_time(&mut stream)?;
-                let beat = f64::from_bits(protocol::read_time(&mut stream)?);
+            Command::AssignTracks(tracks) => {
+                pending = Some(player.prepare_part(&song, &tracks)?);
+                if !is_host_player {
+                    let part = crate::assignment::Assignment {
+                        player_id: id,
+                        track_ids: tracks,
+                    };
+                    println!(
+                        "{}",
+                        crate::assignment_log::table(&song, &[part], |_| (name, instruments))
+                    );
+                }
+                stream.write_all(b"READY\n")?;
+            }
+            Command::ReadClock => stream.write_all(&player.now_us().to_be_bytes())?,
+            Command::Schedule { time_us, beat } => {
                 let mut engine = pending.take().ok_or("Missing assignment")?;
                 engine.start_at_beat(beat);
-                player.switch_at(time, engine)?;
-                scheduled = time;
+                player.switch_at(time_us, engine, keep_voices)?;
+                keep_voices = true;
+                if scheduled_time.is_none() {
+                    player.play_at(time_us);
+                }
+                scheduled_time = Some(time_us);
                 reported = false;
-                println!("Assignment scheduled at beat {beat:.3} (zero-based)");
-
-                if !playing {
-                    player.play_at(time);
-                    playing = true;
+                if !is_host_player {
+                    println!("Assignment scheduled at beat {beat:.3} (zero-based)");
                 }
             }
-            b'C' => {
-                let applied = player.applied(scheduled);
-                if applied && !reported {
-                    println!("Player {} playing its assigned tracks.", id);
+            Command::ConfirmAssignment => {
+                let applied = scheduled_time.is_some_and(|time| player.applied(time));
+                if applied && !reported && !is_host_player {
+                    println!("{} playing its assigned tracks.", name);
                     reported = true;
                 }
                 stream.write_all(&[u8::from(applied)])?;
             }
-            b'E' => return Ok(()),
-            _ => return Err("Unknown conductor command".into()),
+            Command::EndSession => return Ok(()),
         }
     }
 }

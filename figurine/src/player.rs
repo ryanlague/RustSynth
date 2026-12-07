@@ -1,5 +1,6 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rust_synth_engine::{
+    instrument_set::InstrumentSet,
     live_engine::{LiveEngine, LoopMonitor},
     mixer::MixerConfig,
     project::Project,
@@ -12,24 +13,68 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    time::{Duration, Instant},
 };
 
 const WAITING: u64 = u64::MAX;
 
+// The first frame whose playback time reaches the scheduled deadline.
+fn frame_at_deadline(deadline_us: u64, buffer_start_ns: u128, sample_rate: u32) -> u128 {
+    let remaining_ns = (u128::from(deadline_us) * 1000).saturating_sub(buffer_start_ns);
+    (remaining_ns * u128::from(sample_rate)).div_ceil(1_000_000_000)
+}
+
+/// A figurine's local sound identity, independent of its session player ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum PlayerPreset {
+    Mellow,
+    /// Square-wave leads and short noise hits.
+    Chiptune,
+    /// Bell-like plucks with a ringing decay.
+    MusicBox,
+    /// Bowed leads and pads with picked accompaniment.
+    Strings,
+    /// Sustained reedy leads and rounded bass.
+    ReedOrgan,
+    /// Short mallet strikes and pitched toms.
+    Marimba,
+}
+
+impl PlayerPreset {
+    pub(crate) fn instruments(self) -> InstrumentSet {
+        match self {
+            Self::Mellow => InstrumentSet::Mellow,
+            Self::Chiptune => InstrumentSet::Chiptune,
+            Self::MusicBox => InstrumentSet::MusicBox,
+            Self::Strings => InstrumentSet::Strings,
+            Self::ReedOrgan => InstrumentSet::ReedOrgan,
+            Self::Marimba => InstrumentSet::Marimba,
+        }
+    }
+}
+
+struct EngineChange {
+    time: u64,
+    engine: Box<LiveEngine>,
+    keep_voices: bool,
+}
+
 pub(crate) struct PreparedPlayer {
+    instruments: InstrumentSet,
     stream: cpal::Stream,
-    changes: SyncSender<(u64, Box<LiveEngine>)>,
+    changes: SyncSender<EngineChange>,
     retired: Receiver<Box<LiveEngine>>,
     channels: usize,
     deadline: Arc<AtomicU64>,
-    first_frame: Arc<AtomicU64>,
     applied: Arc<AtomicU64>,
     pub(crate) sample_rate: u32,
 }
 
 impl PreparedPlayer {
-    pub(crate) fn new(project: &Project, tracks: Option<&[u8]>) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn new(
+        project: &Project,
+        tracks: Option<&[u8]>,
+        instruments: InstrumentSet,
+    ) -> Result<Self, Box<dyn Error>> {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
@@ -37,16 +82,14 @@ impl PreparedPlayer {
         let supported = device.default_output_config()?;
         let sample_rate = supported.sample_rate();
         let channels = usize::from(supported.channels());
-        let mut engine = Self::engine(project, tracks, sample_rate, channels)?;
-        let (changes, incoming) = sync_channel::<(u64, Box<LiveEngine>)>(1);
+        let mut engine = Self::engine(project, tracks, sample_rate, channels, instruments)?;
+        let (changes, incoming) = sync_channel::<EngineChange>(1);
         let (retire, retired) = sync_channel(1);
         let mut pending = None;
         let deadline = Arc::new(AtomicU64::new(WAITING));
-        let first_frame = Arc::new(AtomicU64::new(WAITING));
         let target = deadline.clone();
         let applied = Arc::new(AtomicU64::new(WAITING));
         let switched = applied.clone();
-        let onset = first_frame.clone();
         let settings = project.settings;
         let mut playing = false;
         if supported.sample_format() != cpal::SampleFormat::F32 {
@@ -63,41 +106,38 @@ impl PreparedPlayer {
                     pending = incoming.try_recv().ok();
                 }
                 let playback_ns = info.timestamp().playback.as_nanos();
-                let switch_frame = pending.as_ref().map(|(time, _)| {
-                    ((u128::from(*time) * 1000).saturating_sub(playback_ns)
-                        * u128::from(sample_rate))
-                    .div_ceil(1_000_000_000)
-                });
-                let mut skip = 0;
+                let switch_frame = pending
+                    .as_ref()
+                    .map(|change| frame_at_deadline(change.time, playback_ns, sample_rate));
+                let mut first_frame = 0;
                 if !playing {
                     output.fill(0.0);
                     let start = target.load(Ordering::Acquire);
                     if start == WAITING {
                         return;
                     }
-                    let playback_ns = info.timestamp().playback.as_nanos();
-                    let remaining_ns = (u128::from(start) * 1000).saturating_sub(playback_ns);
-                    let frames = (remaining_ns * u128::from(sample_rate)).div_ceil(1_000_000_000);
+                    let frames = frame_at_deadline(start, playback_ns, sample_rate);
                     if frames >= (output.len() / channels) as u128 {
                         return;
                     }
-                    skip = frames as usize * channels;
+                    first_frame = frames as usize;
                     engine.handle(SynthEvent::PlayLoop(settings));
                     playing = true;
-                    onset.store(
-                        ((playback_ns + frames * 1_000_000_000 / u128::from(sample_rate)) / 1000)
-                            as u64,
-                        Ordering::Release,
-                    );
                 }
-                for (i, frame) in output[skip..].chunks_exact_mut(channels).enumerate() {
-                    if switch_frame == Some((i + skip / channels) as u128)
-                        && let Some((time, mut next)) = pending.take()
+                for (index, frame) in output
+                    .chunks_exact_mut(channels)
+                    .enumerate()
+                    .skip(first_frame)
+                {
+                    if switch_frame == Some(index as u128)
+                        && let Some(mut change) = pending.take()
                     {
-                        next.inherit_playing_voices(&mut engine);
-                        let old = std::mem::replace(&mut engine, next);
+                        if change.keep_voices {
+                            change.engine.inherit_playing_voices(&mut engine);
+                        }
+                        let old = std::mem::replace(&mut engine, change.engine);
                         let _ = retire.try_send(old);
-                        switched.store(time, Ordering::Release);
+                        switched.store(change.time, Ordering::Release);
                     }
                     engine.next_frame(frame);
                 }
@@ -107,12 +147,12 @@ impl PreparedPlayer {
         )?;
         stream.play()?;
         Ok(Self {
+            instruments,
             stream,
             changes,
             retired,
             channels,
             deadline,
-            first_frame,
             applied,
             sample_rate,
         })
@@ -123,12 +163,10 @@ impl PreparedPlayer {
         tracks: Option<&[u8]>,
         sample_rate: u32,
         channels: usize,
+        instruments: InstrumentSet,
     ) -> Result<Box<LiveEngine>, Box<dyn Error>> {
         let monitor = LoopMonitor::default();
-        let mut engine = match tracks {
-            Some(ids) => project.prepare_tracks(ids, sample_rate, monitor)?,
-            None => project.prepare(sample_rate, monitor),
-        };
+        let mut engine = project.prepare_for_player(tracks, sample_rate, monitor, instruments)?;
         engine.configure_outputs(channels, MixerConfig::for_device(channels))?;
 
         Ok(engine)
@@ -139,13 +177,28 @@ impl PreparedPlayer {
         project: &Project,
         tracks: &[u8],
     ) -> Result<Box<LiveEngine>, Box<dyn Error>> {
-        Self::engine(project, Some(tracks), self.sample_rate, self.channels)
+        Self::engine(
+            project,
+            Some(tracks),
+            self.sample_rate,
+            self.channels,
+            self.instruments,
+        )
     }
 
-    pub(crate) fn switch_at(&self, time: u64, next: Box<LiveEngine>) -> Result<(), Box<dyn Error>> {
+    pub(crate) fn switch_at(
+        &self,
+        time: u64,
+        next: Box<LiveEngine>,
+        keep_voices: bool,
+    ) -> Result<(), Box<dyn Error>> {
         while self.retired.try_recv().is_ok() {}
         self.changes
-            .try_send((time, next))
+            .try_send(EngineChange {
+                time,
+                engine: next,
+                keep_voices,
+            })
             .map_err(|_| "Audio assignment queue unavailable".into())
     }
 
@@ -158,18 +211,5 @@ impl PreparedPlayer {
     }
     pub(crate) fn play_at(&self, time_us: u64) {
         self.deadline.store(time_us, Ordering::Release);
-    }
-    pub(crate) fn confirm_start(&self) -> Result<u64, Box<dyn Error>> {
-        let timeout = Instant::now() + Duration::from_secs(5);
-        loop {
-            let onset = self.first_frame.load(Ordering::Acquire);
-            if onset != WAITING {
-                return Ok(onset);
-            }
-            if Instant::now() >= timeout {
-                return Err("Audio callback missed scheduled start".into());
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
     }
 }

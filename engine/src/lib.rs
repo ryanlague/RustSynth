@@ -8,6 +8,8 @@ pub mod demo;
 pub mod envelope;
 mod filter;
 pub mod input;
+pub mod instrument_set;
+pub mod instrument_type;
 pub mod live_engine;
 pub mod looper;
 pub mod metronome;

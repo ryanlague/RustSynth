@@ -1,330 +1,410 @@
-use crate::schedule::Schedule;
-use crate::{PreparedPlayer, assignment::Assignment, protocol};
-use rust_synth_engine::{config, live_engine::LiveEngine, project::Project};
+mod peer;
+
+use self::peer::Peer;
+use crate::{
+    assignment::{Assignment, Track},
+    character::CharacterName,
+    schedule::Schedule,
+    session::HOST_PLAYER_ID,
+};
+use rust_synth_engine::{config, project::Project};
 use std::{
     error::Error,
-    io::{self, Read, Write},
+    io::{self, Read},
     net::{SocketAddr, TcpListener, TcpStream},
-    sync::mpsc,
+    sync::mpsc::{self, Receiver, TryRecvError},
     thread,
     time::{Duration, Instant},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+const HANDOFF_TIMEOUT_US: u64 = 5_000_000;
+const SCHEDULE_LEAD_US: u64 = 500_000;
 
-struct Peer {
-    id: u8,
-    stream: TcpStream,
+struct Handoff {
+    time_us: u64,
+    peer_ids: Vec<u8>,
 }
-impl Peer {
-    // A clock probe doubles as a heartbeat while no assignment is in flight.
-    fn probe(&mut self) -> io::Result<u64> {
-        self.stream.write_all(b"S")?;
-        protocol::read_time(&mut self.stream)
-    }
 
-    fn clock_offset(&mut self, player: &PreparedPlayer) -> Result<i128> {
-        let mut best = (u64::MAX, 0);
-        for _ in 0..protocol::CLOCK_PROBES {
-            let before = player.now_us();
-            let remote = self.probe()?;
-            let rtt = player.now_us().saturating_sub(before);
-            if rtt < best.0 {
-                best = (rtt, i128::from(remote) - i128::from(before + rtt / 2));
-            }
+struct SessionSong {
+    project: Project,
+    bytes: Vec<u8>,
+    tracks: Vec<Track>,
+    loop_length_us: u64,
+}
+
+impl SessionSong {
+    fn new(project: Project) -> Result<Self> {
+        let song_bytes = serde_json::to_vec(&project)?;
+        if song_bytes.len() as u64 > config::MAX_PROJECT_FILE_BYTES {
+            return Err("Song exceeds project size limit".into());
         }
-        Ok(best.1)
+        let loop_length_us = project.settings.length_samples(1_000_000) as u64;
+        let tracks = project
+            .tracks
+            .iter()
+            .map(|track| {
+                let slot = project
+                    .instruments
+                    .iter()
+                    .find(|slot| slot.id == track.instrument_id)
+                    .ok_or("Track references an unknown instrument")?;
+                Ok(Track {
+                    id: track.id,
+                    kind: slot.kind.instrument_type(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if tracks.is_empty() {
+            return Err("A session needs at least one track".into());
+        }
+        Ok(Self {
+            project,
+            bytes: song_bytes,
+            tracks,
+            loop_length_us,
+        })
     }
 }
 
 pub(crate) struct Conductor {
-    mode: Schedule,
     listener: TcpListener,
     peers: Vec<Peer>,
+    song: SessionSong,
+    next_song: Option<SessionSong>,
+    epoch: Instant,
+    schedule: Schedule,
+    playback_start_us: Option<u64>,
+    // A connected peer becomes active only after audio confirms the handoff.
+    active_ids: Vec<u8>,
+    names: std::collections::BTreeMap<u8, CharacterName>,
+    scheduled_handoff: Option<Handoff>,
+    needs_assignment: bool,
+    next_heartbeat: Instant,
 }
+
 impl Conductor {
-    pub(crate) fn new(address: SocketAddr, mode: Schedule) -> Result<Self> {
+    pub(crate) fn new(address: SocketAddr, schedule: Schedule, project: Project) -> Result<Self> {
         let listener = TcpListener::bind(address)?;
         listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
-            mode,
-            peers: vec![],
+            schedule,
+            song: SessionSong::new(project)?,
+            next_song: None,
+            epoch: Instant::now(),
+            peers: Vec::new(),
+            active_ids: Vec::new(),
+            names: Default::default(),
+            next_heartbeat: Instant::now(),
+            scheduled_handoff: None,
+            playback_start_us: None,
+            needs_assignment: false,
         })
     }
 
-    pub(crate) fn host(&mut self, project: &Project) -> Result<()> {
-        let song = serde_json::to_vec(project)?;
-        if song.len() as u64 > config::MAX_PROJECT_FILE_BYTES {
-            return Err("Song exceeds project size limit".into());
-        }
-        let player = PreparedPlayer::new(project, None)?;
-        let tracks: Vec<_> = project.tracks.iter().map(|t| t.id).collect();
+    pub(crate) fn host(mut self, local_player: TcpStream) -> Result<()> {
+        self.accept_connection(local_player)?;
+        self.update_assignments()?;
         println!("Listening on {}", self.listener.local_addr()?);
-        println!("Player 1 assigned tracks {tracks:?}. Press Enter to play.");
-        let (send, input) = mpsc::channel();
-        thread::spawn(move || {
-            loop {
-                let mut line = String::new();
-                if !matches!(io::stdin().read_line(&mut line), Ok(n) if n > 0)
-                    || send.send(()).is_err()
-                {
-                    break;
-                }
-            }
-        });
-        let mut origin = None;
-        let mut staged = None;
-        let mut active = Vec::<u8>::new();
-        let mut pending: Option<(u64, Vec<u8>)> = None;
-        let mut membership_changed = false;
-        let mut next_probe = Instant::now();
-        let loop_us = (project.settings.length_samples(player.sample_rate) as f64 * 1e6
-            / f64::from(player.sample_rate))
-        .round() as u64;
+        println!("Press Enter to play.");
+        let input = enter_key_events();
         loop {
             match input.try_recv() {
-                Ok(()) if origin.is_none() => {
-                    let count = self.peers.len();
-                    let start = self.schedule(&player, staged.take(), None, loop_us, project)?;
-                    player.play_at(start);
-                    player.confirm_start()?;
-                    membership_changed |= count != self.peers.len();
-                    origin = Some(start);
-                    if !self.peers.is_empty() {
-                        pending = Some((start, self.peers.iter().map(|p| p.id).collect()));
-                    }
-                    println!("Playing. Press Enter to end the session.");
-                }
-                Ok(()) | Err(mpsc::TryRecvError::Disconnected) => break,
-                Err(mpsc::TryRecvError::Empty) => {}
+                Ok(()) if self.playback_start_us.is_none() => self.start_playback()?,
+                Ok(()) | Err(TryRecvError::Disconnected) => break,
+                Err(TryRecvError::Empty) => {}
             }
-            if Instant::now() >= next_probe {
-                let count = self.peers.len();
-                self.peers.retain_mut(|peer| match peer.probe() {
-                    Ok(_) => true,
-                    Err(error) => {
-                        eprintln!(
-                            "Player {} disconnected: {error}. Leave scheduled ({}).",
-                            peer.id,
-                            self.mode.label()
-                        );
-                        false
-                    }
-                });
-                membership_changed |= count != self.peers.len();
-                next_probe = Instant::now() + Duration::from_secs(1);
-            }
-            {
-                match self.listener.accept() {
-                    Ok((stream, _)) => {
-                        stream.set_nonblocking(false)?;
-                        stream.set_nodelay(true)?;
-                        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-                        stream.set_write_timeout(Some(Duration::from_secs(10)))?;
-                        if let Err(error) = self.welcome(
-                            stream,
-                            &song,
-                            &active,
-                            pending.as_ref().map_or(&[], |(_, ids)| ids.as_slice()),
-                        ) {
-                            eprintln!("Join failed: {error}");
-                            continue;
-                        }
-                        membership_changed = true;
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-                    Err(e) => return Err(e.into()),
-                }
-                if let Some((time, ids)) = &pending
-                    && player.now_us() >= *time
-                    && player.applied(*time)
-                {
-                    let mut applied = true;
-                    self.peers.retain_mut(|peer| {
-                        if !ids.contains(&peer.id) {
-                            return true;
-                        }
-                        let mut answer = [0];
-                        if let Err(e) = peer
-                            .stream
-                            .write_all(b"C")
-                            .and_then(|_| peer.stream.read_exact(&mut answer))
-                        {
-                            eprintln!(
-                                "Player {} disconnected: {e}. Leave scheduled ({})",
-                                peer.id,
-                                self.mode.label()
-                            );
-                            membership_changed = true;
-                            return false;
-                        }
-                        applied &= answer[0] == 1;
-                        true
-                    });
-                    if applied {
-                        let present: Vec<_> = ids
-                            .iter()
-                            .copied()
-                            .filter(|id| self.peers.iter().any(|p| p.id == *id))
-                            .collect();
-                        for id in present.iter().filter(|id| !active.contains(id)) {
-                            println!("Player {id} joined playback.");
-                        }
-                        for id in active.iter().filter(|id| !present.contains(id)) {
-                            println!("Player {id} left playback; parts reassigned.");
-                        }
-                        active = present;
-                        pending = None;
-                    }
-                }
-                if membership_changed && pending.is_none() {
-                    staged = Some(self.redistribute(project, &tracks, &player)?);
-                    membership_changed = false;
-                    if origin.is_some() {
-                        let count = self.peers.len();
-                        let time =
-                            self.schedule(&player, staged.take(), origin, loop_us, project)?;
-                        pending = Some((time, self.peers.iter().map(|p| p.id).collect()));
-                        membership_changed = count != self.peers.len();
-                    }
-                }
-            }
+            self.check_connections()?;
+            self.accept_bandmate()?;
+            self.confirm_handoff()?;
+            self.apply_song_change()?;
+            self.update_assignments()?;
             thread::sleep(Duration::from_millis(10));
         }
         for peer in &mut self.peers {
-            if let Err(error) = peer.stream.write_all(b"E") {
-                eprintln!("Player {} disconnected during shutdown: {error}", peer.id);
+            if let Err(error) = peer.end_session() {
+                eprintln!("{} disconnected during shutdown: {error}", peer.name);
             }
         }
         Ok(())
     }
 
-    fn welcome(
-        &mut self,
-        mut stream: TcpStream,
-        song: &[u8],
-        active: &[u8],
-        pending: &[u8],
-    ) -> Result<()> {
-        let id = (2..=u8::MAX)
-            .find(|id| {
-                !active.contains(id)
-                    && !pending.contains(id)
-                    && self.peers.iter().all(|peer| peer.id != *id)
-            })
+    fn start_playback(&mut self) -> Result<()> {
+        let start = self.schedule_playback(None)?;
+        self.playback_start_us = Some(start);
+        println!("Playback scheduled. Press Enter to end the session.");
+        Ok(())
+    }
+
+    fn check_connections(&mut self) -> Result<()> {
+        if Instant::now() >= self.next_heartbeat {
+            self.contact_peers("heartbeat", |peer| peer.read_clock().map(|_| ()))?;
+            self.next_heartbeat = Instant::now() + Duration::from_secs(1);
+        }
+        Ok(())
+    }
+
+    fn accept_bandmate(&mut self) -> Result<()> {
+        match self.listener.accept() {
+            Ok((stream, _)) => {
+                if let Err(error) = self.accept_connection(stream) {
+                    eprintln!("Connection failed: {error}");
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) => return Err(error.into()),
+        }
+        Ok(())
+    }
+
+    fn accept_connection(&mut self, mut stream: TcpStream) -> Result<()> {
+        stream.set_nonblocking(false)?;
+        stream.set_nodelay(true)?;
+        let timeout = Some(Duration::from_secs(10));
+        stream.set_read_timeout(timeout)?;
+        stream.set_write_timeout(timeout)?;
+        let mut greeting = [0; 6];
+        stream.read_exact(&mut greeting)?;
+        match &greeting {
+            crate::protocol::HELLO => self.welcome_bandmate(stream),
+            crate::song_change::GREETING => {
+                let name = crate::song_change::read_name(&mut stream)?;
+                let result = self.queue_song(&name);
+                crate::song_change::reply(&mut stream, result)?;
+                Ok(())
+            }
+            _ => Err("Unknown session greeting or incompatible figurine version".into()),
+        }
+    }
+
+    fn queue_song(&mut self, name: &str) -> Result<()> {
+        if self.next_song.is_some() {
+            return Err("A song change is already queued".into());
+        }
+        let path = crate::song_change::project_path(name)?;
+        let project = Project::read(&path).map_err(|e| format!("Could not load {name}: {e}"))?;
+        self.next_song = Some(SessionSong::new(project)?);
+        println!("Song change queued: {name}.");
+        Ok(())
+    }
+
+    fn apply_song_change(&mut self) -> Result<()> {
+        if self.scheduled_handoff.is_some() {
+            return Ok(());
+        }
+        let Some(next) = self.next_song.take() else {
+            return Ok(());
+        };
+        self.contact_peers("song change", |peer| peer.replace_song(&next.bytes))?;
+        let previous = std::mem::replace(&mut self.song, next);
+        self.needs_assignment = true;
+        self.prepare_until_ready()?;
+        if self.playback_start_us.is_some() {
+            let start = self.schedule_playback(Some(&previous))?;
+            self.playback_start_us = Some(start);
+        }
+        Ok(())
+    }
+
+    fn welcome_bandmate(&mut self, stream: TcpStream) -> Result<()> {
+        let id = (HOST_PLAYER_ID..=u8::MAX)
+            .find(|id| !self.id_in_use(*id))
             .ok_or("Player ID limit reached")?;
-        protocol::expect(&mut stream, b"HELLO\n")?;
-        stream.write_all(b"WELCOME\n")?;
-        stream.write_all(&[id])?;
+        let used_names = self
+            .names
+            .iter()
+            .filter(|(id, _)| self.id_in_use(**id))
+            .map(|(_, name)| *name);
+        let mut peer = Peer::welcome(stream, id, used_names)?;
+        self.names.insert(id, peer.name);
         println!(
-            "Player {id} connected; join scheduled ({}).",
-            self.mode.label()
+            "{} connected; join scheduled ({}).",
+            peer.name,
+            self.schedule.label()
         );
-        protocol::send_song(&mut stream, song)?;
-        self.peers.push(Peer { id, stream });
+        peer.send_song(&self.song.bytes)?;
+        self.peers.push(peer);
+        self.needs_assignment = true;
         Ok(())
     }
 
-    fn redistribute(
+    fn id_in_use(&self, id: u8) -> bool {
+        self.peers.iter().any(|peer| peer.id == id)
+            || self.active_ids.contains(&id)
+            || self
+                .scheduled_handoff
+                .as_ref()
+                .is_some_and(|handoff| handoff.peer_ids.contains(&id))
+    }
+
+    // Membership can change during any request. Keep the survivors and arrange
+    // another distribution once the current handoff has finished.
+    fn contact_peers(
         &mut self,
-        project: &Project,
-        tracks: &[u8],
-        player: &PreparedPlayer,
-    ) -> Result<Box<LiveEngine>> {
-        loop {
-            let ids: Vec<_> = std::iter::once(1)
-                .chain(self.peers.iter().map(|p| p.id))
-                .collect();
-            let parts = Assignment::distribute(tracks, &ids)?;
-            let own = player.prepare_part(project, &parts[0].track_ids)?;
-            for part in &parts {
-                println!(
-                    "Player {} assigned tracks {:?}",
-                    part.player_id, part.track_ids
+        operation: &str,
+        mut request: impl FnMut(&mut Peer) -> io::Result<()>,
+    ) -> Result<()> {
+        let mut local_error = None;
+        let previous_count = self.peers.len();
+        self.peers.retain_mut(|peer| match request(peer) {
+            Ok(()) => true,
+            Err(error) if peer.id == HOST_PLAYER_ID => {
+                local_error = Some(format!("Local player failed during {operation}: {error}"));
+                false
+            }
+            Err(error) => {
+                eprintln!(
+                    "{} disconnected during {operation}: {error}. Leave scheduled ({}).",
+                    peer.name,
+                    self.schedule.label()
                 );
+                false
             }
-            let mut parts = parts[1..].iter();
-            let count = self.peers.len();
-            self.peers.retain_mut(|peer| {
-                let part = parts.next().expect("one assignment per peer");
-                let sent = peer
-                    .stream
-                    .write_all(b"A")
-                    .and_then(|_| protocol::send_tracks(&mut peer.stream, &part.track_ids))
-                    .and_then(|_| protocol::expect(&mut peer.stream, b"READY\n"));
-                if let Err(error) = sent {
-                    eprintln!(
-                        "Player {} disconnected during assignment: {error}. Leave scheduled ({}).",
-                        peer.id,
-                        self.mode.label()
-                    );
-                    return false;
-                }
-                true
-            });
-            if count == self.peers.len() {
-                return Ok(own);
-            }
+        });
+        self.needs_assignment |= self.peers.len() != previous_count;
+        match local_error {
+            Some(error) => Err(error.into()),
+            None => Ok(()),
         }
     }
 
-    fn schedule(
-        &mut self,
-        player: &PreparedPlayer,
-        next: Option<Box<LiveEngine>>,
-        origin: Option<u64>,
-        loop_us: u64,
-        project: &Project,
-    ) -> Result<u64> {
-        let mut offsets = Vec::new();
-        self.peers
-            .retain_mut(|peer| match peer.clock_offset(player) {
-                Ok(offset) => {
-                    offsets.push(offset);
-                    true
-                }
-                Err(error) => {
-                    eprintln!(
-                        "Player {} disconnected during clock sync: {error}. Leave scheduled ({}).",
-                        peer.id,
-                        self.mode.label()
-                    );
-                    false
-                }
-            });
-        let earliest = player.now_us() + 500_000;
-        let (time, beat) = origin.map_or((earliest, 0.0), |first| {
-            self.mode.handoff(project, first, earliest, loop_us)
-        });
+    fn update_assignments(&mut self) -> Result<()> {
+        if self.scheduled_handoff.is_some() || !self.needs_assignment {
+            return Ok(());
+        }
+        self.prepare_until_ready()?;
+        if self.playback_start_us.is_some() {
+            self.schedule_playback(None)?;
+        }
+        Ok(())
+    }
+
+    fn prepare_until_ready(&mut self) -> Result<()> {
+        while self.needs_assignment {
+            self.needs_assignment = false;
+            self.prepare_assignments()?;
+        }
+        Ok(())
+    }
+
+    fn prepare_assignments(&mut self) -> Result<()> {
+        let requests: Vec<_> = self
+            .peers
+            .iter()
+            .map(|peer| (peer.id, peer.preference))
+            .collect();
+        let parts = Assignment::distribute(&self.song.tracks, &requests)?;
+        println!(
+            "{}",
+            crate::assignment_log::table(&self.song.project, &parts, |id| {
+                let peer = self
+                    .peers
+                    .iter()
+                    .find(|peer| peer.id == id)
+                    .expect("assigned player is connected");
+                (peer.name, peer.instruments)
+            })
+        );
+        let mut assignments = parts.into_iter();
+        self.contact_peers("assignment", |peer| {
+            let part = assignments
+                .next()
+                .expect("one assignment per connected peer");
+            debug_assert_eq!(part.player_id, peer.id);
+            peer.assign_tracks(part.track_ids)
+        })
+    }
+
+    fn schedule_playback(&mut self, previous_song: Option<&SessionSong>) -> Result<u64> {
+        let epoch = self.epoch;
+        self.contact_peers("clock sync", |peer| peer.sync_clock(epoch))?;
+        let earliest = (self.epoch.elapsed().as_micros() as u64) + SCHEDULE_LEAD_US;
+        let (schedule, timing_song) = match previous_song {
+            Some(outgoing) => (Schedule::LoopBoundary, outgoing),
+            None => (self.schedule, &self.song),
+        };
+        let (time, beat) = match self.playback_start_us {
+            Some(start) => schedule.handoff(
+                &timing_song.project,
+                start,
+                earliest,
+                timing_song.loop_length_us,
+            ),
+            None => (earliest, 0.0),
+        };
         println!(
             "Handoff scheduled ({}) at loop beat {beat:.3} (zero-based), in {} ms.",
-            self.mode.label(),
-            time.saturating_sub(player.now_us()) / 1000
+            schedule.label(),
+            time.saturating_sub(self.epoch.elapsed().as_micros() as u64) / 1000
         );
-        let mut offsets = offsets.into_iter();
-        self.peers.retain_mut(|peer| {
-            let offset = offsets.next().expect("one clock offset per peer");
-            let local = (i128::from(time) + offset) as u64;
-            if let Err(error) = peer
-                .stream
-                .write_all(b"P")
-                .and_then(|_| peer.stream.write_all(&local.to_be_bytes()))
-                .and_then(|_| peer.stream.write_all(&beat.to_bits().to_be_bytes()))
-            {
-                eprintln!(
-                    "Player {} disconnected during scheduling: {error}. Leave scheduled ({}).",
-                    peer.id,
-                    self.mode.label()
-                );
-                return false;
-            }
-            true
+        self.contact_peers("scheduling", |peer| peer.schedule(time, beat))?;
+        self.scheduled_handoff = Some(Handoff {
+            time_us: time,
+            peer_ids: self.peers.iter().map(|p| p.id).collect(),
         });
-        if let Some(mut engine) = next {
-            engine.start_at_beat(beat);
-            player.switch_at(time, engine)?;
-        }
         Ok(time)
     }
+
+    fn confirm_handoff(&mut self) -> Result<()> {
+        let now = self.epoch.elapsed().as_micros() as u64;
+        let Some(handoff) = self
+            .scheduled_handoff
+            .take_if(|handoff| now >= handoff.time_us)
+        else {
+            return Ok(());
+        };
+        let mut all_applied = true;
+        self.contact_peers("handoff confirmation", |peer| {
+            if handoff.peer_ids.contains(&peer.id) {
+                let applied = peer.applied_assignment()?;
+                if !applied && now - handoff.time_us > HANDOFF_TIMEOUT_US {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "Audio callback missed handoff",
+                    ));
+                }
+                all_applied &= applied;
+            }
+            Ok(())
+        })?;
+        if all_applied {
+            let present = self
+                .peers
+                .iter()
+                .map(|peer| peer.id)
+                .filter(|id| handoff.peer_ids.contains(id))
+                .collect();
+            self.report_membership(present);
+        } else {
+            self.scheduled_handoff = Some(handoff);
+        }
+        Ok(())
+    }
+
+    fn report_membership(&mut self, present: Vec<u8>) {
+        for id in present.iter().filter(|id| !self.active_ids.contains(id)) {
+            println!("{} joined playback.", self.names[id]);
+        }
+        for id in self.active_ids.iter().filter(|id| !present.contains(id)) {
+            println!("{} left playback; parts reassigned.", self.names[id]);
+        }
+        self.active_ids = present;
+    }
+}
+
+fn enter_key_events() -> Receiver<()> {
+    let (sender, input) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if !matches!(io::stdin().read_line(&mut line), Ok(n) if n > 0)
+                || sender.send(()).is_err()
+            {
+                break;
+            }
+        }
+    });
+    input
 }

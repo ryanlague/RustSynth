@@ -131,7 +131,8 @@ fn loop_track_controls(
     }
 }
 
-type NamedSynth = crate::project::ProjectSynth;
+use crate::presets::InstrumentKind;
+use crate::synth_ui::NamedSynth;
 
 type SaveReply = Result<Box<crate::project::Project>, String>;
 struct SynthTrace {
@@ -208,6 +209,7 @@ impl SynthApp {
             synths: vec![NamedSynth {
                 id: 1,
                 name: "Synth 1".into(),
+                kind: InstrumentKind::Keys,
                 settings: SynthSettings {
                     amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
                     octave_shift: 0,
@@ -221,8 +223,8 @@ impl SynthApp {
             inputs: default_inputs(),
             selected_synth: 1,
             selected_track: None,
-            mixer_path: "saved_mixers/default.mixer.json".into(),
-            project_path: "saved_projects/recording.rustsynth.json".into(),
+            mixer_path: "data/preset_mixers/default.mixer.json".into(),
+            project_path: crate::project::Project::default_path("recording"),
             project_message: String::new(),
             project_error: false,
             pending_save: None,
@@ -294,15 +296,19 @@ impl SynthApp {
             settings: self.loop_settings,
             click_enabled: self.loop_status.click_enabled,
             click_solo: self.loop_status.click_solo,
-            selected_synth: self.selected_synth,
-            synths: self.synths.clone(),
+            selected_instrument: self.selected_synth,
+            instruments: self
+                .synths
+                .iter()
+                .map(NamedSynth::project_instrument)
+                .collect(),
             tracks: self
                 .loop_monitor
                 .read_tracks()
                 .iter()
                 .map(|t| ProjectTrack {
                     id: t.id,
-                    synth_id: t.synth_id,
+                    instrument_id: t.synth_id,
                     input: t.input,
                     muted: t.muted,
                     solo: t.solo,
@@ -356,10 +362,14 @@ impl SynthApp {
         self.selected_track = None;
         self.loop_monitor.replace_tracks(&project);
         self.loop_settings = project.settings;
-        self.selected_synth = project.selected_synth;
+        self.selected_synth = project.selected_instrument;
         self.note_routes = project.resolved_note_routes();
         self.inputs = project.resolved_inputs();
-        self.synths = project.synths;
+        self.synths = project
+            .instruments
+            .into_iter()
+            .map(NamedSynth::from)
+            .collect();
         self.synth_traces.clear();
         self.mixer.load(mixer_config, channels);
         self.pending_load = Some(receiver);
@@ -481,7 +491,13 @@ impl SynthApp {
             self.project_message = "Cannot add synth: all 255 synth IDs are in use.".into();
             return;
         };
-        let settings = self.selected_settings();
+        let selected = self
+            .synths
+            .iter()
+            .find(|s| s.id == self.selected_synth)
+            .expect("selected synth exists");
+        let settings = selected.settings;
+        let kind = selected.kind;
         let mut instrument = Instrument::new(id, settings);
         let scope = Oscilloscope::new(self.loop_status.sample_rate);
         self.loop_monitor.register_scope(id, scope.clone());
@@ -489,6 +505,7 @@ impl SynthApp {
         self.synths.push(NamedSynth {
             id,
             name: format!("Synth {id}"),
+            kind,
             settings,
         });
         self.send_event(SynthEvent::AddSynth(instrument));
@@ -1681,6 +1698,7 @@ mod tests {
             .map(|id| NamedSynth {
                 id,
                 name: format!("Synth {id}"),
+                kind: InstrumentKind::Keys,
                 settings,
             })
             .collect();
@@ -1707,7 +1725,7 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("rustsynth-ui-load-{}.json", std::process::id()));
         let project = serde_json::json!({
-            "version":config::PROJECT_FORMAT_VERSION,"sample_rate":48000,"settings":{"bpm":160.0,"beats":16},
+            "version":1,"sample_rate":48000,"settings":{"bpm":160.0,"beats":16},
             "click_enabled":false,"selected_synth":7,
             "synths":[{"id":7,"name":"Loaded bass","settings":{
                 "waveform":"Sine","mode":"Polyphonic","octave_shift":-2,
@@ -1806,7 +1824,7 @@ mod tests {
         let output = draw(&mut app, &ctx, vec![key(Key::A, true)]);
         text_position(&output, "Save project");
         text_position(&output, "Load project");
-        assert_eq!(app.project_path, "saved_projects/recording.rustsynth.json");
+        assert_eq!(app.project_path, "data/projects/recording.rustsynth.json");
         assert!(receiver.try_recv().is_err());
         draw(&mut app, &ctx, vec![key(Key::Escape, true)]);
         assert!(!app.show_project);
@@ -1986,6 +2004,35 @@ mod tests {
         let output = draw(&mut app, &ctx, vec![]);
         text_position(&output, "Octave shift");
         text_position(&output, "Custom");
+    }
+
+    #[test]
+    fn changing_the_live_sound_preserves_the_saved_vocal_role() {
+        let (sender, _receiver) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(48_000),
+            Adsr::default(),
+        );
+        app.synth_expanded = true;
+        let ctx = egui::Context::default();
+        draw(&mut app, &ctx, vec![]);
+        let output = draw(&mut app, &ctx, vec![]);
+        click(
+            &mut app,
+            &ctx,
+            text_position(&output, "Instrument · Sine keys"),
+        );
+        let output = draw(&mut app, &ctx, vec![]);
+        click(&mut app, &ctx, text_position(&output, "Ooh voice"));
+        let voice = InstrumentKind::OohVoice.preset();
+        assert_eq!(app.selected_settings(), voice.settings);
+        app.apply_preset(InstrumentKind::Guitar.preset());
+        let saved = app.synths[0].project_instrument();
+        assert_eq!(saved.kind, InstrumentKind::OohVoice);
+        assert_eq!(NamedSynth::from(saved).settings, voice.settings);
     }
 
     #[test]

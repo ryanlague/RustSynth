@@ -1,9 +1,9 @@
 {
-  "version": 1,
+  "version": 2,
   "note_routes": [
     {
       "input": 1,
-      "synth_id": 5
+      "instrument_id": 5
     }
   ],
   "inputs": [
@@ -20,132 +20,55 @@
   },
   "click_enabled": false,
   "click_solo": false,
-  "selected_synth": 6,
-  "synths": [
+  "selected_instrument": 6,
+  "instruments": [
     {
       "id": 1,
       "name": "Kick",
-      "settings": {
-        "amplitude": 0.5,
-        "waveform": "Kick",
-        "mode": "Polyphonic",
-        "env": {
-          "attack_sec": 0.001,
-          "decay_sec": 0.32,
-          "sustain_level": 0.0,
-          "release_sec": 0.12
-        },
-        "octave_shift": -2
-      }
+      "kind": "kick"
     },
     {
       "id": 2,
       "name": "Snare",
-      "settings": {
-        "amplitude": 0.5,
-        "waveform": "WhiteNoise",
-        "mode": "Polyphonic",
-        "env": {
-          "attack_sec": 0.001,
-          "decay_sec": 0.16,
-          "sustain_level": 0.0,
-          "release_sec": 0.04
-        },
-        "octave_shift": 0
-      }
+      "kind": "snare"
     },
     {
       "id": 3,
       "name": "HH",
-      "settings": {
-        "amplitude": 0.5,
-        "waveform": "WhiteNoise",
-        "mode": "Polyphonic",
-        "env": {
-          "attack_sec": 0.0,
-          "decay_sec": 0.04,
-          "sustain_level": 0.0,
-          "release_sec": 0.01
-        },
-        "octave_shift": 0
-      }
+      "kind": "hi_hat"
     },
     {
       "id": 4,
       "name": "Bass",
-      "settings": {
-        "amplitude": 0.5,
-        "waveform": "Sawtooth",
-        "mode": "Monophonic",
-        "env": {
-          "attack_sec": 0.004,
-          "decay_sec": 0.18,
-          "sustain_level": 0.55,
-          "release_sec": 0.1
-        },
-        "octave_shift": -2
-      }
+      "kind": "bass"
     },
     {
       "id": 5,
       "name": "Guitar",
-      "settings": {
-        "amplitude": 0.5,
-        "waveform": "Triangle",
-        "mode": "Polyphonic",
-        "env": {
-          "attack_sec": 0.001,
-          "decay_sec": 0.22,
-          "sustain_level": 0.0,
-          "release_sec": 0.08
-        },
-        "octave_shift": 0
-      }
+      "kind": "guitar"
     },
     {
       "id": 6,
       "name": "Lead",
-      "settings": {
-        "amplitude": 0.5,
-        "waveform": "Square",
-        "mode": "Legato",
-        "env": {
-          "attack_sec": 0.008,
-          "decay_sec": 0.12,
-          "sustain_level": 0.65,
-          "release_sec": 0.16
-        },
-        "octave_shift": 1
-      }
+      "kind": "lead"
     },
     {
       "id": 7,
       "name": "Pad",
-      "settings": {
-        "amplitude": 0.5,
-        "waveform": "Sine",
-        "mode": "Polyphonic",
-        "env": {
-          "attack_sec": 0.45,
-          "decay_sec": 0.5,
-          "sustain_level": 0.75,
-          "release_sec": 1.1
-        },
-        "octave_shift": 0
-      }
+      "kind": "pad"
     }
   ],
   "tracks": [
     {
       "id": 1,
-      "synth_id": 1,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 1.0,
+      "instrument_id": 1,
       "events": [
         {
-          "position_beats": 0.02844444444444444,
+          "position_beats": 0.0,
           "event": {
             "On": {
               "id": 60,
@@ -154,7 +77,7 @@
           }
         },
         {
-          "position_beats": 0.256,
+          "position_beats": 0.25,
           "event": {
             "Off": {
               "id": 60
@@ -162,7 +85,7 @@
           }
         },
         {
-          "position_beats": 0.512,
+          "position_beats": 0.5,
           "event": {
             "On": {
               "id": 60,
@@ -171,7 +94,7 @@
           }
         },
         {
-          "position_beats": 0.768,
+          "position_beats": 0.75,
           "event": {
             "Off": {
               "id": 60
@@ -179,7 +102,7 @@
           }
         },
         {
-          "position_beats": 2.0195555555555553,
+          "position_beats": 2.0,
           "event": {
             "On": {
               "id": 60,
@@ -188,7 +111,7 @@
           }
         },
         {
-          "position_beats": 2.2186666666666666,
+          "position_beats": 2.25,
           "event": {
             "Off": {
               "id": 60
@@ -196,7 +119,7 @@
           }
         },
         {
-          "position_beats": 2.531555555555556,
+          "position_beats": 2.5,
           "event": {
             "On": {
               "id": 60,
@@ -205,7 +128,7 @@
           }
         },
         {
-          "position_beats": 2.8160000000000003,
+          "position_beats": 2.75,
           "event": {
             "Off": {
               "id": 60
@@ -213,7 +136,7 @@
           }
         },
         {
-          "position_beats": 4.039111111111111,
+          "position_beats": 4.0,
           "event": {
             "On": {
               "id": 60,
@@ -222,7 +145,7 @@
           }
         },
         {
-          "position_beats": 4.238222222222222,
+          "position_beats": 4.25,
           "event": {
             "Off": {
               "id": 60
@@ -230,7 +153,7 @@
           }
         },
         {
-          "position_beats": 4.494222222222222,
+          "position_beats": 4.5,
           "event": {
             "On": {
               "id": 60,
@@ -239,7 +162,7 @@
           }
         },
         {
-          "position_beats": 4.778666666666667,
+          "position_beats": 4.75,
           "event": {
             "Off": {
               "id": 60
@@ -247,7 +170,7 @@
           }
         },
         {
-          "position_beats": 6.001777777777778,
+          "position_beats": 6.0,
           "event": {
             "On": {
               "id": 60,
@@ -256,7 +179,7 @@
           }
         },
         {
-          "position_beats": 6.200888888888889,
+          "position_beats": 6.25,
           "event": {
             "Off": {
               "id": 60
@@ -264,7 +187,7 @@
           }
         },
         {
-          "position_beats": 6.513777777777778,
+          "position_beats": 6.5,
           "event": {
             "On": {
               "id": 60,
@@ -273,7 +196,7 @@
           }
         },
         {
-          "position_beats": 6.826666666666667,
+          "position_beats": 6.75,
           "event": {
             "Off": {
               "id": 60
@@ -281,7 +204,7 @@
           }
         },
         {
-          "position_beats": 7.935999999999999,
+          "position_beats": 8.0,
           "event": {
             "On": {
               "id": 60,
@@ -290,7 +213,7 @@
           }
         },
         {
-          "position_beats": 8.192,
+          "position_beats": 8.25,
           "event": {
             "Off": {
               "id": 60
@@ -298,7 +221,7 @@
           }
         },
         {
-          "position_beats": 8.504888888888889,
+          "position_beats": 8.5,
           "event": {
             "On": {
               "id": 60,
@@ -307,7 +230,7 @@
           }
         },
         {
-          "position_beats": 8.817777777777776,
+          "position_beats": 8.75,
           "event": {
             "Off": {
               "id": 60
@@ -315,7 +238,7 @@
           }
         },
         {
-          "position_beats": 9.984000000000002,
+          "position_beats": 10.0,
           "event": {
             "On": {
               "id": 60,
@@ -324,7 +247,7 @@
           }
         },
         {
-          "position_beats": 10.211555555555556,
+          "position_beats": 10.25,
           "event": {
             "Off": {
               "id": 60
@@ -332,7 +255,7 @@
           }
         },
         {
-          "position_beats": 10.496,
+          "position_beats": 10.5,
           "event": {
             "On": {
               "id": 60,
@@ -341,7 +264,7 @@
           }
         },
         {
-          "position_beats": 10.837333333333332,
+          "position_beats": 10.75,
           "event": {
             "Off": {
               "id": 60
@@ -349,7 +272,7 @@
           }
         },
         {
-          "position_beats": 11.946666666666667,
+          "position_beats": 12.0,
           "event": {
             "On": {
               "id": 60,
@@ -358,7 +281,7 @@
           }
         },
         {
-          "position_beats": 12.202666666666666,
+          "position_beats": 12.25,
           "event": {
             "Off": {
               "id": 60
@@ -366,7 +289,7 @@
           }
         },
         {
-          "position_beats": 12.515555555555556,
+          "position_beats": 12.5,
           "event": {
             "On": {
               "id": 60,
@@ -375,7 +298,7 @@
           }
         },
         {
-          "position_beats": 12.856888888888893,
+          "position_beats": 12.75,
           "event": {
             "Off": {
               "id": 60
@@ -383,7 +306,7 @@
           }
         },
         {
-          "position_beats": 13.994666666666667,
+          "position_beats": 14.0,
           "event": {
             "On": {
               "id": 60,
@@ -392,7 +315,7 @@
           }
         },
         {
-          "position_beats": 14.250666666666667,
+          "position_beats": 14.25,
           "event": {
             "Off": {
               "id": 60
@@ -400,7 +323,7 @@
           }
         },
         {
-          "position_beats": 14.563555555555554,
+          "position_beats": 14.5,
           "event": {
             "On": {
               "id": 60,
@@ -409,7 +332,7 @@
           }
         },
         {
-          "position_beats": 14.904888888888888,
+          "position_beats": 14.75,
           "event": {
             "Off": {
               "id": 60
@@ -420,14 +343,14 @@
     },
     {
       "id": 2,
-      "synth_id": 2,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.81,
+      "instrument_id": 2,
       "events": [
         {
-          "position_beats": 1.1093333333333333,
+          "position_beats": 1.0,
           "event": {
             "On": {
               "id": 60,
@@ -436,7 +359,7 @@
           }
         },
         {
-          "position_beats": 1.3653333333333333,
+          "position_beats": 1.25,
           "event": {
             "Off": {
               "id": 60
@@ -444,7 +367,7 @@
           }
         },
         {
-          "position_beats": 3.015111111111111,
+          "position_beats": 3.0,
           "event": {
             "On": {
               "id": 60,
@@ -453,7 +376,7 @@
           }
         },
         {
-          "position_beats": 3.271111111111111,
+          "position_beats": 3.25,
           "event": {
             "Off": {
               "id": 60
@@ -461,7 +384,7 @@
           }
         },
         {
-          "position_beats": 5.063111111111112,
+          "position_beats": 5.0,
           "event": {
             "On": {
               "id": 60,
@@ -470,7 +393,7 @@
           }
         },
         {
-          "position_beats": 5.319111111111111,
+          "position_beats": 5.25,
           "event": {
             "Off": {
               "id": 60
@@ -478,7 +401,7 @@
           }
         },
         {
-          "position_beats": 7.054222222222222,
+          "position_beats": 7.0,
           "event": {
             "On": {
               "id": 60,
@@ -487,7 +410,7 @@
           }
         },
         {
-          "position_beats": 7.253333333333334,
+          "position_beats": 7.25,
           "event": {
             "Off": {
               "id": 60
@@ -495,7 +418,7 @@
           }
         },
         {
-          "position_beats": 9.01688888888889,
+          "position_beats": 9.0,
           "event": {
             "On": {
               "id": 60,
@@ -504,7 +427,7 @@
           }
         },
         {
-          "position_beats": 9.244444444444444,
+          "position_beats": 9.25,
           "event": {
             "Off": {
               "id": 60
@@ -512,7 +435,7 @@
           }
         },
         {
-          "position_beats": 11.008,
+          "position_beats": 11.0,
           "event": {
             "On": {
               "id": 60,
@@ -521,7 +444,7 @@
           }
         },
         {
-          "position_beats": 11.264,
+          "position_beats": 11.25,
           "event": {
             "Off": {
               "id": 60
@@ -529,7 +452,7 @@
           }
         },
         {
-          "position_beats": 12.99911111111111,
+          "position_beats": 13.0,
           "event": {
             "On": {
               "id": 60,
@@ -538,7 +461,7 @@
           }
         },
         {
-          "position_beats": 13.226666666666668,
+          "position_beats": 13.25,
           "event": {
             "Off": {
               "id": 60
@@ -546,7 +469,7 @@
           }
         },
         {
-          "position_beats": 15.075555555555557,
+          "position_beats": 15.0,
           "event": {
             "On": {
               "id": 60,
@@ -555,7 +478,7 @@
           }
         },
         {
-          "position_beats": 15.303111111111113,
+          "position_beats": 15.25,
           "event": {
             "Off": {
               "id": 60
@@ -566,14 +489,14 @@
     },
     {
       "id": 3,
-      "synth_id": 3,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.4,
+      "instrument_id": 3,
       "events": [
         {
-          "position_beats": 0.08533333333333333,
+          "position_beats": 0.0,
           "event": {
             "On": {
               "id": 74,
@@ -582,7 +505,7 @@
           }
         },
         {
-          "position_beats": 0.3413333333333333,
+          "position_beats": 0.25,
           "event": {
             "Off": {
               "id": 74
@@ -590,7 +513,7 @@
           }
         },
         {
-          "position_beats": 0.5688888888888889,
+          "position_beats": 0.5,
           "event": {
             "On": {
               "id": 74,
@@ -599,7 +522,7 @@
           }
         },
         {
-          "position_beats": 0.768,
+          "position_beats": 0.75,
           "event": {
             "Off": {
               "id": 74
@@ -607,7 +530,7 @@
           }
         },
         {
-          "position_beats": 1.0524444444444443,
+          "position_beats": 1.0,
           "event": {
             "On": {
               "id": 74,
@@ -616,7 +539,7 @@
           }
         },
         {
-          "position_beats": 1.3368888888888888,
+          "position_beats": 1.25,
           "event": {
             "Off": {
               "id": 74
@@ -624,7 +547,7 @@
           }
         },
         {
-          "position_beats": 1.536,
+          "position_beats": 1.5,
           "event": {
             "On": {
               "id": 74,
@@ -633,7 +556,7 @@
           }
         },
         {
-          "position_beats": 1.7635555555555555,
+          "position_beats": 1.75,
           "event": {
             "Off": {
               "id": 74
@@ -641,7 +564,7 @@
           }
         },
         {
-          "position_beats": 2.0764444444444443,
+          "position_beats": 2.0,
           "event": {
             "On": {
               "id": 74,
@@ -650,7 +573,7 @@
           }
         },
         {
-          "position_beats": 2.332444444444444,
+          "position_beats": 2.25,
           "event": {
             "Off": {
               "id": 74
@@ -658,7 +581,7 @@
           }
         },
         {
-          "position_beats": 2.5884444444444443,
+          "position_beats": 2.5,
           "event": {
             "On": {
               "id": 74,
@@ -667,7 +590,7 @@
           }
         },
         {
-          "position_beats": 2.8160000000000003,
+          "position_beats": 2.75,
           "event": {
             "Off": {
               "id": 74
@@ -675,7 +598,7 @@
           }
         },
         {
-          "position_beats": 3.1004444444444443,
+          "position_beats": 3.0,
           "event": {
             "On": {
               "id": 74,
@@ -684,7 +607,7 @@
           }
         },
         {
-          "position_beats": 3.4133333333333336,
+          "position_beats": 3.25,
           "event": {
             "Off": {
               "id": 74
@@ -692,7 +615,7 @@
           }
         },
         {
-          "position_beats": 3.612444444444444,
+          "position_beats": 3.5,
           "event": {
             "On": {
               "id": 74,
@@ -701,7 +624,7 @@
           }
         },
         {
-          "position_beats": 3.868444444444445,
+          "position_beats": 3.75,
           "event": {
             "Off": {
               "id": 74
@@ -709,7 +632,7 @@
           }
         },
         {
-          "position_beats": 4.096,
+          "position_beats": 4.0,
           "event": {
             "On": {
               "id": 74,
@@ -718,7 +641,7 @@
           }
         },
         {
-          "position_beats": 4.380444444444445,
+          "position_beats": 4.25,
           "event": {
             "Off": {
               "id": 74
@@ -726,7 +649,7 @@
           }
         },
         {
-          "position_beats": 4.6080000000000005,
+          "position_beats": 4.5,
           "event": {
             "On": {
               "id": 74,
@@ -735,7 +658,7 @@
           }
         },
         {
-          "position_beats": 4.807111111111111,
+          "position_beats": 4.75,
           "event": {
             "Off": {
               "id": 74
@@ -743,7 +666,7 @@
           }
         },
         {
-          "position_beats": 5.091555555555556,
+          "position_beats": 5.0,
           "event": {
             "On": {
               "id": 74,
@@ -752,7 +675,7 @@
           }
         },
         {
-          "position_beats": 5.376,
+          "position_beats": 5.25,
           "event": {
             "Off": {
               "id": 74
@@ -760,7 +683,7 @@
           }
         },
         {
-          "position_beats": 5.603555555555555,
+          "position_beats": 5.5,
           "event": {
             "On": {
               "id": 74,
@@ -769,7 +692,7 @@
           }
         },
         {
-          "position_beats": 5.802666666666667,
+          "position_beats": 5.75,
           "event": {
             "Off": {
               "id": 74
@@ -777,7 +700,7 @@
           }
         },
         {
-          "position_beats": 6.115555555555556,
+          "position_beats": 6.0,
           "event": {
             "On": {
               "id": 74,
@@ -786,7 +709,7 @@
           }
         },
         {
-          "position_beats": 6.371555555555556,
+          "position_beats": 6.25,
           "event": {
             "Off": {
               "id": 74
@@ -794,7 +717,7 @@
           }
         },
         {
-          "position_beats": 6.599111111111112,
+          "position_beats": 6.5,
           "event": {
             "On": {
               "id": 74,
@@ -803,7 +726,7 @@
           }
         },
         {
-          "position_beats": 6.826666666666667,
+          "position_beats": 6.75,
           "event": {
             "Off": {
               "id": 74
@@ -811,7 +734,7 @@
           }
         },
         {
-          "position_beats": 7.111111111111111,
+          "position_beats": 7.0,
           "event": {
             "On": {
               "id": 74,
@@ -820,7 +743,7 @@
           }
         },
         {
-          "position_beats": 7.367111111111111,
+          "position_beats": 7.25,
           "event": {
             "Off": {
               "id": 74
@@ -828,7 +751,7 @@
           }
         },
         {
-          "position_beats": 7.594666666666666,
+          "position_beats": 7.5,
           "event": {
             "On": {
               "id": 74,
@@ -837,7 +760,7 @@
           }
         },
         {
-          "position_beats": 7.850666666666666,
+          "position_beats": 7.75,
           "event": {
             "Off": {
               "id": 74
@@ -845,7 +768,7 @@
           }
         },
         {
-          "position_beats": 8.106666666666666,
+          "position_beats": 8.0,
           "event": {
             "On": {
               "id": 74,
@@ -854,7 +777,7 @@
           }
         },
         {
-          "position_beats": 8.362666666666666,
+          "position_beats": 8.25,
           "event": {
             "Off": {
               "id": 74
@@ -862,7 +785,7 @@
           }
         },
         {
-          "position_beats": 8.618666666666666,
+          "position_beats": 8.5,
           "event": {
             "On": {
               "id": 74,
@@ -871,7 +794,7 @@
           }
         },
         {
-          "position_beats": 8.817777777777776,
+          "position_beats": 8.75,
           "event": {
             "Off": {
               "id": 74
@@ -879,7 +802,7 @@
           }
         },
         {
-          "position_beats": 9.102222222222222,
+          "position_beats": 9.0,
           "event": {
             "On": {
               "id": 74,
@@ -888,7 +811,7 @@
           }
         },
         {
-          "position_beats": 9.358222222222222,
+          "position_beats": 9.25,
           "event": {
             "Off": {
               "id": 74
@@ -896,7 +819,7 @@
           }
         },
         {
-          "position_beats": 9.585777777777777,
+          "position_beats": 9.5,
           "event": {
             "On": {
               "id": 74,
@@ -905,7 +828,7 @@
           }
         },
         {
-          "position_beats": 9.813333333333334,
+          "position_beats": 9.75,
           "event": {
             "Off": {
               "id": 74
@@ -913,7 +836,7 @@
           }
         },
         {
-          "position_beats": 10.069333333333333,
+          "position_beats": 10.0,
           "event": {
             "On": {
               "id": 74,
@@ -922,7 +845,7 @@
           }
         },
         {
-          "position_beats": 10.325333333333331,
+          "position_beats": 10.25,
           "event": {
             "Off": {
               "id": 74
@@ -930,7 +853,7 @@
           }
         },
         {
-          "position_beats": 10.581333333333331,
+          "position_beats": 10.5,
           "event": {
             "On": {
               "id": 74,
@@ -939,7 +862,7 @@
           }
         },
         {
-          "position_beats": 10.780444444444443,
+          "position_beats": 10.75,
           "event": {
             "Off": {
               "id": 74
@@ -947,7 +870,7 @@
           }
         },
         {
-          "position_beats": 11.064888888888891,
+          "position_beats": 11.0,
           "event": {
             "On": {
               "id": 74,
@@ -956,7 +879,7 @@
           }
         },
         {
-          "position_beats": 11.32088888888889,
+          "position_beats": 11.25,
           "event": {
             "Off": {
               "id": 74
@@ -964,7 +887,7 @@
           }
         },
         {
-          "position_beats": 11.548444444444444,
+          "position_beats": 11.5,
           "event": {
             "On": {
               "id": 74,
@@ -973,7 +896,7 @@
           }
         },
         {
-          "position_beats": 11.776000000000002,
+          "position_beats": 11.75,
           "event": {
             "Off": {
               "id": 74
@@ -981,7 +904,7 @@
           }
         },
         {
-          "position_beats": 12.060444444444444,
+          "position_beats": 12.0,
           "event": {
             "On": {
               "id": 74,
@@ -990,7 +913,7 @@
           }
         },
         {
-          "position_beats": 12.316444444444445,
+          "position_beats": 12.25,
           "event": {
             "Off": {
               "id": 74
@@ -998,7 +921,7 @@
           }
         },
         {
-          "position_beats": 12.572444444444445,
+          "position_beats": 12.5,
           "event": {
             "On": {
               "id": 74,
@@ -1007,7 +930,7 @@
           }
         },
         {
-          "position_beats": 12.771555555555556,
+          "position_beats": 12.75,
           "event": {
             "Off": {
               "id": 74
@@ -1015,7 +938,7 @@
           }
         },
         {
-          "position_beats": 13.056,
+          "position_beats": 13.0,
           "event": {
             "On": {
               "id": 74,
@@ -1024,7 +947,7 @@
           }
         },
         {
-          "position_beats": 13.283555555555555,
+          "position_beats": 13.25,
           "event": {
             "Off": {
               "id": 74
@@ -1032,7 +955,7 @@
           }
         },
         {
-          "position_beats": 13.568,
+          "position_beats": 13.5,
           "event": {
             "On": {
               "id": 74,
@@ -1041,7 +964,7 @@
           }
         },
         {
-          "position_beats": 13.738666666666669,
+          "position_beats": 13.75,
           "event": {
             "Off": {
               "id": 74
@@ -1049,7 +972,7 @@
           }
         },
         {
-          "position_beats": 14.051555555555554,
+          "position_beats": 14.0,
           "event": {
             "On": {
               "id": 74,
@@ -1058,7 +981,7 @@
           }
         },
         {
-          "position_beats": 14.250666666666667,
+          "position_beats": 14.25,
           "event": {
             "Off": {
               "id": 74
@@ -1066,7 +989,7 @@
           }
         },
         {
-          "position_beats": 14.563555555555554,
+          "position_beats": 14.5,
           "event": {
             "On": {
               "id": 74,
@@ -1075,7 +998,7 @@
           }
         },
         {
-          "position_beats": 14.705777777777778,
+          "position_beats": 14.75,
           "event": {
             "Off": {
               "id": 74
@@ -1083,7 +1006,7 @@
           }
         },
         {
-          "position_beats": 15.047111111111112,
+          "position_beats": 15.0,
           "event": {
             "On": {
               "id": 74,
@@ -1092,7 +1015,7 @@
           }
         },
         {
-          "position_beats": 15.274666666666668,
+          "position_beats": 15.25,
           "event": {
             "Off": {
               "id": 74
@@ -1100,7 +1023,7 @@
           }
         },
         {
-          "position_beats": 15.587555555555555,
+          "position_beats": 15.5,
           "event": {
             "On": {
               "id": 74,
@@ -1109,7 +1032,7 @@
           }
         },
         {
-          "position_beats": 15.843555555555556,
+          "position_beats": 15.75,
           "event": {
             "Off": {
               "id": 74
@@ -1120,14 +1043,14 @@
     },
     {
       "id": 5,
-      "synth_id": 4,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.8,
+      "instrument_id": 4,
       "events": [
         {
-          "position_beats": 0.128,
+          "position_beats": 0.0,
           "event": {
             "On": {
               "id": 72,
@@ -1136,7 +1059,7 @@
           }
         },
         {
-          "position_beats": 0.3271111111111111,
+          "position_beats": 0.25,
           "event": {
             "Off": {
               "id": 72
@@ -1144,7 +1067,7 @@
           }
         },
         {
-          "position_beats": 0.6115555555555556,
+          "position_beats": 0.5,
           "event": {
             "On": {
               "id": 72,
@@ -1153,7 +1076,7 @@
           }
         },
         {
-          "position_beats": 0.7822222222222223,
+          "position_beats": 0.75,
           "event": {
             "Off": {
               "id": 72
@@ -1161,7 +1084,7 @@
           }
         },
         {
-          "position_beats": 1.0666666666666669,
+          "position_beats": 1.0,
           "event": {
             "On": {
               "id": 72,
@@ -1170,7 +1093,7 @@
           }
         },
         {
-          "position_beats": 1.265777777777778,
+          "position_beats": 1.25,
           "event": {
             "Off": {
               "id": 72
@@ -1178,7 +1101,7 @@
           }
         },
         {
-          "position_beats": 1.5502222222222222,
+          "position_beats": 1.5,
           "event": {
             "On": {
               "id": 72,
@@ -1187,7 +1110,7 @@
           }
         },
         {
-          "position_beats": 1.7777777777777777,
+          "position_beats": 1.75,
           "event": {
             "Off": {
               "id": 72
@@ -1195,7 +1118,7 @@
           }
         },
         {
-          "position_beats": 2.062222222222222,
+          "position_beats": 2.0,
           "event": {
             "On": {
               "id": 72,
@@ -1204,7 +1127,7 @@
           }
         },
         {
-          "position_beats": 2.2897777777777777,
+          "position_beats": 2.25,
           "event": {
             "Off": {
               "id": 72
@@ -1212,7 +1135,7 @@
           }
         },
         {
-          "position_beats": 2.545777777777778,
+          "position_beats": 2.5,
           "event": {
             "On": {
               "id": 72,
@@ -1221,7 +1144,7 @@
           }
         },
         {
-          "position_beats": 2.7733333333333334,
+          "position_beats": 2.75,
           "event": {
             "Off": {
               "id": 72
@@ -1229,7 +1152,7 @@
           }
         },
         {
-          "position_beats": 3.057777777777778,
+          "position_beats": 3.0,
           "event": {
             "On": {
               "id": 72,
@@ -1238,7 +1161,7 @@
           }
         },
         {
-          "position_beats": 3.256888888888889,
+          "position_beats": 3.25,
           "event": {
             "Off": {
               "id": 72
@@ -1246,7 +1169,7 @@
           }
         },
         {
-          "position_beats": 3.5413333333333337,
+          "position_beats": 3.5,
           "event": {
             "On": {
               "id": 72,
@@ -1255,7 +1178,7 @@
           }
         },
         {
-          "position_beats": 3.740444444444445,
+          "position_beats": 3.75,
           "event": {
             "Off": {
               "id": 72
@@ -1263,7 +1186,7 @@
           }
         },
         {
-          "position_beats": 4.081777777777778,
+          "position_beats": 4.0,
           "event": {
             "On": {
               "id": 67,
@@ -1272,7 +1195,7 @@
           }
         },
         {
-          "position_beats": 4.309333333333333,
+          "position_beats": 4.25,
           "event": {
             "Off": {
               "id": 67
@@ -1280,7 +1203,7 @@
           }
         },
         {
-          "position_beats": 4.5937777777777775,
+          "position_beats": 4.5,
           "event": {
             "On": {
               "id": 67,
@@ -1289,7 +1212,7 @@
           }
         },
         {
-          "position_beats": 4.736000000000001,
+          "position_beats": 4.75,
           "event": {
             "Off": {
               "id": 67
@@ -1297,7 +1220,7 @@
           }
         },
         {
-          "position_beats": 5.077333333333333,
+          "position_beats": 5.0,
           "event": {
             "On": {
               "id": 67,
@@ -1306,7 +1229,7 @@
           }
         },
         {
-          "position_beats": 5.2764444444444445,
+          "position_beats": 5.25,
           "event": {
             "Off": {
               "id": 67
@@ -1314,7 +1237,7 @@
           }
         },
         {
-          "position_beats": 5.560888888888888,
+          "position_beats": 5.5,
           "event": {
             "On": {
               "id": 67,
@@ -1323,7 +1246,7 @@
           }
         },
         {
-          "position_beats": 5.760000000000001,
+          "position_beats": 5.75,
           "event": {
             "Off": {
               "id": 67
@@ -1331,7 +1254,7 @@
           }
         },
         {
-          "position_beats": 6.101333333333333,
+          "position_beats": 6.0,
           "event": {
             "On": {
               "id": 67,
@@ -1340,7 +1263,7 @@
           }
         },
         {
-          "position_beats": 6.328888888888889,
+          "position_beats": 6.25,
           "event": {
             "Off": {
               "id": 67
@@ -1348,7 +1271,7 @@
           }
         },
         {
-          "position_beats": 6.584888888888888,
+          "position_beats": 6.5,
           "event": {
             "On": {
               "id": 67,
@@ -1357,7 +1280,7 @@
           }
         },
         {
-          "position_beats": 6.784000000000001,
+          "position_beats": 6.75,
           "event": {
             "Off": {
               "id": 67
@@ -1365,7 +1288,7 @@
           }
         },
         {
-          "position_beats": 7.096888888888889,
+          "position_beats": 7.0,
           "event": {
             "On": {
               "id": 67,
@@ -1374,7 +1297,7 @@
           }
         },
         {
-          "position_beats": 7.296000000000001,
+          "position_beats": 7.25,
           "event": {
             "Off": {
               "id": 67
@@ -1382,7 +1305,7 @@
           }
         },
         {
-          "position_beats": 7.552,
+          "position_beats": 7.5,
           "event": {
             "On": {
               "id": 67,
@@ -1391,7 +1314,7 @@
           }
         },
         {
-          "position_beats": 7.779555555555556,
+          "position_beats": 7.75,
           "event": {
             "Off": {
               "id": 67
@@ -1399,7 +1322,7 @@
           }
         },
         {
-          "position_beats": 8.064,
+          "position_beats": 8.0,
           "event": {
             "On": {
               "id": 69,
@@ -1408,7 +1331,7 @@
           }
         },
         {
-          "position_beats": 8.291555555555556,
+          "position_beats": 8.25,
           "event": {
             "Off": {
               "id": 69
@@ -1416,7 +1339,7 @@
           }
         },
         {
-          "position_beats": 8.547555555555556,
+          "position_beats": 8.5,
           "event": {
             "On": {
               "id": 69,
@@ -1425,7 +1348,7 @@
           }
         },
         {
-          "position_beats": 8.746666666666666,
+          "position_beats": 8.75,
           "event": {
             "Off": {
               "id": 69
@@ -1433,7 +1356,7 @@
           }
         },
         {
-          "position_beats": 9.03111111111111,
+          "position_beats": 9.0,
           "event": {
             "On": {
               "id": 69,
@@ -1442,7 +1365,7 @@
           }
         },
         {
-          "position_beats": 9.23022222222222,
+          "position_beats": 9.25,
           "event": {
             "Off": {
               "id": 69
@@ -1450,7 +1373,7 @@
           }
         },
         {
-          "position_beats": 9.48622222222222,
+          "position_beats": 9.5,
           "event": {
             "On": {
               "id": 69,
@@ -1459,7 +1382,7 @@
           }
         },
         {
-          "position_beats": 9.713777777777777,
+          "position_beats": 9.75,
           "event": {
             "Off": {
               "id": 69
@@ -1467,7 +1390,7 @@
           }
         },
         {
-          "position_beats": 9.99822222222222,
+          "position_beats": 10.0,
           "event": {
             "On": {
               "id": 69,
@@ -1476,7 +1399,7 @@
           }
         },
         {
-          "position_beats": 10.197333333333331,
+          "position_beats": 10.25,
           "event": {
             "Off": {
               "id": 69
@@ -1484,7 +1407,7 @@
           }
         },
         {
-          "position_beats": 10.453333333333337,
+          "position_beats": 10.5,
           "event": {
             "On": {
               "id": 69,
@@ -1493,7 +1416,7 @@
           }
         },
         {
-          "position_beats": 10.652444444444445,
+          "position_beats": 10.75,
           "event": {
             "Off": {
               "id": 69
@@ -1501,7 +1424,7 @@
           }
         },
         {
-          "position_beats": 10.965333333333335,
+          "position_beats": 11.0,
           "event": {
             "On": {
               "id": 69,
@@ -1510,7 +1433,7 @@
           }
         },
         {
-          "position_beats": 11.164444444444444,
+          "position_beats": 11.25,
           "event": {
             "Off": {
               "id": 69
@@ -1518,7 +1441,7 @@
           }
         },
         {
-          "position_beats": 11.505777777777778,
+          "position_beats": 11.5,
           "event": {
             "On": {
               "id": 69,
@@ -1527,7 +1450,7 @@
           }
         },
         {
-          "position_beats": 11.676444444444446,
+          "position_beats": 11.75,
           "event": {
             "Off": {
               "id": 69
@@ -1535,7 +1458,7 @@
           }
         },
         {
-          "position_beats": 12.103111111111112,
+          "position_beats": 12.0,
           "event": {
             "On": {
               "id": 65,
@@ -1544,7 +1467,7 @@
           }
         },
         {
-          "position_beats": 12.27377777777778,
+          "position_beats": 12.25,
           "event": {
             "Off": {
               "id": 65
@@ -1552,7 +1475,7 @@
           }
         },
         {
-          "position_beats": 12.558222222222222,
+          "position_beats": 12.5,
           "event": {
             "On": {
               "id": 65,
@@ -1561,7 +1484,7 @@
           }
         },
         {
-          "position_beats": 12.700444444444448,
+          "position_beats": 12.75,
           "event": {
             "Off": {
               "id": 65
@@ -1569,7 +1492,7 @@
           }
         },
         {
-          "position_beats": 13.041777777777778,
+          "position_beats": 13.0,
           "event": {
             "On": {
               "id": 65,
@@ -1578,7 +1501,7 @@
           }
         },
         {
-          "position_beats": 13.212444444444444,
+          "position_beats": 13.25,
           "event": {
             "Off": {
               "id": 65
@@ -1586,7 +1509,7 @@
           }
         },
         {
-          "position_beats": 13.553777777777778,
+          "position_beats": 13.5,
           "event": {
             "On": {
               "id": 65,
@@ -1595,7 +1518,7 @@
           }
         },
         {
-          "position_beats": 13.724444444444446,
+          "position_beats": 13.75,
           "event": {
             "Off": {
               "id": 65
@@ -1603,7 +1526,7 @@
           }
         },
         {
-          "position_beats": 14.037333333333333,
+          "position_beats": 14.0,
           "event": {
             "On": {
               "id": 65,
@@ -1612,7 +1535,7 @@
           }
         },
         {
-          "position_beats": 14.236444444444446,
+          "position_beats": 14.25,
           "event": {
             "Off": {
               "id": 65
@@ -1620,7 +1543,7 @@
           }
         },
         {
-          "position_beats": 14.492444444444445,
+          "position_beats": 14.5,
           "event": {
             "On": {
               "id": 65,
@@ -1629,7 +1552,7 @@
           }
         },
         {
-          "position_beats": 14.691555555555556,
+          "position_beats": 14.75,
           "event": {
             "Off": {
               "id": 65
@@ -1637,7 +1560,7 @@
           }
         },
         {
-          "position_beats": 14.976,
+          "position_beats": 15.0,
           "event": {
             "On": {
               "id": 65,
@@ -1646,7 +1569,7 @@
           }
         },
         {
-          "position_beats": 15.146666666666668,
+          "position_beats": 15.25,
           "event": {
             "Off": {
               "id": 65
@@ -1654,7 +1577,7 @@
           }
         },
         {
-          "position_beats": 15.488,
+          "position_beats": 15.5,
           "event": {
             "On": {
               "id": 65,
@@ -1663,7 +1586,7 @@
           }
         },
         {
-          "position_beats": 15.80088888888889,
+          "position_beats": 15.75,
           "event": {
             "Off": {
               "id": 65
@@ -1674,14 +1597,14 @@
     },
     {
       "id": 6,
-      "synth_id": 5,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.77,
+      "instrument_id": 5,
       "events": [
         {
-          "position_beats": 0.1848888888888889,
+          "position_beats": 0.0,
           "event": {
             "On": {
               "id": 67,
@@ -1690,7 +1613,7 @@
           }
         },
         {
-          "position_beats": 0.1848888888888889,
+          "position_beats": 0.0,
           "event": {
             "On": {
               "id": 72,
@@ -1699,7 +1622,7 @@
           }
         },
         {
-          "position_beats": 0.64,
+          "position_beats": 0.5,
           "event": {
             "Off": {
               "id": 72
@@ -1707,7 +1630,7 @@
           }
         },
         {
-          "position_beats": 0.7253333333333334,
+          "position_beats": 0.5,
           "event": {
             "Off": {
               "id": 67
@@ -1715,7 +1638,7 @@
           }
         },
         {
-          "position_beats": 1.152,
+          "position_beats": 1.0,
           "event": {
             "On": {
               "id": 67,
@@ -1724,7 +1647,7 @@
           }
         },
         {
-          "position_beats": 1.1804444444444444,
+          "position_beats": 1.0,
           "event": {
             "On": {
               "id": 72,
@@ -1733,7 +1656,7 @@
           }
         },
         {
-          "position_beats": 1.5786666666666669,
+          "position_beats": 1.5,
           "event": {
             "Off": {
               "id": 67
@@ -1741,7 +1664,7 @@
           }
         },
         {
-          "position_beats": 1.6071111111111114,
+          "position_beats": 1.5,
           "event": {
             "Off": {
               "id": 72
@@ -1749,7 +1672,7 @@
           }
         },
         {
-          "position_beats": 2.119111111111111,
+          "position_beats": 2.0,
           "event": {
             "On": {
               "id": 67,
@@ -1758,7 +1681,7 @@
           }
         },
         {
-          "position_beats": 2.147555555555555,
+          "position_beats": 2.0,
           "event": {
             "On": {
               "id": 72,
@@ -1767,7 +1690,7 @@
           }
         },
         {
-          "position_beats": 2.574222222222222,
+          "position_beats": 2.5,
           "event": {
             "Off": {
               "id": 67
@@ -1775,7 +1698,7 @@
           }
         },
         {
-          "position_beats": 2.631111111111111,
+          "position_beats": 2.5,
           "event": {
             "Off": {
               "id": 72
@@ -1783,7 +1706,7 @@
           }
         },
         {
-          "position_beats": 3.057777777777778,
+          "position_beats": 3.0,
           "event": {
             "On": {
               "id": 72,
@@ -1792,7 +1715,7 @@
           }
         },
         {
-          "position_beats": 3.086222222222222,
+          "position_beats": 3.0,
           "event": {
             "On": {
               "id": 67,
@@ -1801,7 +1724,7 @@
           }
         },
         {
-          "position_beats": 3.5413333333333337,
+          "position_beats": 3.5,
           "event": {
             "Off": {
               "id": 72
@@ -1809,7 +1732,7 @@
           }
         },
         {
-          "position_beats": 3.569777777777778,
+          "position_beats": 3.5,
           "event": {
             "Off": {
               "id": 67
@@ -1817,7 +1740,7 @@
           }
         },
         {
-          "position_beats": 4.053333333333333,
+          "position_beats": 4.0,
           "event": {
             "On": {
               "id": 67,
@@ -1826,7 +1749,7 @@
           }
         },
         {
-          "position_beats": 4.110222222222222,
+          "position_beats": 4.0,
           "event": {
             "On": {
               "id": 62,
@@ -1835,7 +1758,7 @@
           }
         },
         {
-          "position_beats": 4.53688888888889,
+          "position_beats": 4.5,
           "event": {
             "Off": {
               "id": 67
@@ -1843,7 +1766,7 @@
           }
         },
         {
-          "position_beats": 4.622222222222223,
+          "position_beats": 4.5,
           "event": {
             "Off": {
               "id": 62
@@ -1851,7 +1774,7 @@
           }
         },
         {
-          "position_beats": 5.1626666666666665,
+          "position_beats": 5.0,
           "event": {
             "On": {
               "id": 67,
@@ -1860,7 +1783,7 @@
           }
         },
         {
-          "position_beats": 5.1626666666666665,
+          "position_beats": 5.0,
           "event": {
             "On": {
               "id": 62,
@@ -1869,7 +1792,7 @@
           }
         },
         {
-          "position_beats": 5.560888888888888,
+          "position_beats": 5.5,
           "event": {
             "Off": {
               "id": 67
@@ -1877,7 +1800,7 @@
           }
         },
         {
-          "position_beats": 5.617777777777777,
+          "position_beats": 5.5,
           "event": {
             "Off": {
               "id": 62
@@ -1885,7 +1808,7 @@
           }
         },
         {
-          "position_beats": 6.158222222222222,
+          "position_beats": 6.0,
           "event": {
             "On": {
               "id": 67,
@@ -1894,7 +1817,7 @@
           }
         },
         {
-          "position_beats": 6.1866666666666665,
+          "position_beats": 6.0,
           "event": {
             "On": {
               "id": 62,
@@ -1903,7 +1826,7 @@
           }
         },
         {
-          "position_beats": 6.584888888888888,
+          "position_beats": 6.5,
           "event": {
             "Off": {
               "id": 67
@@ -1911,7 +1834,7 @@
           }
         },
         {
-          "position_beats": 6.641777777777778,
+          "position_beats": 6.5,
           "event": {
             "Off": {
               "id": 62
@@ -1919,7 +1842,7 @@
           }
         },
         {
-          "position_beats": 7.153777777777777,
+          "position_beats": 7.0,
           "event": {
             "On": {
               "id": 67,
@@ -1928,7 +1851,7 @@
           }
         },
         {
-          "position_beats": 7.2106666666666674,
+          "position_beats": 7.0,
           "event": {
             "On": {
               "id": 62,
@@ -1937,7 +1860,7 @@
           }
         },
         {
-          "position_beats": 7.552,
+          "position_beats": 7.5,
           "event": {
             "Off": {
               "id": 67
@@ -1945,7 +1868,7 @@
           }
         },
         {
-          "position_beats": 7.665777777777778,
+          "position_beats": 7.5,
           "event": {
             "Off": {
               "id": 62
@@ -1953,7 +1876,7 @@
           }
         },
         {
-          "position_beats": 8.149333333333335,
+          "position_beats": 8.0,
           "event": {
             "On": {
               "id": 69,
@@ -1962,7 +1885,7 @@
           }
         },
         {
-          "position_beats": 8.206222222222221,
+          "position_beats": 8.0,
           "event": {
             "On": {
               "id": 64,
@@ -1971,7 +1894,7 @@
           }
         },
         {
-          "position_beats": 8.547555555555556,
+          "position_beats": 8.5,
           "event": {
             "Off": {
               "id": 69
@@ -1979,7 +1902,7 @@
           }
         },
         {
-          "position_beats": 8.604444444444445,
+          "position_beats": 8.5,
           "event": {
             "Off": {
               "id": 64
@@ -1987,7 +1910,7 @@
           }
         },
         {
-          "position_beats": 9.144888888888888,
+          "position_beats": 9.0,
           "event": {
             "On": {
               "id": 69,
@@ -1996,7 +1919,7 @@
           }
         },
         {
-          "position_beats": 9.173333333333334,
+          "position_beats": 9.0,
           "event": {
             "On": {
               "id": 64,
@@ -2005,7 +1928,7 @@
           }
         },
         {
-          "position_beats": 9.6,
+          "position_beats": 9.5,
           "event": {
             "Off": {
               "id": 69
@@ -2013,7 +1936,7 @@
           }
         },
         {
-          "position_beats": 9.628444444444444,
+          "position_beats": 9.5,
           "event": {
             "Off": {
               "id": 64
@@ -2021,7 +1944,7 @@
           }
         },
         {
-          "position_beats": 10.140444444444444,
+          "position_beats": 10.0,
           "event": {
             "On": {
               "id": 69,
@@ -2030,7 +1953,7 @@
           }
         },
         {
-          "position_beats": 10.197333333333331,
+          "position_beats": 10.0,
           "event": {
             "On": {
               "id": 64,
@@ -2039,7 +1962,7 @@
           }
         },
         {
-          "position_beats": 10.56711111111111,
+          "position_beats": 10.5,
           "event": {
             "Off": {
               "id": 69
@@ -2047,7 +1970,7 @@
           }
         },
         {
-          "position_beats": 10.595555555555556,
+          "position_beats": 10.5,
           "event": {
             "Off": {
               "id": 64
@@ -2055,7 +1978,7 @@
           }
         },
         {
-          "position_beats": 11.107555555555557,
+          "position_beats": 11.0,
           "event": {
             "On": {
               "id": 69,
@@ -2064,7 +1987,7 @@
           }
         },
         {
-          "position_beats": 11.136,
+          "position_beats": 11.0,
           "event": {
             "On": {
               "id": 64,
@@ -2073,7 +1996,7 @@
           }
         },
         {
-          "position_beats": 11.420444444444446,
+          "position_beats": 11.25,
           "event": {
             "Off": {
               "id": 69
@@ -2081,7 +2004,7 @@
           }
         },
         {
-          "position_beats": 11.477333333333336,
+          "position_beats": 11.25,
           "event": {
             "Off": {
               "id": 64
@@ -2089,7 +2012,7 @@
           }
         },
         {
-          "position_beats": 12.074666666666666,
+          "position_beats": 12.0,
           "event": {
             "On": {
               "id": 65,
@@ -2098,7 +2021,7 @@
           }
         },
         {
-          "position_beats": 12.131555555555556,
+          "position_beats": 12.0,
           "event": {
             "On": {
               "id": 60,
@@ -2107,7 +2030,7 @@
           }
         },
         {
-          "position_beats": 12.444444444444446,
+          "position_beats": 12.25,
           "event": {
             "Off": {
               "id": 65
@@ -2115,7 +2038,7 @@
           }
         },
         {
-          "position_beats": 12.501333333333331,
+          "position_beats": 12.25,
           "event": {
             "Off": {
               "id": 60
@@ -2123,7 +2046,7 @@
           }
         },
         {
-          "position_beats": 13.070222222222222,
+          "position_beats": 13.0,
           "event": {
             "On": {
               "id": 60,
@@ -2132,7 +2055,7 @@
           }
         },
         {
-          "position_beats": 13.127111111111107,
+          "position_beats": 13.0,
           "event": {
             "On": {
               "id": 65,
@@ -2141,7 +2064,7 @@
           }
         },
         {
-          "position_beats": 13.44,
+          "position_beats": 13.25,
           "event": {
             "Off": {
               "id": 65
@@ -2149,7 +2072,7 @@
           }
         },
         {
-          "position_beats": 13.49688888888889,
+          "position_beats": 13.5,
           "event": {
             "Off": {
               "id": 60
@@ -2157,7 +2080,7 @@
           }
         },
         {
-          "position_beats": 14.06577777777778,
+          "position_beats": 14.0,
           "event": {
             "On": {
               "id": 60,
@@ -2166,7 +2089,7 @@
           }
         },
         {
-          "position_beats": 14.06577777777778,
+          "position_beats": 14.0,
           "event": {
             "On": {
               "id": 65,
@@ -2175,7 +2098,7 @@
           }
         },
         {
-          "position_beats": 14.464,
+          "position_beats": 14.5,
           "event": {
             "Off": {
               "id": 65
@@ -2183,7 +2106,7 @@
           }
         },
         {
-          "position_beats": 14.520888888888887,
+          "position_beats": 14.5,
           "event": {
             "Off": {
               "id": 60
@@ -2191,7 +2114,7 @@
           }
         },
         {
-          "position_beats": 15.061333333333332,
+          "position_beats": 15.0,
           "event": {
             "On": {
               "id": 65,
@@ -2200,7 +2123,7 @@
           }
         },
         {
-          "position_beats": 15.08977777777778,
+          "position_beats": 15.0,
           "event": {
             "On": {
               "id": 60,
@@ -2209,7 +2132,7 @@
           }
         },
         {
-          "position_beats": 15.431111111111113,
+          "position_beats": 15.25,
           "event": {
             "Off": {
               "id": 65
@@ -2217,7 +2140,7 @@
           }
         },
         {
-          "position_beats": 15.488,
+          "position_beats": 15.5,
           "event": {
             "Off": {
               "id": 60
@@ -2228,14 +2151,14 @@
     },
     {
       "id": 7,
-      "synth_id": 6,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.3,
+      "instrument_id": 6,
       "events": [
         {
-          "position_beats": 0.14222222222222222,
+          "position_beats": 0.0,
           "event": {
             "On": {
               "id": 72,
@@ -2244,7 +2167,7 @@
           }
         },
         {
-          "position_beats": 0.711111111111111,
+          "position_beats": 0.5,
           "event": {
             "Off": {
               "id": 72
@@ -2252,7 +2175,7 @@
           }
         },
         {
-          "position_beats": 1.1377777777777778,
+          "position_beats": 1.0,
           "event": {
             "On": {
               "id": 72,
@@ -2261,7 +2184,7 @@
           }
         },
         {
-          "position_beats": 1.5644444444444443,
+          "position_beats": 1.5,
           "event": {
             "Off": {
               "id": 72
@@ -2269,7 +2192,7 @@
           }
         },
         {
-          "position_beats": 1.649777777777778,
+          "position_beats": 1.5,
           "event": {
             "On": {
               "id": 74,
@@ -2278,7 +2201,7 @@
           }
         },
         {
-          "position_beats": 2.104888888888889,
+          "position_beats": 2.0,
           "event": {
             "Off": {
               "id": 74
@@ -2286,7 +2209,7 @@
           }
         },
         {
-          "position_beats": 2.5884444444444443,
+          "position_beats": 2.5,
           "event": {
             "On": {
               "id": 74,
@@ -2295,7 +2218,15 @@
           }
         },
         {
-          "position_beats": 3.128888888888889,
+          "position_beats": 3.0,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 3.0,
           "event": {
             "On": {
               "id": 76,
@@ -2304,15 +2235,7 @@
           }
         },
         {
-          "position_beats": 3.185777777777778,
-          "event": {
-            "Off": {
-              "id": 74
-            }
-          }
-        },
-        {
-          "position_beats": 3.953777777777778,
+          "position_beats": 3.75,
           "event": {
             "Off": {
               "id": 76
@@ -2320,7 +2243,7 @@
           }
         },
         {
-          "position_beats": 4.096,
+          "position_beats": 4.0,
           "event": {
             "On": {
               "id": 67,
@@ -2329,7 +2252,7 @@
           }
         },
         {
-          "position_beats": 4.6080000000000005,
+          "position_beats": 4.5,
           "event": {
             "Off": {
               "id": 67
@@ -2337,7 +2260,7 @@
           }
         },
         {
-          "position_beats": 5.148444444444445,
+          "position_beats": 5.0,
           "event": {
             "On": {
               "id": 67,
@@ -2346,7 +2269,7 @@
           }
         },
         {
-          "position_beats": 5.632000000000001,
+          "position_beats": 5.5,
           "event": {
             "Off": {
               "id": 67
@@ -2354,7 +2277,7 @@
           }
         },
         {
-          "position_beats": 5.717333333333333,
+          "position_beats": 5.5,
           "event": {
             "On": {
               "id": 74,
@@ -2363,7 +2286,7 @@
           }
         },
         {
-          "position_beats": 6.229333333333333,
+          "position_beats": 6.0,
           "event": {
             "Off": {
               "id": 74
@@ -2371,7 +2294,7 @@
           }
         },
         {
-          "position_beats": 6.627555555555555,
+          "position_beats": 6.5,
           "event": {
             "On": {
               "id": 74,
@@ -2380,7 +2303,7 @@
           }
         },
         {
-          "position_beats": 7.1964444444444435,
+          "position_beats": 7.0,
           "event": {
             "On": {
               "id": 76,
@@ -2389,7 +2312,7 @@
           }
         },
         {
-          "position_beats": 7.253333333333334,
+          "position_beats": 7.25,
           "event": {
             "Off": {
               "id": 74
@@ -2397,7 +2320,7 @@
           }
         },
         {
-          "position_beats": 8.163555555555556,
+          "position_beats": 8.0,
           "event": {
             "Off": {
               "id": 76
@@ -2405,7 +2328,7 @@
           }
         },
         {
-          "position_beats": 8.220444444444444,
+          "position_beats": 8.0,
           "event": {
             "On": {
               "id": 69,
@@ -2414,7 +2337,7 @@
           }
         },
         {
-          "position_beats": 8.732444444444445,
+          "position_beats": 8.5,
           "event": {
             "Off": {
               "id": 69
@@ -2422,7 +2345,7 @@
           }
         },
         {
-          "position_beats": 9.187555555555557,
+          "position_beats": 9.0,
           "event": {
             "On": {
               "id": 69,
@@ -2431,7 +2354,7 @@
           }
         },
         {
-          "position_beats": 9.614222222222224,
+          "position_beats": 9.5,
           "event": {
             "Off": {
               "id": 69
@@ -2439,7 +2362,7 @@
           }
         },
         {
-          "position_beats": 9.699555555555555,
+          "position_beats": 9.5,
           "event": {
             "On": {
               "id": 74,
@@ -2448,7 +2371,7 @@
           }
         },
         {
-          "position_beats": 10.268444444444444,
+          "position_beats": 10.0,
           "event": {
             "Off": {
               "id": 74
@@ -2456,7 +2379,7 @@
           }
         },
         {
-          "position_beats": 10.638222222222222,
+          "position_beats": 10.5,
           "event": {
             "On": {
               "id": 74,
@@ -2465,7 +2388,15 @@
           }
         },
         {
-          "position_beats": 11.178666666666668,
+          "position_beats": 11.0,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 11.0,
           "event": {
             "On": {
               "id": 76,
@@ -2474,15 +2405,7 @@
           }
         },
         {
-          "position_beats": 11.20711111111111,
-          "event": {
-            "Off": {
-              "id": 74
-            }
-          }
-        },
-        {
-          "position_beats": 12.032,
+          "position_beats": 11.75,
           "event": {
             "Off": {
               "id": 76
@@ -2490,7 +2413,7 @@
           }
         },
         {
-          "position_beats": 12.145777777777775,
+          "position_beats": 12.0,
           "event": {
             "On": {
               "id": 65,
@@ -2499,7 +2422,7 @@
           }
         },
         {
-          "position_beats": 12.657777777777778,
+          "position_beats": 12.5,
           "event": {
             "Off": {
               "id": 65
@@ -2507,7 +2430,7 @@
           }
         },
         {
-          "position_beats": 13.084444444444443,
+          "position_beats": 13.0,
           "event": {
             "On": {
               "id": 65,
@@ -2516,7 +2439,7 @@
           }
         },
         {
-          "position_beats": 13.596444444444444,
+          "position_beats": 13.5,
           "event": {
             "Off": {
               "id": 65
@@ -2524,7 +2447,7 @@
           }
         },
         {
-          "position_beats": 13.653333333333334,
+          "position_beats": 13.5,
           "event": {
             "On": {
               "id": 76,
@@ -2533,7 +2456,7 @@
           }
         },
         {
-          "position_beats": 14.023111111111112,
+          "position_beats": 13.75,
           "event": {
             "Off": {
               "id": 76
@@ -2541,7 +2464,7 @@
           }
         },
         {
-          "position_beats": 14.563555555555554,
+          "position_beats": 14.5,
           "event": {
             "On": {
               "id": 76,
@@ -2550,7 +2473,15 @@
           }
         },
         {
-          "position_beats": 15.104,
+          "position_beats": 15.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
           "event": {
             "On": {
               "id": 74,
@@ -2559,15 +2490,7 @@
           }
         },
         {
-          "position_beats": 15.160888888888888,
-          "event": {
-            "Off": {
-              "id": 76
-            }
-          }
-        },
-        {
-          "position_beats": 15.999944444444443,
+          "position_beats": 15.75,
           "event": {
             "Off": {
               "id": 74
@@ -2578,14 +2501,14 @@
     },
     {
       "id": 8,
-      "synth_id": 5,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.6,
+      "instrument_id": 5,
       "events": [
         {
-          "position_beats": 0.08533333333333333,
+          "position_beats": 0.0,
           "event": {
             "On": {
               "id": 72,
@@ -2594,7 +2517,7 @@
           }
         },
         {
-          "position_beats": 0.5688888888888889,
+          "position_beats": 0.5,
           "event": {
             "Off": {
               "id": 72
@@ -2602,7 +2525,7 @@
           }
         },
         {
-          "position_beats": 1.0808888888888888,
+          "position_beats": 1.0,
           "event": {
             "On": {
               "id": 72,
@@ -2611,7 +2534,7 @@
           }
         },
         {
-          "position_beats": 1.422222222222222,
+          "position_beats": 1.25,
           "event": {
             "Off": {
               "id": 72
@@ -2619,7 +2542,7 @@
           }
         },
         {
-          "position_beats": 1.678222222222222,
+          "position_beats": 1.5,
           "event": {
             "On": {
               "id": 74,
@@ -2628,7 +2551,7 @@
           }
         },
         {
-          "position_beats": 2.048,
+          "position_beats": 1.75,
           "event": {
             "Off": {
               "id": 74
@@ -2636,7 +2559,7 @@
           }
         },
         {
-          "position_beats": 2.531555555555556,
+          "position_beats": 2.5,
           "event": {
             "On": {
               "id": 74,
@@ -2645,7 +2568,7 @@
           }
         },
         {
-          "position_beats": 2.872888888888889,
+          "position_beats": 2.75,
           "event": {
             "Off": {
               "id": 74
@@ -2653,7 +2576,7 @@
           }
         },
         {
-          "position_beats": 3.128888888888889,
+          "position_beats": 3.0,
           "event": {
             "On": {
               "id": 76,
@@ -2662,7 +2585,7 @@
           }
         },
         {
-          "position_beats": 3.669333333333333,
+          "position_beats": 3.5,
           "event": {
             "Off": {
               "id": 76
@@ -2670,7 +2593,7 @@
           }
         },
         {
-          "position_beats": 4.096,
+          "position_beats": 4.0,
           "event": {
             "On": {
               "id": 67,
@@ -2679,7 +2602,7 @@
           }
         },
         {
-          "position_beats": 4.522666666666667,
+          "position_beats": 4.5,
           "event": {
             "Off": {
               "id": 67
@@ -2687,7 +2610,7 @@
           }
         },
         {
-          "position_beats": 5.034666666666666,
+          "position_beats": 5.0,
           "event": {
             "On": {
               "id": 67,
@@ -2696,7 +2619,7 @@
           }
         },
         {
-          "position_beats": 5.290666666666667,
+          "position_beats": 5.25,
           "event": {
             "Off": {
               "id": 67
@@ -2704,7 +2627,7 @@
           }
         },
         {
-          "position_beats": 5.660444444444445,
+          "position_beats": 5.5,
           "event": {
             "On": {
               "id": 74,
@@ -2713,7 +2636,7 @@
           }
         },
         {
-          "position_beats": 6.001777777777778,
+          "position_beats": 5.75,
           "event": {
             "Off": {
               "id": 74
@@ -2721,7 +2644,7 @@
           }
         },
         {
-          "position_beats": 6.513777777777778,
+          "position_beats": 6.5,
           "event": {
             "On": {
               "id": 74,
@@ -2730,7 +2653,7 @@
           }
         },
         {
-          "position_beats": 6.798222222222222,
+          "position_beats": 6.75,
           "event": {
             "Off": {
               "id": 74
@@ -2738,7 +2661,7 @@
           }
         },
         {
-          "position_beats": 7.168000000000001,
+          "position_beats": 7.0,
           "event": {
             "On": {
               "id": 76,
@@ -2747,7 +2670,7 @@
           }
         },
         {
-          "position_beats": 7.7653333333333325,
+          "position_beats": 7.5,
           "event": {
             "Off": {
               "id": 76
@@ -2755,7 +2678,7 @@
           }
         },
         {
-          "position_beats": 8.135111111111112,
+          "position_beats": 8.0,
           "event": {
             "On": {
               "id": 69,
@@ -2764,7 +2687,7 @@
           }
         },
         {
-          "position_beats": 8.56177777777778,
+          "position_beats": 8.5,
           "event": {
             "Off": {
               "id": 69
@@ -2772,7 +2695,7 @@
           }
         },
         {
-          "position_beats": 9.130666666666666,
+          "position_beats": 9.0,
           "event": {
             "On": {
               "id": 69,
@@ -2781,7 +2704,7 @@
           }
         },
         {
-          "position_beats": 9.472,
+          "position_beats": 9.25,
           "event": {
             "Off": {
               "id": 69
@@ -2789,7 +2712,7 @@
           }
         },
         {
-          "position_beats": 9.699555555555555,
+          "position_beats": 9.5,
           "event": {
             "On": {
               "id": 74,
@@ -2798,7 +2721,7 @@
           }
         },
         {
-          "position_beats": 10.069333333333333,
+          "position_beats": 9.75,
           "event": {
             "Off": {
               "id": 74
@@ -2806,7 +2729,7 @@
           }
         },
         {
-          "position_beats": 10.581333333333331,
+          "position_beats": 10.5,
           "event": {
             "On": {
               "id": 74,
@@ -2815,7 +2738,7 @@
           }
         },
         {
-          "position_beats": 10.894222222222224,
+          "position_beats": 10.75,
           "event": {
             "Off": {
               "id": 74
@@ -2823,7 +2746,7 @@
           }
         },
         {
-          "position_beats": 11.20711111111111,
+          "position_beats": 11.0,
           "event": {
             "On": {
               "id": 76,
@@ -2832,7 +2755,7 @@
           }
         },
         {
-          "position_beats": 11.690666666666669,
+          "position_beats": 11.5,
           "event": {
             "Off": {
               "id": 76
@@ -2840,7 +2763,7 @@
           }
         },
         {
-          "position_beats": 12.202666666666666,
+          "position_beats": 12.0,
           "event": {
             "On": {
               "id": 65,
@@ -2849,7 +2772,7 @@
           }
         },
         {
-          "position_beats": 12.544,
+          "position_beats": 12.25,
           "event": {
             "Off": {
               "id": 65
@@ -2857,7 +2780,7 @@
           }
         },
         {
-          "position_beats": 13.141333333333334,
+          "position_beats": 13.0,
           "event": {
             "On": {
               "id": 65,
@@ -2866,7 +2789,7 @@
           }
         },
         {
-          "position_beats": 13.511111111111113,
+          "position_beats": 13.25,
           "event": {
             "Off": {
               "id": 65
@@ -2874,7 +2797,7 @@
           }
         },
         {
-          "position_beats": 13.653333333333334,
+          "position_beats": 13.5,
           "event": {
             "On": {
               "id": 76,
@@ -2883,7 +2806,7 @@
           }
         },
         {
-          "position_beats": 14.080000000000002,
+          "position_beats": 14.0,
           "event": {
             "Off": {
               "id": 76
@@ -2891,7 +2814,7 @@
           }
         },
         {
-          "position_beats": 14.535111111111112,
+          "position_beats": 14.5,
           "event": {
             "On": {
               "id": 76,
@@ -2900,7 +2823,7 @@
           }
         },
         {
-          "position_beats": 14.961777777777778,
+          "position_beats": 15.0,
           "event": {
             "Off": {
               "id": 76
@@ -2908,7 +2831,7 @@
           }
         },
         {
-          "position_beats": 15.132444444444443,
+          "position_beats": 15.0,
           "event": {
             "On": {
               "id": 74,
@@ -2917,7 +2840,7 @@
           }
         },
         {
-          "position_beats": 15.871999999999998,
+          "position_beats": 15.75,
           "event": {
             "Off": {
               "id": 74
@@ -2928,14 +2851,14 @@
     },
     {
       "id": 9,
-      "synth_id": 7,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.35,
+      "instrument_id": 7,
       "events": [
         {
-          "position_beats": 0.01422222222222222,
+          "position_beats": 0.0,
           "event": {
             "On": {
               "id": 72,
@@ -2944,7 +2867,15 @@
           }
         },
         {
-          "position_beats": 4.053333333333333,
+          "position_beats": 4.0,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
           "event": {
             "On": {
               "id": 71,
@@ -2953,15 +2884,7 @@
           }
         },
         {
-          "position_beats": 4.110222222222222,
-          "event": {
-            "Off": {
-              "id": 72
-            }
-          }
-        },
-        {
-          "position_beats": 8.149333333333335,
+          "position_beats": 8.0,
           "event": {
             "Off": {
               "id": 71
@@ -2969,7 +2892,7 @@
           }
         },
         {
-          "position_beats": 8.206222222222221,
+          "position_beats": 8.0,
           "event": {
             "On": {
               "id": 69,
@@ -2978,7 +2901,15 @@
           }
         },
         {
-          "position_beats": 12.131555555555556,
+          "position_beats": 12.0,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
           "event": {
             "On": {
               "id": 65,
@@ -2987,15 +2918,7 @@
           }
         },
         {
-          "position_beats": 12.131555555555556,
-          "event": {
-            "Off": {
-              "id": 69
-            }
-          }
-        },
-        {
-          "position_beats": 15.886222222222225,
+          "position_beats": 15.75,
           "event": {
             "Off": {
               "id": 65
@@ -3006,11 +2929,11 @@
     },
     {
       "id": 10,
-      "synth_id": 7,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.28,
+      "instrument_id": 7,
       "events": [
         {
           "position_beats": 0.0,
@@ -3022,7 +2945,15 @@
           }
         },
         {
-          "position_beats": 4.067555555555556,
+          "position_beats": 4.0,
+          "event": {
+            "Off": {
+              "id": 64
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
           "event": {
             "On": {
               "id": 62,
@@ -3031,15 +2962,7 @@
           }
         },
         {
-          "position_beats": 4.124444444444444,
-          "event": {
-            "Off": {
-              "id": 64
-            }
-          }
-        },
-        {
-          "position_beats": 8.021333333333333,
+          "position_beats": 8.0,
           "event": {
             "Off": {
               "id": 62
@@ -3047,7 +2970,7 @@
           }
         },
         {
-          "position_beats": 8.078222222222221,
+          "position_beats": 8.0,
           "event": {
             "On": {
               "id": 64,
@@ -3056,7 +2979,15 @@
           }
         },
         {
-          "position_beats": 12.003555555555556,
+          "position_beats": 12.0,
+          "event": {
+            "Off": {
+              "id": 64
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
           "event": {
             "On": {
               "id": 65,
@@ -3065,15 +2996,7 @@
           }
         },
         {
-          "position_beats": 12.060444444444444,
-          "event": {
-            "Off": {
-              "id": 64
-            }
-          }
-        },
-        {
-          "position_beats": 15.843555555555556,
+          "position_beats": 15.75,
           "event": {
             "Off": {
               "id": 65

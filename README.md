@@ -14,7 +14,7 @@ A Rust synth learning project with live keyboard playback and WAV rendering.
   currently a startup message; standalone playback and networking are not yet implemented.
 
 Run commands from the repository root so relative project paths continue to use
-`saved_projects/`:
+`data/projects/`:
 
 ```sh
 cargo run                             # Desktop (default workspace member)
@@ -125,21 +125,90 @@ input for recording (the first configured input if none is routed, or None if
 there are no inputs). Pressing Record selects that
 track’s synth for editing without changing note routing or releasing other inputs. Open **☰ → Save / Load** for the project modal. Use **Save project** and
 **Load project** while playback is stopped. Enter a path
-such as `saved_projects/my-song.rustsynth.json` in **Project file**. The default folder
-is `saved_projects`, created automatically when saving (relative paths use the directory
+such as `data/projects/my-song.rustsynth.json` in **Project file**. The default folder
+is `data/projects`, created automatically when saving (relative paths use the directory
 where you started the app). Saving keeps the previous file as a `.bak` backup before replacing it; loading replaces the current
 session, so save your current work first.
 
-Projects use versioned JSON and include recorded notes, synth names/settings,
+Projects use versioned JSON and include recorded notes, named instruments,
 track routing, mute/volume, BPM, beats, and click settings. Event times are stored as fractional beats without quantization, so tempo and
 audio device sample-rate changes preserve their musical timing. Loading leaves
 playback stopped; press Play to hear the recording. Files are validated before
 replacing the session. File I/O runs outside the audio callback. These are editable
 recordings, rather than audio exports; `--wav` still renders the built-in demo.
 
+## Figurine player presets
+
+Each figurine resolves the song’s instrument roles using its own instrument set. The **mellow** player gives those roles softer melodic sounds and different percussion envelopes. Its sound follows the device across track assignments.
+
+Other sounds available through `--player-preset` include the following.
+
+- `chiptune` uses square-wave leads and short noise hits.
+- `music-box` uses bell-like plucks that decay as notes are held.
+- `strings` uses slow-attack bowed leads and pads with picked accompaniment.
+- `reed-organ` sustains its reedy melody and rounded bass while a key is held.
+- `marimba` gives each note a short mallet strike and uses pitched toms.
+
+From the repository root, pass a project name such as `hey_jude` or `dammit`. The figurine looks in `data/projects` and appends `.rustsynth.json`. Explicit file paths also work.
+
+To hear two players on the laptop, start the host in one terminal and press Enter to play:
+
+```sh
+cargo run -p figurine -- hey_jude --listen 127.0.0.1:9000
+```
+
+Join from another terminal with the mellow player:
+
+```sh
+cargo run -p figurine -- --connect 127.0.0.1:9000 --player-preset mellow
+```
+
+The same flag works for the host’s local player and for standalone playback.
+
+Choose a character with `--character Wren` for standalone playback, the host, or a bandmate. Each copy can choose its own sound preset and instrument family. Multiple Wrens appear as **Wren**, **Wren 2**, etc., and keep their labels while connected. Omit the flag for automatic naming.
+
+An explicit `--player-preset` selects the sound. With `--character` alone, the player uses that character’s preset below. Omitting both flags selects the standard instrument set, even when the conductor assigns a bird name.
+
+| Character | Default player preset | Preferred family |
+| --- | --- | --- |
+| Robin | `strings` | `strings` |
+| Wren | `marimba` | `percussion` |
+| Finch | `chiptune` | `synths` |
+| Lark | `strings` | `voices` |
+| Sparrow | `music-box` | `keys` |
+| Starling | `reed-organ` | `keys` |
+| Oriole | `mellow` | `voices` |
+| Thrush | `mellow` | `strings` |
+
+### Changing songs during a session
+
+From another terminal, send the project name to the running conductor:
+
+```sh
+cargo run -p figurine -- change-song hey_jude
+```
+
+The command defaults to `127.0.0.1:9000`. For another address or port, add `--conductor 192.168.1.8:9500`.
+
+The conductor loads the named song from its own `data/projects` directory and sends it to the connected players. The command exits when the conductor accepts the request. During playback, players finish any pending handoff and switch together at the next available loop boundary of the outgoing song. The new song starts at beat zero. If preparation and the scheduling lead time miss a boundary, they use the following one. The session’s `--schedule` setting applies to player joins and leaves. Before playback, the command selects the song for the next press of Enter. An invalid song returns an error and the current song continues.
+
+### Requesting an instrument family
+
+Pass `--prefer percussion` to a host or joining player. Other top-level choices are `voices`, `strings`, `keys`, and `synths`. With an explicit character, omitting `--prefer` uses its preferred family. With neither flag, the conductor chooses a family. The preference belongs to that player for the session and works with any sound preset.
+
+For example, run a host with `dammit` and join from another terminal:
+
+```sh
+cargo run -p figurine -- --connect 127.0.0.1:9000 --prefer percussion
+```
+
+On each join or leave the conductor reserves requested families first. Players without a preference take whole unclaimed families. When there are more players than families, they share subcategories within unclaimed families first. When there are more families than players, a player can cover multiple whole families. Two percussion players split whole branches when possible, such as Drumset and Electronic. Within Drumset, it can split again into Kick, Snare, and Hi-hat. Tracks of the same type are shuffled and dealt among the players sharing that type. The hierarchy supports eight levels including the family.
+
+Every player gets a track. Spare players take other parts first. When players outnumber tracks, the conductor randomly doubles parts, favoring each spare player’s requested family. Hosting requires a song with at least one track.
+
 ## Synth presets
 
-Choose a sound from **Preset**, below the synth name:
+Choose the part’s role from **Instrument** on the synth card. Each role has a built-in default sound shared by the desktop app and figurines. **Preset** lets you audition another sound for the same role during the session. Loading the song restores each instrument’s default sound.
 
 | Preset | Sound |
 | --- | --- |
@@ -152,6 +221,10 @@ Choose a sound from **Preset**, below the synth name:
 | Hi-hat | Very short white-noise hit |
 | Snare | Longer white-noise burst |
 | Noise tom | Percussive filtered noise that follows the played key |
+| Guitar | Picked triangle tone |
+| Lead voice | Clear sustained triangle melody |
+| Harmony voice | Softer supporting triangle tone |
+| Ooh voice | Rounded backing voice with a gradual onset |
 
 Presets update that card’s waveform, ADSR, voice mode, and octave shift in one audio
 command. Linked tracks share the change, while other synths and the transport
@@ -266,8 +339,7 @@ are included in saved projects; older projects start with solo off.
 Open **☰ → How to** in the top-right corner for keyboard controls. Close the
 help with **Close**, Escape, or a click outside the modal.
 
-Project format version 1 stores `position_beats` for each note event. The existing
-`dammit.rustsynth.json` recording has been converted from sample positions.
+Project format version 2 stores named instrument roles and `position_beats` for each note event. Version 1 files load using a built-in instrument chosen by synth name, matching preset, or waveform.
 
 The main view displays save/load results. Loading leaves the loop stopped; press
 **Play** to hear the loaded recording.
@@ -348,7 +420,7 @@ first-bus routing again.
 
 Use **☰ → Save / Load → Save mixer** or **Load mixer** to store and recall a mixer profile.
 Profiles contain buses, gain/mute, sends, pan, and device assignments. Loading a song keeps
-the current mixer. The bundled songs have matching profiles in `saved_mixers/`.
+the current mixer. The bundled songs have matching profiles in `data/preset_mixers/`.
 Missing devices fall back to Default with a warning. Invalid channel assignments
 on connected devices are rejected, preserving the current session. Mixer configuration is prepared on the
 UI thread and swapped into audio between buffers; the previous mixer is reclaimed
@@ -400,8 +472,7 @@ There is no stored-audio recording layer. Connect an input to a track’s playba
 synth if you want the same sound while recording. Once the take starts looping,
 monitored notes from that input release while unrelated inputs keep playing.
 
-Projects save input definitions, connections, synth settings, track input
-assignments, note events, and audio routing. Older projects get one Upper Keys
+Projects save input definitions, connections, instrument roles, track input assignments, and note events. Mixer profiles store audio routing. Older projects get one Upper Keys
 input connected to the previously selected synth. Early two-keyboard routing
 projects without input definitions also restore their second Lower Keys input.
 MIDI connections are not implemented yet; other input types can be added to this
@@ -426,7 +497,7 @@ Each synth card has an independent waveform and **Amplitude** control (0–1,
 default 0.5). Amplitude changes scale its live voices and linked loop playback
 immediately, including held notes and release tails, without restarting their
 phase, envelopes, or loop timing. Track volume and mixer gains remain separate.
-Amplitude is saved with synth settings; older projects use the previous 0.5 level.
+Live sound edits, including amplitude, last for the session. Track volume is saved with the song.
 
 The oscilloscope has two reusable pieces: `oscilloscope.rs` captures sample
 history and trigger marks, while `scope_ui.rs` draws any sample slice. Capture

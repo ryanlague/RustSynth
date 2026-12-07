@@ -46,6 +46,7 @@ impl Default for InputId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoteRoute {
     pub input: InputId,
+    #[serde(rename = "instrument_id", alias = "synth_id")]
     pub synth_id: u8,
 }
 pub fn default_inputs() -> Vec<InputConfig> {

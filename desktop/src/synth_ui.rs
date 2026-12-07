@@ -3,16 +3,45 @@ use crate::{
     config,
     envelope::Adsr,
     input::{InputConfig, NoteRoute},
-    presets::synth_presets,
-    project::ProjectSynth,
+    live_engine::SynthSettings,
+    presets::{InstrumentKind, synth_presets},
+    project::ProjectInstrument,
     synth::VoiceMode,
     waveform::Waveform,
 };
 use eframe::egui;
 
+pub(crate) struct NamedSynth {
+    pub id: u8,
+    pub name: String,
+    pub kind: InstrumentKind,
+    pub settings: SynthSettings,
+}
+
+impl NamedSynth {
+    pub fn project_instrument(&self) -> ProjectInstrument {
+        ProjectInstrument {
+            id: self.id,
+            name: self.name.clone(),
+            kind: self.kind,
+        }
+    }
+}
+
+impl From<ProjectInstrument> for NamedSynth {
+    fn from(slot: ProjectInstrument) -> Self {
+        Self {
+            id: slot.id,
+            name: slot.name,
+            kind: slot.kind,
+            settings: slot.kind.preset().settings,
+        }
+    }
+}
+
 pub(crate) fn card(
     ui: &mut egui::Ui,
-    synth: &mut ProjectSynth,
+    synth: &mut NamedSynth,
     inputs: &[InputConfig],
     routes: &[NoteRoute],
     selected: bool,
@@ -37,8 +66,17 @@ pub(crate) fn card(
                 ui.small("Live waveform · synth + linked tracks");
                 crate::scope_ui::ScopeView::new(config::SCOPE_DISPLAY_GAIN,config::SYNTH_SCOPE_HEIGHT).show(ui,samples);
                 ui.separator();
+                egui::ComboBox::from_id_salt("instrument_kind").height(340.0)
+                    .selected_text(format!("Instrument · {}", synth.kind.preset().name))
+                    .show_ui(ui, |ui| {
+                        for preset in synth_presets() {
+                            if ui.selectable_value(&mut synth.kind, preset.instrument, preset.name).changed() {
+                                synth.settings = preset.settings;
+                            }
+                        }
+                    }).response.on_hover_text("Saved with the song. Choosing an instrument loads its default sound.");
                 ui.horizontal(|ui| {
-                    ui.label("Preset");
+                    ui.label("Preset").on_hover_text("Sound edits apply to this session. Loading a song restores its instrument defaults.");
                     let presets=synth_presets();
                     let name=presets.iter().find(|preset|preset.settings==synth.settings).map_or("Custom",|p|p.name);
                     egui::ComboBox::from_id_salt("preset").width(128.0).selected_text(name).show_ui(ui,|ui| {
@@ -95,14 +133,16 @@ mod tests {
             octave_shift: 0,
         };
         let mut synths = [
-            ProjectSynth {
+            NamedSynth {
                 id: 1,
                 name: "Piano".into(),
+                kind: InstrumentKind::Keys,
                 settings,
             },
-            ProjectSynth {
+            NamedSynth {
                 id: 2,
                 name: "Pad".into(),
+                kind: InstrumentKind::Pad,
                 settings: SynthSettings {
                     waveform: Waveform::Triangle,
                     ..settings
@@ -133,7 +173,7 @@ mod tests {
         ];
         let before = synths.iter().map(|s| s.settings).collect::<Vec<_>>();
         let ctx = egui::Context::default();
-        let draw = |synths: &mut [ProjectSynth; 2]| {
+        let draw = |synths: &mut [NamedSynth; 2]| {
             ctx.run(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(

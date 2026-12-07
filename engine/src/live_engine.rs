@@ -1,3 +1,4 @@
+use crate::instrument_set::InstrumentSet;
 use crate::{config, constants};
 use std::sync::{Arc, Mutex};
 
@@ -198,7 +199,7 @@ impl LoopMonitor {
             .iter()
             .map(|t| TrackStatus {
                 id: t.id,
-                synth_id: t.synth_id,
+                synth_id: t.instrument_id,
                 input: t.input,
                 state: LoopState::Stopped,
                 armed: false,
@@ -399,7 +400,7 @@ impl LiveEngine {
         rate: u32,
         monitor: LoopMonitor,
     ) -> Box<Self> {
-        Self::from_project_tracks(project, rate, monitor, None)
+        Self::from_project_tracks(project, rate, monitor, None, InstrumentSet::default())
     }
 
     pub(crate) fn from_project_tracks(
@@ -407,33 +408,37 @@ impl LiveEngine {
         rate: u32,
         monitor: LoopMonitor,
         ids: Option<&[u8]>,
+        instruments: InstrumentSet,
     ) -> Box<Self> {
-        let first = &project.synths[0];
+        let first = instruments.sound(project.instruments[0].kind);
         let mut engine = Box::new(Self::new(
-            first.settings.waveform,
-            first.settings.mode,
+            first.waveform,
+            first.mode,
             rate,
             LoopMonitor::default(),
         ));
         engine.monitor = monitor;
         engine.instruments = None;
         engine.monitor.scopes.lock().unwrap().clear();
-        for saved in &project.synths {
-            let mut instrument = Instrument::new(saved.id, saved.settings);
+        for saved in &project.instruments {
+            let mut instrument = Instrument::new(saved.id, instruments.sound(saved.kind));
             let scope = Oscilloscope::new(rate);
             engine.monitor.register_scope(saved.id, scope.clone());
             instrument.attach_scope(scope);
             instrument.next = engine.instruments.take();
             engine.instruments = Some(instrument);
         }
-        engine.selected_synth = project.selected_synth;
+        engine.selected_synth = project.selected_instrument;
         engine.keyboard = engine
-            .instrument_mut(project.selected_synth)
+            .instrument_mut(project.selected_instrument)
             .unwrap()
             .keyboard
             .take()
             .unwrap();
-        let settings = engine.instrument(project.selected_synth).unwrap().settings;
+        let settings = engine
+            .instrument(project.selected_instrument)
+            .unwrap()
+            .settings;
         engine.keyboard_amplitude = settings.amplitude;
         engine.waveform = settings.waveform;
         engine.mode = settings.mode;
@@ -446,7 +451,7 @@ impl LiveEngine {
             if ids.is_some_and(|ids| !ids.contains(&saved.id)) {
                 continue;
             }
-            let settings = engine.instrument(saved.synth_id).unwrap().settings;
+            let settings = engine.instrument(saved.instrument_id).unwrap().settings;
             let mut track = LoopTrack::new(
                 saved.id,
                 settings.waveform,
@@ -454,7 +459,7 @@ impl LiveEngine {
                 settings.env,
                 rate,
             );
-            track.synth_id = saved.synth_id;
+            track.synth_id = saved.instrument_id;
             track.synth_amplitude = settings.amplitude;
             track.input = saved.input;
             track.muted = saved.muted;
@@ -786,7 +791,7 @@ impl LiveEngine {
                     project.click_solo = self.click_solo;
                     for saved in &mut project.tracks {
                         if let Some(track) = self.track(saved.id) {
-                            saved.synth_id = track.synth_id;
+                            saved.instrument_id = track.synth_id;
                             saved.input = track.input;
                             saved.muted = track.muted;
                             saved.solo = track.solo;
@@ -2190,9 +2195,14 @@ mod tests {
 
     #[test]
     fn stopped_snapshot_and_engine_replacement_preserve_recorded_playback() {
-        let (mut engine, take) = recorded(VoiceMode::Polyphonic);
+        let (mut engine, _) = recorded(VoiceMode::Polyphonic);
         engine.handle(SynthEvent::StopLoop);
+        let kind = crate::presets::InstrumentKind::Keys;
+        edit_selected(&mut engine, |settings| *settings = kind.preset().settings);
         let settings = engine.transport.settings;
+        engine.handle(SynthEvent::PlayLoop(settings));
+        let expected: Vec<_> = (0..1600).map(|_| engine.next_sample()).collect();
+        engine.handle(SynthEvent::StopLoop);
         let project = Box::new(crate::project::Project {
             version: config::PROJECT_FORMAT_VERSION,
             note_routes: None,
@@ -2201,15 +2211,15 @@ mod tests {
             settings,
             click_enabled: false,
             click_solo: false,
-            selected_synth: 1,
-            synths: vec![crate::project::ProjectSynth {
+            selected_instrument: 1,
+            instruments: vec![crate::project::ProjectInstrument {
                 id: 1,
                 name: "Original".into(),
-                settings: engine.instrument(1).unwrap().settings,
+                kind,
             }],
             tracks: vec![crate::project::ProjectTrack {
                 id: 1,
-                synth_id: 1,
+                instrument_id: 1,
                 input: Some(DEFAULT_INPUT_ID),
                 muted: false,
                 solo: false,
@@ -2228,7 +2238,7 @@ mod tests {
         drop(rx.try_recv().unwrap());
         engine.handle(SynthEvent::PlayLoop(settings));
         assert_eq!(
-            take,
+            expected,
             (0..1600).map(|_| engine.next_sample()).collect::<Vec<_>>()
         );
     }
