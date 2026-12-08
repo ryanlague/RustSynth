@@ -24,15 +24,20 @@ const SCHEDULE_LEAD_US: u64 = 500_000;
 
 #[derive(Clone, Copy)]
 enum Playback {
-    Held { offset_us: u64 },
-    Running { start_us: u64 },
+    Held {
+        offset_us: u64,
+    },
+    Running {
+        start_us: u64,
+        last_reported_cycle: u64,
+    },
 }
 
 impl Playback {
     fn start_us(self) -> Option<u64> {
         match self {
             Self::Held { .. } => None,
-            Self::Running { start_us } => Some(start_us),
+            Self::Running { start_us, .. } => Some(start_us),
         }
     }
 }
@@ -143,6 +148,7 @@ impl Conductor {
                 return Err("The local player disconnected".into());
             }
             self.confirm_handoff()?;
+            self.report_loop_restart();
             self.apply_song_change()?;
             self.update_assignments()?;
             thread::sleep(Duration::from_millis(10));
@@ -176,11 +182,12 @@ impl Conductor {
                 let start = self.schedule_playback(None, Some(beat))?;
                 self.playback = Playback::Running {
                     start_us: start - offset_us,
+                    last_reported_cycle: 0,
                 };
                 println!("Play scheduled at beat {beat:.3}. Press Enter to end the session.");
                 Ok(())
             }
-            (Action::Pause | Action::Stop, Playback::Running { start_us }) => {
+            (Action::Pause | Action::Stop, Playback::Running { start_us, .. }) => {
                 let epoch = self.epoch;
                 self.contact_peers("clock sync", |peer| peer.sync_clock(epoch))?;
                 let time = self.epoch.elapsed().as_micros() as u64 + SCHEDULE_LEAD_US;
@@ -294,7 +301,10 @@ impl Conductor {
         self.prepare_until_ready()?;
         if self.playback.start_us().is_some() {
             let start = self.schedule_playback(Some((name, &previous)), None)?;
-            self.playback = Playback::Running { start_us: start };
+            self.playback = Playback::Running {
+                start_us: start,
+                last_reported_cycle: 0,
+            };
         } else {
             self.playback = Playback::Held { offset_us: 0 };
             println!("Song selected: {name}.");
@@ -488,6 +498,22 @@ impl Conductor {
             self.scheduled_handoff = Some(handoff);
         }
         Ok(())
+    }
+
+    fn report_loop_restart(&mut self) {
+        let Playback::Running {
+            start_us,
+            last_reported_cycle,
+        } = &mut self.playback
+        else {
+            return;
+        };
+        let now = self.epoch.elapsed().as_micros() as u64;
+        let cycle = now.saturating_sub(*start_us) / self.song.loop_length_us;
+        if cycle > *last_reported_cycle {
+            *last_reported_cycle = cycle;
+            println!("Loop restarted at beat 0 (pass {}).", cycle + 1);
+        }
     }
 
     fn report_membership(&mut self, present: Vec<u8>) {
