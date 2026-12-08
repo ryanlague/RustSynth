@@ -140,7 +140,10 @@ fn follow(
             Command::ConfirmAssignment => {
                 let applied = scheduled_time.is_some_and(|time| player.applied(time));
                 if applied && !reported && !is_host_player {
-                    println!("{} playing its assigned tracks.", name);
+                    println!(
+                        "{} applied its track assignment in the audio callback.",
+                        name
+                    );
                     reported = true;
                 }
                 stream.write_all(&[u8::from(applied)])?;

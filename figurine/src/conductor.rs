@@ -22,6 +22,7 @@ const HANDOFF_TIMEOUT_US: u64 = 5_000_000;
 const SCHEDULE_LEAD_US: u64 = 500_000;
 
 struct Handoff {
+    song_name: Option<String>,
     time_us: u64,
     peer_ids: Vec<u8>,
 }
@@ -71,7 +72,7 @@ pub(crate) struct Conductor {
     listener: TcpListener,
     peers: Vec<Peer>,
     song: SessionSong,
-    next_song: Option<SessionSong>,
+    next_song: Option<(String, SessionSong)>,
     epoch: Instant,
     schedule: Schedule,
     playback_start_us: Option<u64>,
@@ -184,7 +185,7 @@ impl Conductor {
         }
         let path = crate::song_change::named_song_path(name)?;
         let song = Song::read(&path).map_err(|e| format!("Could not load {name}: {e}"))?;
-        self.next_song = Some(SessionSong::new(song)?);
+        self.next_song = Some((name.to_owned(), SessionSong::new(song)?));
         println!("Song change queued: {name}.");
         Ok(())
     }
@@ -193,7 +194,7 @@ impl Conductor {
         if self.scheduled_handoff.is_some() {
             return Ok(());
         }
-        let Some(next) = self.next_song.take() else {
+        let Some((name, next)) = self.next_song.take() else {
             return Ok(());
         };
         self.contact_peers("song change", |peer| peer.replace_song(&next.bytes))?;
@@ -201,8 +202,10 @@ impl Conductor {
         self.needs_assignment = true;
         self.prepare_until_ready()?;
         if self.playback_start_us.is_some() {
-            let start = self.schedule_playback(Some(&previous))?;
+            let start = self.schedule_playback(Some((name, &previous)))?;
             self.playback_start_us = Some(start);
+        } else {
+            println!("Song selected: {name}.");
         }
         Ok(())
     }
@@ -295,6 +298,7 @@ impl Conductor {
             .map(|peer| (peer.id, peer.preference))
             .collect();
         let parts = Assignment::distribute(&self.song.tracks, &requests)?;
+        println!("Preparing track assignments.");
         println!(
             "{}",
             crate::assignment_log::table(&self.song.score, &parts, |id| {
@@ -316,13 +320,13 @@ impl Conductor {
         })
     }
 
-    fn schedule_playback(&mut self, previous_song: Option<&SessionSong>) -> Result<u64> {
+    fn schedule_playback(&mut self, song_change: Option<(String, &SessionSong)>) -> Result<u64> {
         let epoch = self.epoch;
         self.contact_peers("clock sync", |peer| peer.sync_clock(epoch))?;
         let earliest = (self.epoch.elapsed().as_micros() as u64) + SCHEDULE_LEAD_US;
-        let (schedule, timing_song) = match previous_song {
-            Some(outgoing) => (Schedule::LoopBoundary, outgoing),
-            None => (self.schedule, &self.song),
+        let (schedule, timing_song, song_name) = match song_change {
+            Some((name, outgoing)) => (Schedule::LoopBoundary, outgoing, Some(name)),
+            None => (self.schedule, &self.song, None),
         };
         let (time, beat) = match self.playback_start_us {
             Some(start) => schedule.handoff(
@@ -340,6 +344,7 @@ impl Conductor {
         );
         self.contact_peers("scheduling", |peer| peer.schedule(time, beat))?;
         self.scheduled_handoff = Some(Handoff {
+            song_name,
             time_us: time,
             peer_ids: self.peers.iter().map(|p| p.id).collect(),
         });
@@ -376,6 +381,9 @@ impl Conductor {
                 .filter(|id| handoff.peer_ids.contains(id))
                 .collect();
             self.report_membership(present);
+            if let Some(name) = handoff.song_name {
+                println!("Song changed: {name}.");
+            }
         } else {
             self.scheduled_handoff = Some(handoff);
         }

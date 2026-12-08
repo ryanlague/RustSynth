@@ -13,6 +13,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 const WAITING: u64 = u64::MAX;
@@ -99,6 +100,13 @@ impl PreparedPlayer {
             )
             .into());
         }
+        let output_name = device
+            .description()
+            .map(|description| description.name().to_owned())
+            .unwrap_or_else(|_| "default device".into());
+        let backend = host.id().name();
+        let mut last_error_report = None;
+        let mut errors_since_report = 0_u64;
         let stream = device.build_output_stream(
             supported.into(),
             move |output: &mut [f32], info: &cpal::OutputCallbackInfo| {
@@ -142,10 +150,21 @@ impl PreparedPlayer {
                     engine.next_frame(frame);
                 }
             },
-            |error| eprintln!("Audio stream error: {error}"),
+            move |error| {
+                errors_since_report += 1;
+                let now = Instant::now();
+                if last_error_report.is_none_or(|last| now.duration_since(last) >= Duration::from_secs(5)) {
+                    eprintln!("Audio stream errors since last report: {errors_since_report}. Latest: {error}");
+                    last_error_report = Some(now);
+                    errors_since_report = 0;
+                }
+            },
             None,
         )?;
         stream.play()?;
+        println!(
+            "Audio stream started on {output_name} ({backend}, {sample_rate} Hz, {channels} channels)."
+        );
         Ok(Self {
             instruments,
             stream,
