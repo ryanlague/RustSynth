@@ -30,7 +30,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             song,
             player,
             schedule,
+            log_level,
         } => {
+            env_logger::Builder::new().filter_level(log_level).init();
             let path = resolve_song(song);
             let song =
                 Song::read(&path).map_err(|error| format!("Could not load {path}: {error}"))?;
@@ -43,12 +45,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                 player.character,
             )
         }
-        Command::JoinBand { address, player } => bandmate::join(
-            address,
-            player.instruments(),
-            player.preferred_family(),
-            player.character,
-        ),
+        Command::JoinBand { address, player } => {
+            env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+                .init();
+            bandmate::join(
+                address,
+                player.instruments(),
+                player.preferred_family(),
+                player.character,
+            )
+        }
         Command::Play { conductor } => transport::Action::Play.request(conductor),
         Command::Pause { conductor } => transport::Action::Pause.request(conductor),
         Command::Stop { conductor } => transport::Action::Stop.request(conductor),

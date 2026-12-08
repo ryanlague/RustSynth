@@ -157,6 +157,9 @@ To hear two players on the laptop, start the host in one terminal and press Ente
 cargo run -p figurine -- start-conductor hey_jude --listen 127.0.0.1:9000
 ```
 
+The conductor defaults to `--log-level info`. Add `--log-level debug` to see
+each loop restart. Audio stream errors appear at `warn`.
+
 Join from another terminal with the mellow player:
 
 ```sh

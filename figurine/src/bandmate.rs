@@ -37,10 +37,11 @@ pub(crate) fn join(
                 let _ = socket.shutdown(Shutdown::Both);
             }
         })?;
-    println!("{} connected. Press Enter to leave.", name);
+    log::info!("{name} connected.");
+    println!("Press Enter to leave.");
     let result = follow(stream, id, name, instruments);
     if leaving.load(Ordering::Acquire) {
-        println!("{} left the session.", name);
+        log::info!("{} left the session.", name);
         Ok(())
     } else {
         result
@@ -115,8 +116,8 @@ fn follow(
                         player_id: id,
                         track_ids: tracks,
                     };
-                    println!(
-                        "{}",
+                    log::info!(
+                        "\n{}",
                         crate::assignment_log::table(&song, &[part], |_| (name, instruments))
                     );
                 }
@@ -134,7 +135,7 @@ fn follow(
                 scheduled_time = Some(time_us);
                 reported = false;
                 if !is_host_player {
-                    println!("Assignment scheduled at beat {beat:.3} (zero-based)");
+                    log::info!("Assignment scheduled at beat {beat:.3} (zero-based)");
                 }
             }
             Command::Hold { time_us } => {
@@ -146,7 +147,7 @@ fn follow(
             Command::ConfirmAssignment => {
                 let applied = scheduled_time.is_some_and(|time| player.applied(time));
                 if applied && !reported && !is_host_player {
-                    println!(
+                    log::info!(
                         "{} applied its track assignment in the audio callback.",
                         name
                     );

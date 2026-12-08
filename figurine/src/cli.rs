@@ -33,6 +33,10 @@ pub(crate) struct PlayerOptions {
 pub(crate) enum Command {
     /// Host a session that bandmates can join during playback.
     StartConductor {
+        /// Minimum log level: off, error, warn, info, debug, or trace.
+        #[arg(long, default_value = "info")]
+        log_level: log::LevelFilter,
+
         /// Saved song name (such as hey_jude) or an explicit file path.
         song: String,
 

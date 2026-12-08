@@ -162,7 +162,7 @@ impl PreparedPlayer {
                 errors_since_report += 1;
                 let now = Instant::now();
                 if last_error_report.is_none_or(|last| now.duration_since(last) >= Duration::from_secs(5)) {
-                    eprintln!("Audio stream errors since last report: {errors_since_report}. Latest: {error}");
+                    log::warn!("Audio stream errors since last report: {errors_since_report}. Latest: {error}");
                     last_error_report = Some(now);
                     errors_since_report = 0;
                 }
@@ -170,7 +170,7 @@ impl PreparedPlayer {
             None,
         )?;
         stream.play()?;
-        println!(
+        log::info!(
             "Audio stream started on {output_name} ({backend}, {sample_rate} Hz, {channels} channels)."
         );
         Ok(Self {

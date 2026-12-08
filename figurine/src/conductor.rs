@@ -129,14 +129,14 @@ impl Conductor {
     pub(crate) fn host(mut self, local_player: TcpStream) -> Result<()> {
         self.accept_connection(local_player)?;
         self.update_assignments()?;
-        println!("Listening on {}", self.listener.local_addr()?);
+        log::info!("Listening on {}", self.listener.local_addr()?);
         println!("Press Enter to play.");
         let input = enter_key_events();
         loop {
             match input.try_recv() {
                 Ok(()) if self.playback.start_us().is_none() => {
                     if let Err(error) = self.transport(Action::Play) {
-                        eprintln!("{error}");
+                        log::warn!("{error}");
                     }
                 }
                 Ok(()) | Err(TryRecvError::Disconnected) => break,
@@ -155,7 +155,7 @@ impl Conductor {
         }
         for peer in &mut self.peers {
             if let Err(error) = peer.end_session() {
-                eprintln!("{} disconnected during shutdown: {error}", peer.name);
+                log::warn!("{} disconnected during shutdown: {error}", peer.name);
             }
         }
         Ok(())
@@ -172,7 +172,7 @@ impl Conductor {
             }
             (Action::Stop, Playback::Held { .. }) => {
                 self.playback = Playback::Held { offset_us: 0 };
-                println!("Playback stopped at beat 0.");
+                log::info!("Playback stopped at beat 0.");
                 Ok(())
             }
             (Action::Play, Playback::Held { offset_us }) => {
@@ -184,7 +184,8 @@ impl Conductor {
                     start_us: start - offset_us,
                     last_reported_cycle: 0,
                 };
-                println!("Play scheduled at beat {beat:.3}. Press Enter to end the session.");
+                log::info!("Play scheduled at beat {beat:.3}.");
+                println!("Press Enter to end the session.");
                 Ok(())
             }
             (Action::Pause | Action::Stop, Playback::Running { start_us, .. }) => {
@@ -207,11 +208,11 @@ impl Conductor {
                     let offset_us = (time - start_us) % self.song.loop_length_us;
                     self.playback = Playback::Held { offset_us };
                     let beat = self.beat_at_offset(offset_us);
-                    println!("Pause scheduled at beat {beat:.3}.");
+                    log::info!("Pause scheduled at beat {beat:.3}.");
                     format!("Playback paused at beat {beat:.3}.")
                 } else {
                     self.playback = Playback::Held { offset_us: 0 };
-                    println!("Stop scheduled.");
+                    log::info!("Stop scheduled.");
                     "Playback stopped at beat 0.".into()
                 };
                 self.scheduled_handoff = Some(Handoff {
@@ -242,7 +243,7 @@ impl Conductor {
         match self.listener.accept() {
             Ok((stream, _)) => {
                 if let Err(error) = self.accept_connection(stream) {
-                    eprintln!("Connection failed: {error}");
+                    log::warn!("Connection failed: {error}");
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
@@ -284,7 +285,7 @@ impl Conductor {
         let path = crate::song_change::named_song_path(name)?;
         let song = Song::read(&path).map_err(|e| format!("Could not load {name}: {e}"))?;
         self.next_song = Some((name.to_owned(), SessionSong::new(song)?));
-        println!("Song change queued: {name}.");
+        log::info!("Song change queued: {name}.");
         Ok(())
     }
 
@@ -307,7 +308,7 @@ impl Conductor {
             };
         } else {
             self.playback = Playback::Held { offset_us: 0 };
-            println!("Song selected: {name}.");
+            log::info!("Song selected: {name}.");
         }
         Ok(())
     }
@@ -323,7 +324,7 @@ impl Conductor {
             .map(|(_, name)| *name);
         let mut peer = Peer::welcome(stream, id, used_names)?;
         self.names.insert(id, peer.name);
-        println!(
+        log::info!(
             "{} connected; join scheduled ({}).",
             peer.name,
             self.schedule.label()
@@ -359,7 +360,7 @@ impl Conductor {
                 false
             }
             Err(error) => {
-                eprintln!(
+                log::warn!(
                     "{} disconnected during {operation}: {error}. Leave scheduled ({}).",
                     peer.name,
                     self.schedule.label()
@@ -400,9 +401,9 @@ impl Conductor {
             .map(|peer| (peer.id, peer.preference))
             .collect();
         let parts = Assignment::distribute(&self.song.tracks, &requests)?;
-        println!("Preparing track assignments.");
-        println!(
-            "{}",
+        log::info!("Preparing track assignments.");
+        log::info!(
+            "\n{}",
             crate::assignment_log::table(&self.song.score, &parts, |id| {
                 let peer = self
                     .peers
@@ -443,7 +444,7 @@ impl Conductor {
             ),
             None => (earliest, start_beat.unwrap_or_default()),
         };
-        println!(
+        log::info!(
             "Handoff scheduled ({}) at loop beat {beat:.3} (zero-based), in {} ms.",
             schedule.label(),
             time.saturating_sub(self.epoch.elapsed().as_micros() as u64) / 1000
@@ -489,10 +490,10 @@ impl Conductor {
                 .collect();
             self.report_membership(present);
             if let Some(notice) = handoff.transport_notice {
-                println!("{notice}");
+                log::info!("{notice}");
             }
             if let Some(name) = handoff.song_name {
-                println!("Song changed: {name}.");
+                log::info!("Song changed: {name}.");
             }
         } else {
             self.scheduled_handoff = Some(handoff);
@@ -512,16 +513,16 @@ impl Conductor {
         let cycle = now.saturating_sub(*start_us) / self.song.loop_length_us;
         if cycle > *last_reported_cycle {
             *last_reported_cycle = cycle;
-            println!("Loop restarted at beat 0 (pass {}).", cycle + 1);
+            log::debug!("Loop restarted at beat 0 (pass {}).", cycle + 1);
         }
     }
 
     fn report_membership(&mut self, present: Vec<u8>) {
         for id in present.iter().filter(|id| !self.active_ids.contains(id)) {
-            println!("{} joined playback.", self.names[id]);
+            log::info!("{} joined playback.", self.names[id]);
         }
         for id in self.active_ids.iter().filter(|id| !present.contains(id)) {
-            println!("{} left playback; parts reassigned.", self.names[id]);
+            log::info!("{} left playback; parts reassigned.", self.names[id]);
         }
         self.active_ids = present;
     }
