@@ -1,6 +1,10 @@
+mod session;
+
+pub(crate) use session::{join, run_local};
+
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rust_synth_engine::{
-    instrument_set::{InstrumentSet, PitchedPreset},
+    instrument_set::InstrumentSet,
     live_engine::{LiveEngine, LoopMonitor},
     mixer::MixerConfig,
     song::Song,
@@ -24,42 +28,13 @@ fn frame_at_deadline(deadline_us: u64, buffer_start_ns: u128, sample_rate: u32) 
     (remaining_ns * u128::from(sample_rate)).div_ceil(1_000_000_000)
 }
 
-/// A figurine's local sound identity, independent of its session player ID.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub(crate) enum PlayerPreset {
-    Mellow,
-    /// Square-wave leads and short plucks.
-    Chiptune,
-    /// Bell-like plucks with a ringing decay.
-    MusicBox,
-    /// Bowed leads and pads with picked accompaniment.
-    Strings,
-    /// Sustained reedy leads and rounded bass.
-    ReedOrgan,
-    /// Short mallet strikes.
-    Marimba,
-}
-
-impl PlayerPreset {
-    pub(crate) fn pitched(self) -> PitchedPreset {
-        match self {
-            Self::Mellow => PitchedPreset::Mellow,
-            Self::Chiptune => PitchedPreset::Chiptune,
-            Self::MusicBox => PitchedPreset::MusicBox,
-            Self::Strings => PitchedPreset::Strings,
-            Self::ReedOrgan => PitchedPreset::ReedOrgan,
-            Self::Marimba => PitchedPreset::Marimba,
-        }
-    }
-}
-
 struct EngineChange {
     time: u64,
     engine: Option<Box<LiveEngine>>,
     keep_voices: bool,
 }
 
-pub(crate) struct PreparedPlayer {
+struct PreparedPlayer {
     instruments: InstrumentSet,
     stream: cpal::Stream,
     changes: SyncSender<EngineChange>,
@@ -67,11 +42,11 @@ pub(crate) struct PreparedPlayer {
     channels: usize,
     deadline: Arc<AtomicU64>,
     applied: Arc<AtomicU64>,
-    pub(crate) sample_rate: u32,
+    sample_rate: u32,
 }
 
 impl PreparedPlayer {
-    pub(crate) fn new(
+    fn new(
         song: &Song,
         tracks: Option<&[u8]>,
         instruments: InstrumentSet,
@@ -199,11 +174,7 @@ impl PreparedPlayer {
         Ok(engine)
     }
 
-    pub(crate) fn prepare_part(
-        &self,
-        song: &Song,
-        tracks: &[u8],
-    ) -> Result<Box<LiveEngine>, Box<dyn Error>> {
+    fn prepare_part(&self, song: &Song, tracks: &[u8]) -> Result<Box<LiveEngine>, Box<dyn Error>> {
         Self::engine(
             song,
             Some(tracks),
@@ -213,7 +184,7 @@ impl PreparedPlayer {
         )
     }
 
-    pub(crate) fn switch_at(
+    fn switch_at(
         &self,
         time: u64,
         next: Option<Box<LiveEngine>>,
@@ -229,14 +200,14 @@ impl PreparedPlayer {
             .map_err(|_| "Audio assignment queue unavailable".into())
     }
 
-    pub(crate) fn applied(&self, time: u64) -> bool {
+    fn applied(&self, time: u64) -> bool {
         self.applied.load(Ordering::Acquire) == time
     }
 
-    pub(crate) fn now_us(&self) -> u64 {
+    fn now_us(&self) -> u64 {
         (self.stream.now().as_nanos() / 1000) as u64
     }
-    pub(crate) fn play_at(&self, time_us: u64) {
+    fn play_at(&self, time_us: u64) {
         self.deadline.store(time_us, Ordering::Release);
     }
 }

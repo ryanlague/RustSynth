@@ -1,6 +1,6 @@
+use super::PreparedPlayer;
 use crate::{
     character::{Character, CharacterName},
-    player::PreparedPlayer,
     protocol::{self, Command},
     session::HOST_PLAYER_ID,
 };

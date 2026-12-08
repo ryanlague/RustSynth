@@ -1,9 +1,8 @@
 use crate::character::Character;
 use crate::conductor::Schedule;
-use crate::player::PlayerPreset;
 use clap::{Parser, Subcommand};
 use rust_synth_engine::{
-    instrument_set::{DrumKit, InstrumentSet},
+    instrument_set::{DrumKit, InstrumentSet, PitchedPreset},
     instrument_type::Family,
     song::Song,
 };
@@ -16,6 +15,43 @@ const DEFAULT_CONDUCTOR: &str = "127.0.0.1:9000";
 pub(crate) struct Args {
     #[command(subcommand)]
     pub(crate) command: Command,
+
+    /// Session listener address and port.
+    #[arg(long, default_value = DEFAULT_CONDUCTOR)]
+    pub(crate) address: SocketAddr,
+
+    /// Minimum log level: off, error, warn, info, debug, or trace.
+    #[arg(long, default_value = "info")]
+    pub(crate) log_level: log::LevelFilter,
+}
+
+/// A CLI override for the three pitched roles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum PlayerPreset {
+    Mellow,
+    /// Square-wave leads and short plucks.
+    Chiptune,
+    /// Bell-like plucks with a ringing decay.
+    MusicBox,
+    /// Bowed leads and pads with picked accompaniment.
+    Strings,
+    /// Sustained reedy leads and rounded bass.
+    ReedOrgan,
+    /// Short mallet strikes.
+    Marimba,
+}
+
+impl PlayerPreset {
+    fn pitched(self) -> PitchedPreset {
+        match self {
+            Self::Mellow => PitchedPreset::Mellow,
+            Self::Chiptune => PitchedPreset::Chiptune,
+            Self::MusicBox => PitchedPreset::MusicBox,
+            Self::Strings => PitchedPreset::Strings,
+            Self::ReedOrgan => PitchedPreset::ReedOrgan,
+            Self::Marimba => PitchedPreset::Marimba,
+        }
+    }
 }
 
 #[derive(clap::Args)]
@@ -41,17 +77,9 @@ pub(crate) struct PlayerOptions {
 pub(crate) enum Command {
     /// Host a session that bandmates can join during playback.
     StartConductor {
-        /// Minimum log level: off, error, warn, info, debug, or trace.
-        #[arg(long, default_value = "info")]
-        log_level: log::LevelFilter,
-
         /// Saved song name (such as hey_jude) or an explicit file path.
         #[arg(long)]
         song: String,
-
-        /// Session listener address and port.
-        #[arg(long)]
-        listen: SocketAddr,
 
         #[command(flatten)]
         player: PlayerOptions,
@@ -63,43 +91,24 @@ pub(crate) enum Command {
 
     /// Join a conductor as a bandmate.
     JoinBand {
-        /// Conductor address and port.
-        #[arg(long, default_value = DEFAULT_CONDUCTOR)]
-        address: SocketAddr,
-
         #[command(flatten)]
         player: PlayerOptions,
     },
 
     /// Start or resume playback.
-    Play {
-        /// Conductor address and port.
-        #[arg(long, default_value = DEFAULT_CONDUCTOR)]
-        conductor: SocketAddr,
-    },
+    Play {},
 
     /// Pause playback at the current position.
-    Pause {
-        /// Conductor address and port.
-        #[arg(long, default_value = DEFAULT_CONDUCTOR)]
-        conductor: SocketAddr,
-    },
+    Pause {},
 
     /// Stop playback and reset to beat zero.
-    Stop {
-        /// Conductor address and port.
-        #[arg(long, default_value = DEFAULT_CONDUCTOR)]
-        conductor: SocketAddr,
-    },
+    Stop {},
 
     /// Ask a running conductor to switch songs.
     ChangeSong {
         /// Song name on the conductor.
         #[arg(long)]
         song: String,
-        /// Conductor address and port.
-        #[arg(long, default_value = DEFAULT_CONDUCTOR)]
-        conductor: SocketAddr,
     },
 }
 
@@ -136,31 +145,27 @@ pub(crate) fn resolve_song(argument: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_synth_engine::instrument_set::PitchedPreset;
 
     #[test]
-    fn starting_a_conductor_requires_both_song_and_listener() {
-        use clap::error::ErrorKind;
+    fn starting_a_conductor_requires_a_song_and_defaults_the_address() {
+        let error = Args::try_parse_from(["figurine", "start-conductor"])
+            .err()
+            .expect("missing song");
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
 
-        for args in [
-            vec!["figurine", "start-conductor", "--song", "dammit"],
-            vec!["figurine", "start-conductor", "--listen", DEFAULT_CONDUCTOR],
-        ] {
-            let error = Args::try_parse_from(args).err().expect("missing argument");
-            assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
-        }
+        let args =
+            Args::try_parse_from(["figurine", "start-conductor", "--song", "dammit"]).unwrap();
+        assert!(matches!(args.command, Command::StartConductor { song, .. } if song == "dammit"));
+        assert_eq!(args.address.to_string(), DEFAULT_CONDUCTOR);
     }
 
     #[test]
     fn song_commands_reject_positional_song_names() {
         for args in [
-            vec![
-                "figurine",
-                "start-conductor",
-                "hey_jude",
-                "--listen",
-                DEFAULT_CONDUCTOR,
-            ],
+            vec!["figurine", "start-conductor", "hey_jude"],
             vec!["figurine", "change-song", "hey_jude"],
         ] {
             let error = Args::try_parse_from(args)
@@ -173,25 +178,25 @@ mod tests {
     #[test]
     fn bandmate_can_join_a_remote_conductor() {
         let remote: SocketAddr = "192.168.1.8:9500".parse().unwrap();
-        let args = Args::try_parse_from(["figurine", "join-band", "--address", "192.168.1.8:9500"])
+        let args = Args::try_parse_from(["figurine", "--address", "192.168.1.8:9500", "join-band"])
             .unwrap();
-        assert!(matches!(args.command, Command::JoinBand { address, .. } if address == remote));
+        assert!(matches!(args.command, Command::JoinBand { .. } if args.address == remote));
     }
 
     #[test]
-    fn change_song_takes_its_own_song_and_optional_conductor() {
+    fn change_song_takes_its_own_song_and_optional_address() {
         for (flags, address) in [
             (vec![], "127.0.0.1:9000"),
-            (vec!["--conductor", "192.168.1.8:9500"], "192.168.1.8:9500"),
+            (vec!["--address", "192.168.1.8:9500"], "192.168.1.8:9500"),
         ] {
-            let args = Args::try_parse_from(
-                ["figurine", "change-song", "--song", "hey_jude"]
-                    .into_iter()
-                    .chain(flags),
-            )
+            let args = Args::try_parse_from(["figurine"].into_iter().chain(flags).chain([
+                "change-song",
+                "--song",
+                "hey_jude",
+            ]))
             .unwrap();
             assert!(
-                matches!(args.command, Command::ChangeSong {song, conductor} if song == "hey_jude" && conductor.to_string() == address)
+                matches!(args.command, Command::ChangeSong {song} if song == "hey_jude" && args.address.to_string() == address)
             );
         }
         assert!(Args::try_parse_from(["figurine", "change-song"]).is_err());
@@ -209,16 +214,9 @@ mod tests {
             ),
         ] {
             let args = Args::try_parse_from(
-                [
-                    "figurine",
-                    "start-conductor",
-                    "--song",
-                    "dammit",
-                    "--listen",
-                    DEFAULT_CONDUCTOR,
-                ]
-                .into_iter()
-                .chain(flags),
+                ["figurine", "start-conductor", "--song", "dammit"]
+                    .into_iter()
+                    .chain(flags),
             )
             .unwrap();
             let Command::StartConductor { player, .. } = args.command else {
@@ -293,10 +291,10 @@ mod tests {
         ] {
             let args =
                 Args::try_parse_from(["figurine", "join-band"].into_iter().chain(flags)).unwrap();
-            let Command::JoinBand { address, player } = args.command else {
+            let Command::JoinBand { player } = args.command else {
                 panic!("expected join-band")
             };
-            assert_eq!(address.to_string(), DEFAULT_CONDUCTOR);
+            assert_eq!(args.address.to_string(), DEFAULT_CONDUCTOR);
             assert_eq!(player.preferred_family(), family);
             assert_eq!(player.instruments().lead.preset, sound);
         }

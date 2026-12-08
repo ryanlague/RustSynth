@@ -154,7 +154,7 @@ From the repository root, use `--song` with a project name such as `hey_jude` or
 To hear two players on the laptop, start the host in one terminal and press Enter to play:
 
 ```sh
-cargo run -p figurine -- start-conductor --song hey_jude --listen 127.0.0.1:9000
+cargo run -p figurine -- start-conductor --song hey_jude
 ```
 
 The conductor defaults to `--log-level info`. Add `--log-level debug` to see
@@ -173,7 +173,7 @@ defaults for both. With no character or overrides, the player uses standard
 pitched sounds and the acoustic kit. The assignment grid shows the sound used
 for each track.
 
-Both flags work for the host’s local player. Use `join-band --address HOST:PORT` when the conductor is elsewhere.
+Both flags work for the host’s local player. Use `--address HOST:PORT join-band` when the conductor is elsewhere.
 
 Choose a character with `--character Wren` for the host or a bandmate. Each copy can choose its own pitched preset, drum kit, and preferred instrument family. Multiple Wrens appear as **Wren**, **Wren 2**, etc., and keep their labels while connected. Omit the flag for automatic naming.
 
@@ -215,7 +215,7 @@ From another terminal, send the project name to the running conductor:
 cargo run -p figurine -- change-song --song hey_jude
 ```
 
-The command defaults to `127.0.0.1:9000`. For another address or port, add `--conductor 192.168.1.8:9500`.
+The command defaults to `127.0.0.1:9000`. For another address or port, put `--address 192.168.1.8:9500` before the subcommand.
 
 The conductor loads the named song from its own `data/projects` directory and sends it to the connected players. The command exits when the conductor accepts the request. During playback, players finish any pending handoff and switch together at the next available loop boundary of the outgoing song. The new song starts at beat zero. If preparation and the scheduling lead time miss a boundary, they use the following one. The session’s `--schedule` setting applies to player joins and leaves. Before playback, the command selects the song for the next press of Enter. An invalid song returns an error and the current song continues.
 
@@ -223,9 +223,9 @@ You can also send transport commands from another terminal. Use the conductor's
 LAN address in place of `127.0.0.1` when it runs on another device.
 
 ```sh
-cargo run -p figurine -- pause --conductor 127.0.0.1:9000
-cargo run -p figurine -- play --conductor 127.0.0.1:9000
-cargo run -p figurine -- stop --conductor 127.0.0.1:9000
+cargo run -p figurine -- --address 127.0.0.1:9000 pause
+cargo run -p figurine -- --address 127.0.0.1:9000 play
+cargo run -p figurine -- --address 127.0.0.1:9000 stop
 ```
 
 Pause keeps the current beat for the next play command. Stop returns to beat

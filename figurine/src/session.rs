@@ -1,7 +1,7 @@
 use crate::character::Character;
 use crate::{
-    bandmate,
     conductor::{Conductor, Schedule},
+    player,
 };
 use rust_synth_engine::instrument_set::InstrumentSet;
 use rust_synth_engine::instrument_type::Family;
@@ -28,7 +28,7 @@ pub(crate) fn host(
     let player = thread::Builder::new()
         .name("local-player".into())
         .spawn(move || {
-            bandmate::run_local(client, instruments, preference, character)
+            player::run_local(client, instruments, preference, character)
                 .map_err(|error| error.to_string())
         })?;
     let result = conductor.host(server);
