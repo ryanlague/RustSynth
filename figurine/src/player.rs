@@ -55,7 +55,7 @@ impl PlayerPreset {
 
 struct EngineChange {
     time: u64,
-    engine: Box<LiveEngine>,
+    engine: Option<Box<LiveEngine>>,
     keep_voices: bool,
 }
 
@@ -93,6 +93,7 @@ impl PreparedPlayer {
         let switched = applied.clone();
         let settings = song.settings;
         let mut playing = false;
+        let mut held = false;
         if supported.sample_format() != cpal::SampleFormat::F32 {
             return Err(format!(
                 "Unsupported output sample format: {}",
@@ -140,14 +141,21 @@ impl PreparedPlayer {
                     if switch_frame == Some(index as u128)
                         && let Some(mut change) = pending.take()
                     {
-                        if change.keep_voices {
-                            change.engine.inherit_playing_voices(&mut engine);
+                        held = change.engine.is_none();
+                        if let Some(mut next) = change.engine.take() {
+                            if change.keep_voices {
+                                next.inherit_playing_voices(&mut engine);
+                            }
+                            let old = std::mem::replace(&mut engine, next);
+                            let _ = retire.try_send(old);
                         }
-                        let old = std::mem::replace(&mut engine, change.engine);
-                        let _ = retire.try_send(old);
                         switched.store(change.time, Ordering::Release);
                     }
-                    engine.next_frame(frame);
+                    if held {
+                        frame.fill(0.0);
+                    } else {
+                        engine.next_frame(frame);
+                    }
                 }
             },
             move |error| {
@@ -208,7 +216,7 @@ impl PreparedPlayer {
     pub(crate) fn switch_at(
         &self,
         time: u64,
-        next: Box<LiveEngine>,
+        next: Option<Box<LiveEngine>>,
         keep_voices: bool,
     ) -> Result<(), Box<dyn Error>> {
         while self.retired.try_recv().is_ok() {}

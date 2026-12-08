@@ -58,6 +58,27 @@ pub(crate) enum Command {
         player: PlayerOptions,
     },
 
+    /// Start or resume playback.
+    Play {
+        /// Conductor address and port.
+        #[arg(long, default_value = DEFAULT_CONDUCTOR)]
+        conductor: SocketAddr,
+    },
+
+    /// Pause playback at the current position.
+    Pause {
+        /// Conductor address and port.
+        #[arg(long, default_value = DEFAULT_CONDUCTOR)]
+        conductor: SocketAddr,
+    },
+
+    /// Stop playback and reset to beat zero.
+    Stop {
+        /// Conductor address and port.
+        #[arg(long, default_value = DEFAULT_CONDUCTOR)]
+        conductor: SocketAddr,
+    },
+
     /// Ask a running conductor to switch songs.
     ChangeSong {
         /// Song name on the conductor.

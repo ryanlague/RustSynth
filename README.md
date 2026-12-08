@@ -192,6 +192,21 @@ The command defaults to `127.0.0.1:9000`. For another address or port, add `--co
 
 The conductor loads the named song from its own `data/projects` directory and sends it to the connected players. The command exits when the conductor accepts the request. During playback, players finish any pending handoff and switch together at the next available loop boundary of the outgoing song. The new song starts at beat zero. If preparation and the scheduling lead time miss a boundary, they use the following one. The session’s `--schedule` setting applies to player joins and leaves. Before playback, the command selects the song for the next press of Enter. An invalid song returns an error and the current song continues.
 
+You can also send transport commands from another terminal. Use the conductor's
+LAN address in place of `127.0.0.1` when it runs on another device.
+
+```sh
+cargo run -p figurine -- pause --conductor 127.0.0.1:9000
+cargo run -p figurine -- play --conductor 127.0.0.1:9000
+cargo run -p figurine -- stop --conductor 127.0.0.1:9000
+```
+
+Pause keeps the current beat for the next play command. Stop returns to beat
+zero and keeps the session open. Wait for the conductor's playback confirmation
+before sending another transport command. Update all bandmates to the same build
+so they understand scheduled pauses and stops.
+
+
 ### Requesting an instrument family
 
 Pass `--prefer percussion` to a host or joining player. Other top-level choices are `voices`, `strings`, `keys`, and `synths`. With an explicit character, omitting `--prefer` uses its preferred family. With neither flag, the conductor chooses a family. The preference belongs to that player for the session and works with any sound preset.

@@ -77,14 +77,19 @@ impl Peer {
         Ok(())
     }
 
-    pub fn schedule(&mut self, conductor_time: u64, beat: f64) -> io::Result<()> {
+    pub fn schedule(&mut self, conductor_time: u64, beat: Option<f64>) -> io::Result<()> {
         let local_time = u64::try_from(i128::from(conductor_time) + self.clock_offset_us)
             .map_err(|_| io::Error::other("Scheduled time outside peer clock range"))?;
-        Command::Schedule {
-            time_us: local_time,
-            beat,
-        }
-        .write(&mut self.stream)
+        let command = match beat {
+            Some(beat) => Command::Schedule {
+                time_us: local_time,
+                beat,
+            },
+            None => Command::Hold {
+                time_us: local_time,
+            },
+        };
+        command.write(&mut self.stream)
     }
 
     pub fn applied_assignment(&mut self) -> io::Result<bool> {

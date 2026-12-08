@@ -126,7 +126,7 @@ fn follow(
             Command::Schedule { time_us, beat } => {
                 let mut engine = pending.take().ok_or("Missing assignment")?;
                 engine.start_at_beat(beat);
-                player.switch_at(time_us, engine, keep_voices)?;
+                player.switch_at(time_us, Some(engine), keep_voices)?;
                 keep_voices = true;
                 if scheduled_time.is_none() {
                     player.play_at(time_us);
@@ -136,6 +136,12 @@ fn follow(
                 if !is_host_player {
                     println!("Assignment scheduled at beat {beat:.3} (zero-based)");
                 }
+            }
+            Command::Hold { time_us } => {
+                player.switch_at(time_us, None, false)?;
+                keep_voices = false;
+                scheduled_time = Some(time_us);
+                reported = true;
             }
             Command::ConfirmAssignment => {
                 let applied = scheduled_time.is_some_and(|time| player.applied(time));

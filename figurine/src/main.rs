@@ -9,6 +9,7 @@ mod protocol;
 mod schedule;
 mod session;
 mod song_change;
+mod transport;
 
 use clap::Parser;
 use cli::{Args, Command, resolve_song};
@@ -48,6 +49,9 @@ fn run() -> Result<(), Box<dyn Error>> {
             player.preferred_family(),
             player.character,
         ),
+        Command::Play { conductor } => transport::Action::Play.request(conductor),
+        Command::Pause { conductor } => transport::Action::Pause.request(conductor),
+        Command::Stop { conductor } => transport::Action::Stop.request(conductor),
         Command::ChangeSong { song, conductor } => song_change::request(conductor, &song),
     }
 }
