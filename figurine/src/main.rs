@@ -6,13 +6,11 @@ mod cli;
 mod conductor;
 mod player;
 mod protocol;
-mod schedule;
 mod session;
-mod song_change;
-mod transport;
 
 use clap::Parser;
 use cli::{Args, Command, resolve_song};
+use protocol::{song_change, transport};
 use rust_synth_engine::song::Song;
 use std::error::Error;
 

@@ -1,8 +1,12 @@
 use crate::character::Character;
+use crate::conductor::Schedule;
 use crate::player::PlayerPreset;
-use crate::schedule::Schedule;
 use clap::{Parser, Subcommand};
-use rust_synth_engine::{instrument_set::InstrumentSet, instrument_type::Family, song::Song};
+use rust_synth_engine::{
+    instrument_set::{DrumKit, InstrumentSet},
+    instrument_type::Family,
+    song::Song,
+};
 use std::net::SocketAddr;
 
 const DEFAULT_CONDUCTOR: &str = "127.0.0.1:9000";
@@ -20,9 +24,13 @@ pub(crate) struct PlayerOptions {
     #[arg(long)]
     pub(crate) character: Option<Character>,
 
-    /// Choose a sound preset. Otherwise use the requested character’s sound, or standard if neither is set.
+    /// Override the sound preset for all pitched roles. Otherwise use the requested character’s sound, or standard if neither is set.
     #[arg(long, value_enum)]
     player_preset: Option<PlayerPreset>,
+
+    /// Drum kit: acoustic, soft, chiptune, toy, room, tight, or mallet.
+    #[arg(long)]
+    drum_kit: Option<DrumKit>,
 
     /// Override the character’s preferred family for this session: percussion, voices, strings, keys, or synths.
     #[arg(long)]
@@ -38,6 +46,7 @@ pub(crate) enum Command {
         log_level: log::LevelFilter,
 
         /// Saved song name (such as hey_jude) or an explicit file path.
+        #[arg(long)]
         song: String,
 
         /// Session listener address and port.
@@ -86,6 +95,7 @@ pub(crate) enum Command {
     /// Ask a running conductor to switch songs.
     ChangeSong {
         /// Song name on the conductor.
+        #[arg(long)]
         song: String,
         /// Conductor address and port.
         #[arg(long, default_value = DEFAULT_CONDUCTOR)]
@@ -100,10 +110,17 @@ impl PlayerOptions {
     }
 
     pub(crate) fn instruments(&self) -> InstrumentSet {
-        self.player_preset
-            .or_else(|| self.character.map(Character::default_preset))
-            .map(PlayerPreset::instruments)
-            .unwrap_or_default()
+        let mut instruments = self
+            .character
+            .map(Character::instruments)
+            .unwrap_or_default();
+        if let Some(preset) = self.player_preset {
+            instruments = instruments.with_pitched_preset(preset.pitched());
+        }
+        if let Some(kit) = self.drum_kit {
+            instruments.drums = kit;
+        }
+        instruments
     }
 }
 
@@ -119,17 +136,37 @@ pub(crate) fn resolve_song(argument: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_synth_engine::instrument_set::PitchedPreset;
 
     #[test]
     fn starting_a_conductor_requires_both_song_and_listener() {
         use clap::error::ErrorKind;
 
         for args in [
-            vec!["figurine", "start-conductor", "dammit"],
+            vec!["figurine", "start-conductor", "--song", "dammit"],
             vec!["figurine", "start-conductor", "--listen", DEFAULT_CONDUCTOR],
         ] {
             let error = Args::try_parse_from(args).err().expect("missing argument");
             assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+        }
+    }
+
+    #[test]
+    fn song_commands_reject_positional_song_names() {
+        for args in [
+            vec![
+                "figurine",
+                "start-conductor",
+                "hey_jude",
+                "--listen",
+                DEFAULT_CONDUCTOR,
+            ],
+            vec!["figurine", "change-song", "hey_jude"],
+        ] {
+            let error = Args::try_parse_from(args)
+                .err()
+                .expect("positional song accepted");
+            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
         }
     }
 
@@ -148,7 +185,7 @@ mod tests {
             (vec!["--conductor", "192.168.1.8:9500"], "192.168.1.8:9500"),
         ] {
             let args = Args::try_parse_from(
-                ["figurine", "change-song", "hey_jude"]
+                ["figurine", "change-song", "--song", "hey_jude"]
                     .into_iter()
                     .chain(flags),
             )
@@ -163,18 +200,19 @@ mod tests {
     #[test]
     fn character_defaults_and_explicit_preset_overrides() {
         for (flags, expected) in [
-            (vec![], InstrumentSet::Standard),
-            (vec!["--character", "Wren"], InstrumentSet::Marimba),
-            (vec!["--player-preset", "strings"], InstrumentSet::Strings),
+            (vec![], PitchedPreset::Standard),
+            (vec!["--character", "Wren"], PitchedPreset::Marimba),
+            (vec!["--player-preset", "strings"], PitchedPreset::Strings),
             (
                 vec!["--character", "Wren", "--player-preset", "strings"],
-                InstrumentSet::Strings,
+                PitchedPreset::Strings,
             ),
         ] {
             let args = Args::try_parse_from(
                 [
                     "figurine",
                     "start-conductor",
+                    "--song",
                     "dammit",
                     "--listen",
                     DEFAULT_CONDUCTOR,
@@ -186,38 +224,71 @@ mod tests {
             let Command::StartConductor { player, .. } = args.command else {
                 panic!("expected start-conductor")
             };
-            assert_eq!(player.instruments(), expected);
+            assert_eq!(player.instruments().lead.preset, expected);
+        }
+    }
+
+    #[test]
+    fn drum_kit_override_is_independent_of_the_pitched_preset() {
+        for (flags, drums) in [
+            (vec![], DrumKit::Mallet),
+            (vec!["--drum-kit", "acoustic"], DrumKit::Acoustic),
+        ] {
+            let args = Args::try_parse_from(
+                [
+                    "figurine",
+                    "join-band",
+                    "--character",
+                    "Wren",
+                    "--player-preset",
+                    "strings",
+                ]
+                .into_iter()
+                .chain(flags),
+            )
+            .unwrap();
+            let Command::JoinBand { player, .. } = args.command else {
+                panic!("expected join-band");
+            };
+            let instruments = player.instruments();
+            assert_eq!(instruments.drums, drums);
+            assert_eq!(instruments.lead.preset, PitchedPreset::Strings);
+            assert_eq!(instruments.chordal.preset, PitchedPreset::Strings);
+            assert_eq!(instruments.bass.preset, PitchedPreset::Strings);
+            use rust_synth_engine::synth::VoiceMode;
+            assert_eq!(instruments.lead.mode, Some(VoiceMode::Monophonic));
+            assert_eq!(instruments.chordal.mode, Some(VoiceMode::Polyphonic));
         }
     }
 
     #[test]
     fn session_family_and_sound_resolve_independently() {
         for (flags, family, sound) in [
-            (vec![], None, InstrumentSet::Standard),
+            (vec![], None, PitchedPreset::Standard),
             (
                 vec!["--prefer", "keys"],
                 Some(Family::Keys),
-                InstrumentSet::Standard,
+                PitchedPreset::Standard,
             ),
             (
                 vec!["--player-preset", "strings"],
                 None,
-                InstrumentSet::Strings,
+                PitchedPreset::Strings,
             ),
             (
                 vec!["--character", "Wren"],
                 Some(Family::Percussion),
-                InstrumentSet::Marimba,
+                PitchedPreset::Marimba,
             ),
             (
                 vec!["--character", "Wren", "--prefer", "voices"],
                 Some(Family::Voices),
-                InstrumentSet::Marimba,
+                PitchedPreset::Marimba,
             ),
             (
                 vec!["--character", "Wren", "--player-preset", "mellow"],
                 Some(Family::Percussion),
-                InstrumentSet::Mellow,
+                PitchedPreset::Mellow,
             ),
         ] {
             let args =
@@ -227,7 +298,7 @@ mod tests {
             };
             assert_eq!(address.to_string(), DEFAULT_CONDUCTOR);
             assert_eq!(player.preferred_family(), family);
-            assert_eq!(player.instruments(), sound);
+            assert_eq!(player.instruments().lead.preset, sound);
         }
     }
 

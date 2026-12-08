@@ -1,18 +1,108 @@
 //! A character can appear more than once in a session.
-use crate::player::PlayerPreset;
-use rust_synth_engine::instrument_type::Family;
+use rust_synth_engine::{
+    instrument_set::{DrumKit, InstrumentSet, PitchedPreset, PitchedVoice},
+    instrument_type::Family,
+    synth::VoiceMode,
+};
 use std::{fmt, str::FromStr};
 
-// Order is part of the handshake: each bird's index determines its wire ID.
-const BIRDS: [(&str, PlayerPreset, Family); 8] = [
-    ("Robin", PlayerPreset::Strings, Family::Strings),
-    ("Wren", PlayerPreset::Marimba, Family::Percussion),
-    ("Finch", PlayerPreset::Chiptune, Family::Synths),
-    ("Lark", PlayerPreset::Strings, Family::Voices),
-    ("Sparrow", PlayerPreset::MusicBox, Family::Keys),
-    ("Starling", PlayerPreset::ReedOrgan, Family::Keys),
-    ("Oriole", PlayerPreset::Mellow, Family::Voices),
-    ("Thrush", PlayerPreset::Mellow, Family::Strings),
+use PitchedPreset::{Chiptune, Marimba, Mellow, MusicBox, ReedOrgan, Strings};
+use VoiceMode::{Legato, Monophonic, Polyphonic};
+
+struct CharacterDefaults {
+    name: &'static str,
+    family: Family,
+    instruments: InstrumentSet,
+}
+
+impl CharacterDefaults {
+    const fn new(
+        name: &'static str,
+        family: Family,
+        lead: PitchedVoice,
+        chordal: PitchedVoice,
+        bass: PitchedVoice,
+        drums: DrumKit,
+    ) -> Self {
+        Self {
+            name,
+            family,
+            instruments: InstrumentSet {
+                lead,
+                chordal,
+                bass,
+                drums,
+            },
+        }
+    }
+}
+
+// Array order determines the wire IDs.
+const BIRDS: [CharacterDefaults; 8] = [
+    CharacterDefaults::new(
+        "Robin",
+        Family::Strings,
+        PitchedVoice::new(Strings, Legato),
+        PitchedVoice::new(Strings, Polyphonic),
+        PitchedVoice::new(Mellow, Monophonic),
+        DrumKit::Room,
+    ),
+    CharacterDefaults::new(
+        "Wren",
+        Family::Percussion,
+        PitchedVoice::new(Marimba, Monophonic),
+        PitchedVoice::new(Marimba, Polyphonic),
+        PitchedVoice::new(Mellow, Monophonic),
+        DrumKit::Mallet,
+    ),
+    CharacterDefaults::new(
+        "Finch",
+        Family::Synths,
+        PitchedVoice::new(Chiptune, Legato),
+        PitchedVoice::new(Chiptune, Polyphonic),
+        PitchedVoice::new(Chiptune, Monophonic),
+        DrumKit::Chiptune,
+    ),
+    CharacterDefaults::new(
+        "Lark",
+        Family::Voices,
+        PitchedVoice::new(Strings, Legato),
+        PitchedVoice::new(Mellow, Polyphonic),
+        PitchedVoice::new(Strings, Monophonic),
+        DrumKit::Room,
+    ),
+    CharacterDefaults::new(
+        "Sparrow",
+        Family::Keys,
+        PitchedVoice::new(MusicBox, Monophonic),
+        PitchedVoice::new(MusicBox, Polyphonic),
+        PitchedVoice::new(Marimba, Monophonic),
+        DrumKit::Toy,
+    ),
+    CharacterDefaults::new(
+        "Starling",
+        Family::Keys,
+        PitchedVoice::new(ReedOrgan, Legato),
+        PitchedVoice::new(ReedOrgan, Polyphonic),
+        PitchedVoice::new(ReedOrgan, Monophonic),
+        DrumKit::Tight,
+    ),
+    CharacterDefaults::new(
+        "Oriole",
+        Family::Voices,
+        PitchedVoice::new(Mellow, Legato),
+        PitchedVoice::new(Strings, Polyphonic),
+        PitchedVoice::new(Mellow, Monophonic),
+        DrumKit::Soft,
+    ),
+    CharacterDefaults::new(
+        "Thrush",
+        Family::Strings,
+        PitchedVoice::new(Mellow, Monophonic),
+        PitchedVoice::new(Strings, Polyphonic),
+        PitchedVoice::new(Mellow, Monophonic),
+        DrumKit::Soft,
+    ),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,12 +113,12 @@ impl Character {
         Self((id - 1) % BIRDS.len() as u8)
     }
 
-    pub fn default_preset(self) -> PlayerPreset {
-        BIRDS[usize::from(self.0)].1
+    pub fn instruments(self) -> InstrumentSet {
+        BIRDS[usize::from(self.0)].instruments
     }
 
     pub fn preferred_family(self) -> Family {
-        BIRDS[usize::from(self.0)].2
+        BIRDS[usize::from(self.0)].family
     }
 
     pub fn wire_id(self) -> u8 {
@@ -45,12 +135,12 @@ impl FromStr for Character {
     fn from_str(name: &str) -> Result<Self, String> {
         BIRDS
             .iter()
-            .position(|(bird, ..)| bird.eq_ignore_ascii_case(name))
+            .position(|bird| bird.name.eq_ignore_ascii_case(name))
             .map(|i| Self(i as u8))
             .ok_or_else(|| {
                 format!(
                     "Unknown character {name:?}. Choose from {}",
-                    BIRDS.map(|(name, ..)| name).join(", ")
+                    BIRDS.map(|bird| bird.name).join(", ")
                 )
             })
     }
@@ -58,7 +148,7 @@ impl FromStr for Character {
 
 impl fmt::Display for Character {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(BIRDS[usize::from(self.0)].0)
+        f.write_str(BIRDS[usize::from(self.0)].name)
     }
 }
 
@@ -97,11 +187,11 @@ mod tests {
 
     #[test]
     fn character_catalog_matches_wire_order_and_named_presets() {
-        for (index, (name, preset, family)) in BIRDS.iter().enumerate() {
+        for (index, defaults) in BIRDS.iter().enumerate() {
             let character = Character::for_player(index as u8 + 1);
-            assert_eq!(character, name.parse().unwrap());
-            assert_eq!(character.default_preset(), *preset);
-            assert_eq!(character.preferred_family(), *family);
+            assert_eq!(character, defaults.name.parse().unwrap());
+            assert_eq!(character.instruments(), defaults.instruments);
+            assert_eq!(character.preferred_family(), defaults.family);
         }
     }
 

@@ -1,5 +1,8 @@
 use crate::character::Character;
-use crate::{bandmate, conductor::Conductor, schedule::Schedule};
+use crate::{
+    bandmate,
+    conductor::{Conductor, Schedule},
+};
 use rust_synth_engine::instrument_set::InstrumentSet;
 use rust_synth_engine::instrument_type::Family;
 use rust_synth_engine::song::Song;

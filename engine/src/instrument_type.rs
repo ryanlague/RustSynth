@@ -47,6 +47,30 @@ impl FromStr for Family {
     }
 }
 
+/// A track's job in the arrangement, independent of the notes it plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackRole {
+    Lead,
+    Chordal,
+    Bass,
+    Percussion,
+}
+
+impl TrackRole {
+    pub const fn for_instrument(kind: InstrumentKind) -> Self {
+        match kind {
+            InstrumentKind::Lead | InstrumentKind::LeadVoice => Self::Lead,
+            InstrumentKind::Bass => Self::Bass,
+            InstrumentKind::Kick
+            | InstrumentKind::Snare
+            | InstrumentKind::HiHat
+            | InstrumentKind::NoiseTom => Self::Percussion,
+            _ => Self::Chordal,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct InstrumentType {
     pub family: Family,

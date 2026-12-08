@@ -30,7 +30,7 @@ impl Action {
             Self::Pause => (b'H', "pause"),
             Self::Stop => (b'S', "stop"),
         };
-        crate::protocol::send_request(conductor, GREETING, &[&[tag]])?;
+        super::send_request(conductor, GREETING, &[&[tag]])?;
         println!("Conductor accepted {label}.");
         Ok(())
     }

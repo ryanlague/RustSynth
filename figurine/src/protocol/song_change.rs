@@ -7,9 +7,9 @@ use std::{
     path::Path,
 };
 
-pub(super) const GREETING: &[u8; 6] = b"SONG1\n";
+pub(crate) const GREETING: &[u8; 6] = b"SONG1\n";
 
-pub(super) fn named_song_path(name: &str) -> io::Result<String> {
+pub(crate) fn named_song_path(name: &str) -> io::Result<String> {
     if name.is_empty()
         || name.len() > 255
         || Path::new(name).file_name() != Some(name.as_ref())
@@ -23,14 +23,14 @@ pub(super) fn named_song_path(name: &str) -> io::Result<String> {
     Ok(Song::default_path(name))
 }
 
-pub(super) fn request(address: SocketAddr, name: &str) -> Result<(), Box<dyn Error>> {
+pub(crate) fn request(address: SocketAddr, name: &str) -> Result<(), Box<dyn Error>> {
     named_song_path(name)?;
-    crate::protocol::send_request(address, GREETING, &[&[name.len() as u8], name.as_bytes()])?;
+    super::send_request(address, GREETING, &[&[name.len() as u8], name.as_bytes()])?;
     println!("Conductor accepted song {name}.");
     Ok(())
 }
 
-pub(super) fn read_name(reader: &mut impl Read) -> io::Result<String> {
+pub(crate) fn read_name(reader: &mut impl Read) -> io::Result<String> {
     let mut length = [0];
     reader.read_exact(&mut length)?;
     let mut name = vec![0; usize::from(length[0])];

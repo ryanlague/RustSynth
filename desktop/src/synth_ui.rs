@@ -3,7 +3,7 @@ use crate::{
     config,
     envelope::Adsr,
     input::{InputConfig, NoteRoute},
-    instrument::Instrument,
+    instrument::{DrumRange, Instrument},
     live_engine::SynthSettings,
     presets::{InstrumentKind, synth_presets},
     synth::VoiceMode,
@@ -15,6 +15,7 @@ pub(crate) struct NamedSynth {
     pub id: u8,
     pub name: String,
     pub kind: InstrumentKind,
+    pub drum_map: Vec<DrumRange>,
     pub settings: SynthSettings,
 }
 
@@ -24,6 +25,7 @@ impl NamedSynth {
             id: self.id,
             name: self.name.clone(),
             kind: self.kind,
+            drum_map: self.drum_map.clone(),
         }
     }
 }
@@ -34,6 +36,7 @@ impl From<Instrument> for NamedSynth {
             id: slot.id,
             name: slot.name,
             kind: slot.kind,
+            drum_map: slot.drum_map,
             settings: slot.kind.preset().settings,
         }
     }
@@ -66,6 +69,17 @@ pub(crate) fn card(
                 ui.small("Live waveform · synth + linked tracks");
                 crate::scope_ui::ScopeView::new(config::SCOPE_DISPLAY_GAIN,config::SYNTH_SCOPE_HEIGHT).show(ui,samples);
                 ui.separator();
+                if !synth.drum_map.is_empty() {
+                    ui.strong("Drum kit");
+                    for range in &synth.drum_map {
+                        if range.first == range.last {
+                            ui.label(format!("{} · {}", range.first, range.kind.preset().name));
+                        } else {
+                            ui.label(format!("{}–{} · {}", range.first, range.last, range.kind.preset().name));
+                        }
+                    }
+                    return;
+                }
                 egui::ComboBox::from_id_salt("instrument_kind").height(340.0)
                     .selected_text(format!("Instrument · {}", synth.kind.preset().name))
                     .show_ui(ui, |ui| {
@@ -137,12 +151,14 @@ mod tests {
                 id: 1,
                 name: "Piano".into(),
                 kind: InstrumentKind::Keys,
+                drum_map: Vec::new(),
                 settings,
             },
             NamedSynth {
                 id: 2,
                 name: "Pad".into(),
                 kind: InstrumentKind::Pad,
+                drum_map: Vec::new(),
                 settings: SynthSettings {
                     waveform: Waveform::Triangle,
                     ..settings

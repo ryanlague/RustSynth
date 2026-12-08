@@ -12,7 +12,7 @@ pub(super) fn table(
         .iter()
         .map(|part| {
             let (name, set) = player_info(part.player_id);
-            (name.to_string(), set.name())
+            (name.to_string(), set)
         })
         .collect();
     let width = players
@@ -23,25 +23,40 @@ pub(super) fn table(
         .max("Player".len());
     let preset_width = players
         .iter()
-        .map(|(_, preset)| preset.len())
+        .flat_map(|(_, set)| {
+            [
+                set.lead.preset.name().len(),
+                set.chordal.preset.name().len(),
+                set.bass.preset.name().len(),
+                set.drums.name().len(),
+            ]
+        })
         .max()
         .unwrap_or(0)
-        .max("Preset".len());
+        .max("Sound".len());
     let mut output = format!(
         "Track assignments\n{:<width$}  {:<preset_width$}  Family      Track  Instrument\n{}  {}  ----------  -----  ----------",
         "Player",
-        "Preset",
+        "Sound",
         "-".repeat(width),
         "-".repeat(preset_width)
     );
-    for (part, (name, preset)) in parts.iter().zip(players) {
+    for (part, (name, set)) in parts.iter().zip(players) {
         let mut ids = part.track_ids.clone();
         ids.sort_unstable();
         for id in ids {
+            let track = song
+                .tracks
+                .iter()
+                .find(|track| track.id == id)
+                .expect("assigned track belongs to the validated song");
             let slot = song
                 .track_instrument(id)
-                .expect("assigned track belongs to the validated song");
-            let family = slot.kind.instrument_type().family.name();
+                .expect("assigned instrument belongs to the validated song");
+            let family = slot.instrument_type().family.name();
+            let preset = set
+                .pitched_voice(track.resolved_role(slot.kind))
+                .map_or_else(|| set.drums.name(), |voice| voice.preset.name());
             let label = slot.label().replace(char::is_control, " ");
             write!(
                 output,
@@ -57,6 +72,7 @@ pub(super) fn table(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_synth_engine::instrument_set::PitchedPreset;
 
     #[test]
     fn shows_shared_instrument_labels_and_doubled_tracks_in_order() {
@@ -83,11 +99,11 @@ mod tests {
                         character: "Wren".parse().unwrap(),
                         number: id,
                     },
-                    if id == 1 {
-                        InstrumentSet::Marimba
+                    InstrumentSet::default().with_pitched_preset(if id == 1 {
+                        PitchedPreset::Marimba
                     } else {
-                        InstrumentSet::ReedOrgan
-                    },
+                        PitchedPreset::ReedOrgan
+                    }),
                 )
             },
         );

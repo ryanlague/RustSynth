@@ -1,5 +1,5 @@
-use crate::instrument_set::InstrumentSet;
 use crate::{config, constants};
+use crate::{instrument::DrumRange, instrument_set::InstrumentSet, instrument_type::TrackRole};
 use std::sync::{Arc, Mutex};
 
 use crate::{
@@ -48,10 +48,18 @@ fn default_amplitude() -> f64 {
     config::LIVE_NOTE_AMPLITUDE
 }
 
-/// A reusable instrument definition plus its live-keyboard voice pool.
-/// Track voice pools stay independent, while sharing this definition's settings.
+#[derive(Clone, Copy)]
+struct NoteSound {
+    pitch: u8,
+    octave_shift: i8,
+    component: Option<SynthSettings>,
+    gain: f64,
+}
+
+/// An instrument definition and its live keyboard voice pool.
 pub struct Instrument {
     id: u8,
+    drum_map: Option<Box<[Option<NoteSound>; constants::MIDI_MAX_PITCH as usize + 1]>>,
     settings: SynthSettings,
     keyboard: Option<Synth>,
     scope: Option<ScopeWriter>,
@@ -65,6 +73,7 @@ impl Instrument {
         keyboard.set_envelope(settings.env);
         Box::new(Self {
             id,
+            drum_map: None,
             settings,
             keyboard: Some(keyboard),
             scope: None,
@@ -72,6 +81,37 @@ impl Instrument {
             next: None,
         })
     }
+    fn set_drum_map(&mut self, ranges: &[DrumRange], instruments: InstrumentSet) {
+        if ranges.is_empty() {
+            return;
+        }
+        let mut map = Box::new([None; constants::MIDI_MAX_PITCH as usize + 1]);
+        for range in ranges {
+            let settings = instruments.sound(range.kind, TrackRole::Percussion);
+            for pitch in range.first..=range.last {
+                map[usize::from(pitch)] = Some(NoteSound {
+                    pitch: range.play_pitch.unwrap_or(pitch),
+                    octave_shift: settings.octave_shift,
+                    component: Some(settings),
+                    gain: f64::from(range.gain),
+                });
+            }
+        }
+        self.drum_map = Some(map);
+    }
+
+    fn note_sound(&self, pitch: u8) -> Option<NoteSound> {
+        match &self.drum_map {
+            Some(map) => map[usize::from(pitch)],
+            None => Some(NoteSound {
+                pitch,
+                octave_shift: self.settings.octave_shift,
+                component: None,
+                gain: 1.0,
+            }),
+        }
+    }
+
     pub fn attach_scope(&mut self, scope: Oscilloscope) {
         self.scope = Some(ScopeWriter::new(scope));
     }
@@ -238,6 +278,7 @@ impl LoopMonitor {
 /// allocating or resizing a collection in the audio callback.
 pub struct LoopTrack {
     id: u8,
+    role: Option<TrackRole>,
     pub synth_id: u8,
     pub input: Option<InputId>,
     playback: Synth,
@@ -262,6 +303,7 @@ impl LoopTrack {
         playback.set_envelope(env);
         Box::new(Self {
             id,
+            role: None,
             synth_id: 1,
             input: Some(DEFAULT_INPUT_ID),
             playback,
@@ -406,7 +448,8 @@ impl LiveEngine {
         ids: Option<&[u8]>,
         instruments: InstrumentSet,
     ) -> Box<Self> {
-        let first = instruments.sound(project.instruments[0].kind);
+        let kind = project.instruments[0].kind;
+        let first = instruments.sound(kind, TrackRole::for_instrument(kind));
         let mut engine = Box::new(Self::new(
             first.waveform,
             first.mode,
@@ -417,7 +460,11 @@ impl LiveEngine {
         engine.instruments = None;
         engine.monitor.scopes.lock().unwrap().clear();
         for saved in &project.instruments {
-            let mut instrument = Instrument::new(saved.id, instruments.sound(saved.kind));
+            let mut instrument = Instrument::new(
+                saved.id,
+                instruments.sound(saved.kind, TrackRole::for_instrument(saved.kind)),
+            );
+            instrument.set_drum_map(&saved.drum_map, instruments);
             let scope = Oscilloscope::new(rate);
             engine.monitor.register_scope(saved.id, scope.clone());
             instrument.attach_scope(scope);
@@ -447,7 +494,11 @@ impl LiveEngine {
             if ids.is_some_and(|ids| !ids.contains(&saved.id)) {
                 continue;
             }
-            let settings = engine.instrument(saved.instrument_id).unwrap().settings;
+            let kind = project
+                .instrument(saved.instrument_id)
+                .expect("validated instrument")
+                .kind;
+            let settings = instruments.sound(kind, saved.resolved_role(kind));
             let mut track = LoopTrack::new(
                 saved.id,
                 settings.waveform,
@@ -455,6 +506,7 @@ impl LiveEngine {
                 settings.env,
                 rate,
             );
+            track.role = saved.role;
             track.synth_id = saved.instrument_id;
             track.synth_amplitude = settings.amplitude;
             track.input = saved.input;
@@ -788,6 +840,7 @@ impl LiveEngine {
                     for saved in &mut project.tracks {
                         if let Some(track) = self.track(saved.id) {
                             saved.instrument_id = track.synth_id;
+                            saved.role = track.role;
                             saved.input = track.input;
                             saved.muted = track.muted;
                             saved.solo = track.solo;
@@ -828,6 +881,7 @@ impl LiveEngine {
                 {
                     track.playback.all_notes_off(rate);
                     track.synth_id = synth_id;
+                    track.role = None;
                     track.synth_amplitude = settings.amplitude;
                     track.playback.set_waveform(settings.waveform);
                     track.playback.set_envelope(settings.env);
@@ -866,9 +920,9 @@ impl LiveEngine {
                 let rate = self.sample_rate;
                 for synth_id in 1..=u8::MAX {
                     if self.note_routes[index][usize::from(synth_id)] {
-                        let shift = self.instrument(synth_id).unwrap().settings.octave_shift;
-                        if let Some(synth) = self.live_synth_mut(synth_id) {
-                            Self::note_on(synth, input.note_id(id), pitch, shift, rate);
+                        let sound = self.instrument(synth_id).unwrap().note_sound(pitch);
+                        if let (Some(sound), Some(synth)) = (sound, self.live_synth_mut(synth_id)) {
+                            Self::note_on(synth, input.note_id(id), sound, rate);
                         }
                     }
                 }
@@ -990,8 +1044,14 @@ impl LiveEngine {
             SynthEvent::SetClick(enabled) => self.metronome.set_enabled(enabled),
             SynthEvent::SoloClick(solo) => self.click_solo = solo,
             SynthEvent::SetWaveform(waveform) => {
-                self.waveform = waveform;
                 let id = self.selected_synth;
+                if self
+                    .instrument(id)
+                    .is_some_and(|instrument| instrument.drum_map.is_some())
+                {
+                    return;
+                }
+                self.waveform = waveform;
                 self.instrument_mut(id).unwrap().settings.waveform = waveform;
                 self.keyboard.set_waveform(waveform);
                 self.each_track(|track| {
@@ -1016,22 +1076,33 @@ impl LiveEngine {
             }
         }
     }
-    fn note_on(synth: &mut Synth, id: u16, pitch: u8, octave_shift: i8, sample_rate: u32) {
-        let shifted_pitch = (i16::from(pitch)
-            + i16::from(constants::SEMITONES_PER_OCTAVE) * i16::from(octave_shift))
+    fn note_on(synth: &mut Synth, id: u16, sound: NoteSound, sample_rate: u32) {
+        let shifted_pitch = (i16::from(sound.pitch)
+            + i16::from(constants::SEMITONES_PER_OCTAVE) * i16::from(sound.octave_shift))
         .clamp(0, i16::from(constants::MIDI_MAX_PITCH));
         let frequency = constants::A4_FREQUENCY_HZ
             * 2.0_f64.powf(
                 (f64::from(shifted_pitch) - f64::from(constants::MIDI_A4))
                     / f64::from(constants::SEMITONES_PER_OCTAVE),
             );
-        synth.note_on(
-            id,
-            frequency,
-            1.0,
-            config::LIVE_GLOBAL_AMPLITUDE,
-            sample_rate,
-        );
+        if let Some(component) = sound.component {
+            synth.note_on_with_sound(
+                id,
+                frequency,
+                sound.gain,
+                sample_rate,
+                component.waveform,
+                component.env,
+            );
+        } else {
+            synth.note_on(
+                id,
+                frequency,
+                1.0,
+                config::LIVE_GLOBAL_AMPLITUDE,
+                sample_rate,
+            );
+        }
     }
     fn has_solo(&self) -> bool {
         self.click_solo
@@ -1068,13 +1139,9 @@ impl LiveEngine {
                     .find(|s| s.id == track.synth_id)
                 {
                     for (id, pitch) in held {
-                        Self::note_on(
-                            &mut track.playback,
-                            u16::from(id),
-                            pitch,
-                            synth.settings.octave_shift,
-                            rate,
-                        );
+                        if let Some(sound) = synth.note_sound(pitch) {
+                            Self::note_on(&mut track.playback, u16::from(id), sound, rate);
+                        }
                     }
                 }
                 track.looper.follow_transport(position, false);
@@ -1132,13 +1199,9 @@ impl LiveEngine {
                             std::iter::successors(instruments, |node| node.next.as_deref())
                                 .find(|node| node.id == track.synth_id)
                         {
-                            Self::note_on(
-                                &mut track.playback,
-                                u16::from(id),
-                                pitch,
-                                instrument.settings.octave_shift,
-                                rate,
-                            );
+                            if let Some(sound) = instrument.note_sound(pitch) {
+                                Self::note_on(&mut track.playback, u16::from(id), sound, rate);
+                            }
                         } else {
                             self.routing_error = Some(RoutingError::UnknownSynth);
                         }
@@ -1409,6 +1472,63 @@ impl LiveEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_drum_track_and_keyboard_resolve_the_same_component() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../data/projects/clockwork_march.rustsynth.json"
+        );
+        let song = crate::song::Song::read(path).unwrap();
+        let rate = 8_000;
+        let mut engine = song.prepare(rate, LoopMonitor::default());
+        let kit = engine.instrument(1).unwrap();
+        let kick = kit.note_sound(36).unwrap();
+        let snare = kit.note_sound(38).unwrap();
+        assert_eq!(kick.pitch, 60);
+        assert_eq!(kick.component.unwrap().waveform, Waveform::Kick);
+        assert_eq!(snare.component.unwrap().waveform, Waveform::WhiteNoise);
+        assert_eq!(kit.note_sound(55).unwrap().pitch, 55);
+        assert_eq!(kit.note_sound(62).unwrap().pitch, 62);
+        assert!(kit.note_sound(63).is_none());
+
+        engine.handle(SynthEvent::On {
+            input: DEFAULT_INPUT_ID,
+            id: 1,
+            pitch: 63,
+        });
+        assert!(!engine.keyboard.is_active());
+        engine.handle(SynthEvent::On {
+            input: DEFAULT_INPUT_ID,
+            id: 2,
+            pitch: 36,
+        });
+        engine.handle(SynthEvent::On {
+            input: DEFAULT_INPUT_ID,
+            id: 3,
+            pitch: 38,
+        });
+        assert!((0..200).any(|_| engine.next_sample().abs() > 0.001));
+        engine.handle(SynthEvent::Off {
+            input: DEFAULT_INPUT_ID,
+            id: 2,
+        });
+        engine.handle(SynthEvent::Off {
+            input: DEFAULT_INPUT_ID,
+            id: 3,
+        });
+        for _ in 0..rate {
+            engine.next_sample();
+        }
+        assert!(!engine.keyboard.is_active());
+
+        let mut assigned = song
+            .prepare_tracks(&[1], rate, LoopMonitor::default())
+            .unwrap();
+        assigned.start_at_beat(1.03125);
+        assert!((0..200).any(|_| assigned.next_sample().abs() > 0.001));
+        assert!(assigned.track(2).is_none());
+    }
 
     #[test]
     fn audio_errors_are_published_and_can_be_dismissed() {
@@ -2212,10 +2332,12 @@ mod tests {
                 id: 1,
                 name: "Original".into(),
                 kind,
+                drum_map: Vec::new(),
             }],
             tracks: vec![crate::song::SongTrack {
                 id: 1,
                 instrument_id: 1,
+                role: None,
                 input: Some(DEFAULT_INPUT_ID),
                 muted: false,
                 solo: false,

@@ -30,6 +30,7 @@ pub struct Synth {
     held_notes: Vec<Note>,
     live_notes: Vec<LiveNote>,
     env: Adsr,
+    waveform: Waveform,
     voice_limit_reached: bool,
     audio_error: Option<crate::audio_error::AudioError>,
 }
@@ -51,12 +52,14 @@ impl Synth {
             held_notes: Vec::new(),
             live_notes: Vec::with_capacity(crate::config::NOTE_ID_COUNT),
             env: Adsr::default(),
+            waveform,
             voice_limit_reached: false,
             audio_error: None,
         }
     }
 
     pub fn set_waveform(&mut self, waveform: Waveform) {
+        self.waveform = waveform;
         for voice in &mut self.voices {
             voice.set_waveform(waveform);
         }
@@ -138,6 +141,44 @@ impl Synth {
         global_amplitude: f64,
         sample_rate: u32,
     ) {
+        self.start_live_note(
+            id,
+            frequency,
+            amplitude,
+            global_amplitude,
+            sample_rate,
+            None,
+        );
+    }
+
+    pub(crate) fn note_on_with_sound(
+        &mut self,
+        id: u16,
+        frequency: f64,
+        amplitude: f64,
+        sample_rate: u32,
+        waveform: Waveform,
+        env: Adsr,
+    ) {
+        self.start_live_note(
+            id,
+            frequency,
+            amplitude,
+            crate::config::LIVE_GLOBAL_AMPLITUDE,
+            sample_rate,
+            Some((waveform, env)),
+        );
+    }
+
+    fn start_live_note(
+        &mut self,
+        id: u16,
+        frequency: f64,
+        amplitude: f64,
+        global_amplitude: f64,
+        sample_rate: u32,
+        sound: Option<(Waveform, Adsr)>,
+    ) {
         if !self.validate_audio(frequency, sample_rate) {
             return;
         }
@@ -152,7 +193,7 @@ impl Synth {
             start_sec: 0.0,
             duration_sec: 0.0,
             amplitude,
-            env: self.env,
+            env: sound.map_or(self.env, |(_, env)| env),
         };
 
         let keep_envelope = matches!(self.mode, VoiceMode::Legato) && !self.live_notes.is_empty();
@@ -164,6 +205,7 @@ impl Synth {
         }
 
         let voice = &mut self.voices[voice_index];
+        voice.set_waveform(sound.map_or(self.waveform, |(waveform, _)| waveform));
 
         if keep_envelope {
             voice.transition_held(&note, global_amplitude, sample_rate);

@@ -210,6 +210,7 @@ impl SynthApp {
                 id: 1,
                 name: "Synth 1".into(),
                 kind: InstrumentKind::Keys,
+                drum_map: Vec::new(),
                 settings: SynthSettings {
                     amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
                     octave_shift: 0,
@@ -309,6 +310,7 @@ impl SynthApp {
                 .map(|t| SongTrack {
                     id: t.id,
                     instrument_id: t.synth_id,
+                    role: None,
                     input: t.input,
                     muted: t.muted,
                     solo: t.solo,
@@ -506,6 +508,7 @@ impl SynthApp {
             id,
             name: format!("Synth {id}"),
             kind,
+            drum_map: Vec::new(),
             settings,
         });
         self.send_event(SynthEvent::AddSynth(instrument));
@@ -1699,6 +1702,7 @@ mod tests {
                 id,
                 name: format!("Synth {id}"),
                 kind: InstrumentKind::Keys,
+                drum_map: Vec::new(),
                 settings,
             })
             .collect();

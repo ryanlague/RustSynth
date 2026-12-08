@@ -139,22 +139,22 @@ recordings, rather than audio exports; `--wav` still renders the built-in demo.
 
 ## Figurine player presets
 
-Each figurine resolves the song’s instrument roles using its own instrument set. The **mellow** player gives those roles softer melodic sounds and different percussion envelopes. Its sound follows the device across track assignments.
+Each figurine resolves the song’s instrument roles using its own instrument set. The **mellow** player gives those roles softer pitched sounds. Its sound follows the device across track assignments.
 
 Other sounds available through `--player-preset` include the following.
 
-- `chiptune` uses square-wave leads and short noise hits.
+- `chiptune` uses square-wave leads.
 - `music-box` uses bell-like plucks that decay as notes are held.
 - `strings` uses slow-attack bowed leads and pads with picked accompaniment.
 - `reed-organ` sustains its reedy melody and rounded bass while a key is held.
-- `marimba` gives each note a short mallet strike and uses pitched toms.
+- `marimba` gives pitched notes a short mallet strike.
 
-From the repository root, pass a project name such as `hey_jude` or `dammit`. The figurine looks in `data/projects` and appends `.rustsynth.json`. Explicit file paths also work.
+From the repository root, use `--song` with a project name such as `hey_jude` or `dammit`. The figurine looks in `data/projects` and appends `.rustsynth.json`. Explicit file paths also work.
 
 To hear two players on the laptop, start the host in one terminal and press Enter to play:
 
 ```sh
-cargo run -p figurine -- start-conductor hey_jude --listen 127.0.0.1:9000
+cargo run -p figurine -- start-conductor --song hey_jude --listen 127.0.0.1:9000
 ```
 
 The conductor defaults to `--log-level info`. Add `--log-level debug` to see
@@ -166,29 +166,53 @@ Join from another terminal with the mellow player:
 cargo run -p figurine -- join-band --player-preset mellow
 ```
 
-The same flag works for the host’s local player. Use `join-band --address HOST:PORT` when the conductor is elsewhere.
+Use `--drum-kit` to choose percussion sounds independently of `--player-preset`.
+For example, `join-band --character Wren --drum-kit acoustic` keeps Wren's
+pitched sounds and uses the acoustic kit. A named character provides
+defaults for both. With no character or overrides, the player uses standard
+pitched sounds and the acoustic kit. The assignment grid shows the sound used
+for each track.
 
-Choose a character with `--character Wren` for the host or a bandmate. Each copy can choose its own sound preset and instrument family. Multiple Wrens appear as **Wren**, **Wren 2**, etc., and keep their labels while connected. Omit the flag for automatic naming.
+Both flags work for the host’s local player. Use `join-band --address HOST:PORT` when the conductor is elsewhere.
 
-An explicit `--player-preset` selects the sound. With `--character` alone, the player uses that character’s preset below. Omitting both flags selects the standard instrument set, even when the conductor assigns a bird name.
+Choose a character with `--character Wren` for the host or a bandmate. Each copy can choose its own pitched preset, drum kit, and preferred instrument family. Multiple Wrens appear as **Wren**, **Wren 2**, etc., and keep their labels while connected. Omit the flag for automatic naming.
 
-| Character | Default player preset | Preferred family |
-| --- | --- | --- |
-| Robin | `strings` | `strings` |
-| Wren | `marimba` | `percussion` |
-| Finch | `chiptune` | `synths` |
-| Lark | `strings` | `voices` |
-| Sparrow | `music-box` | `keys` |
-| Starling | `reed-organ` | `keys` |
-| Oriole | `mellow` | `voices` |
-| Thrush | `mellow` | `strings` |
+A song track can specify `"role": "lead"`, `"chordal"`, `"bass"`, or
+`"percussion"` alongside its instrument ID. Older files infer the role from
+the instrument. A chordal track can contain single notes, arpeggios, or chords.
+Percussion tracks select their kit component through their instrument kind
+(kick, snare, hi-hat, or tom).
+
+A grouped drum kit is one instrument and one assignable track. In the song
+JSON, add a `drum_map` to a percussion instrument. Each entry has an inclusive
+`first` and `last` MIDI note, a percussion `kind`, an optional fixed `play_pitch`,
+and a `gain` from 0 to 1 (default 1). Unmapped notes are silent. The player's
+drum kit provides each component's sound. `clockwork_march` uses note 36 for
+kick, 38 for snare, 42 for hi-hat, and 55–62 for toms. The desktop shows the map
+on the instrument card. Edit the song JSON to customize it.
+
+Named characters use polyphonic chordal voices, monophonic bass voices, and
+either monophonic or legato lead voices. `--player-preset` overrides all three
+pitched sounds while keeping their voice modes. Update the conductor and
+bandmates together so they exchange the complete sound profile.
+
+| Character | Lead | Chordal | Bass | Drum kit | Preferred family |
+| --- | --- | --- | --- | --- | --- |
+| Robin | `strings` | `strings` | `mellow` | `room` | `strings` |
+| Wren | `marimba` | `marimba` | `mellow` | `mallet` | `percussion` |
+| Finch | `chiptune` | `chiptune` | `chiptune` | `chiptune` | `synths` |
+| Lark | `strings` | `mellow` | `strings` | `room` | `voices` |
+| Sparrow | `music-box` | `music-box` | `marimba` | `toy` | `keys` |
+| Starling | `reed-organ` | `reed-organ` | `reed-organ` | `tight` | `keys` |
+| Oriole | `mellow` | `strings` | `mellow` | `soft` | `voices` |
+| Thrush | `mellow` | `strings` | `mellow` | `soft` | `strings` |
 
 ### Changing songs during a session
 
 From another terminal, send the project name to the running conductor:
 
 ```sh
-cargo run -p figurine -- change-song hey_jude
+cargo run -p figurine -- change-song --song hey_jude
 ```
 
 The command defaults to `127.0.0.1:9000`. For another address or port, add `--conductor 192.168.1.8:9500`.

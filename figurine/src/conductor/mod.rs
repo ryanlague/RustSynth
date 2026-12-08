@@ -1,12 +1,17 @@
 mod peer;
+mod schedule;
+
+pub(crate) use schedule::Schedule;
 
 use self::peer::Peer;
 use crate::{
     assignment::{Assignment, Track},
     character::CharacterName,
-    schedule::Schedule,
+    protocol::{
+        self, song_change,
+        transport::{self, Action},
+    },
     session::HOST_PLAYER_ID,
-    transport::{self, Action},
 };
 use rust_synth_engine::{config, song::Song};
 use std::{
@@ -74,7 +79,7 @@ impl SessionSong {
                     .ok_or("Track references an unknown instrument")?;
                 Ok(Track {
                     id: track.id,
-                    kind: slot.kind.instrument_type(),
+                    kind: slot.instrument_type(),
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -261,17 +266,17 @@ impl Conductor {
         let mut greeting = [0; 6];
         stream.read_exact(&mut greeting)?;
         match &greeting {
-            crate::protocol::HELLO => self.welcome_bandmate(stream),
-            crate::song_change::GREETING => {
-                let name = crate::song_change::read_name(&mut stream)?;
+            protocol::HELLO => self.welcome_bandmate(stream),
+            song_change::GREETING => {
+                let name = song_change::read_name(&mut stream)?;
                 let result = self.queue_song(&name);
-                crate::protocol::reply(&mut stream, result)?;
+                protocol::reply(&mut stream, result)?;
                 Ok(())
             }
             transport::GREETING => {
                 let action = Action::read(&mut stream)?;
                 let result = self.transport(action);
-                crate::protocol::reply(&mut stream, result)?;
+                protocol::reply(&mut stream, result)?;
                 Ok(())
             }
             _ => Err("Unknown session greeting or incompatible figurine version".into()),
@@ -282,7 +287,7 @@ impl Conductor {
         if self.next_song.is_some() {
             return Err("A song change is already queued".into());
         }
-        let path = crate::song_change::named_song_path(name)?;
+        let path = song_change::named_song_path(name)?;
         let song = Song::read(&path).map_err(|e| format!("Could not load {name}: {e}"))?;
         self.next_song = Some((name.to_owned(), SessionSong::new(song)?));
         log::info!("Song change queued: {name}.");

@@ -1,7 +1,7 @@
 //! Versioned, editable recordings. Disk I/O and preparation run on the UI thread.
 use crate::instrument::Instrument;
-use crate::instrument_set::InstrumentSet;
 use crate::{config, constants};
+use crate::{instrument_set::InstrumentSet, instrument_type::TrackRole};
 use crate::{
     live_engine::{LiveEngine, LoopMonitor},
     looper::{LoopNoteEvent, LoopSettings, RecordedEvent},
@@ -13,6 +13,8 @@ pub struct SongTrack {
     pub id: u8,
     #[serde(alias = "synth_id")]
     pub instrument_id: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<TrackRole>,
     #[serde(default = "default_track_input")]
     pub input: Option<crate::input::InputId>,
     pub muted: bool,
@@ -41,6 +43,10 @@ fn default_track_input() -> Option<crate::input::InputId> {
     Some(crate::input::DEFAULT_INPUT_ID)
 }
 impl SongTrack {
+    pub fn resolved_role(&self, kind: crate::presets::InstrumentKind) -> TrackRole {
+        self.role.unwrap_or_else(|| TrackRole::for_instrument(kind))
+    }
+
     pub fn validate(&self, loop_beats: u32) -> Result<(), String> {
         let length = f64::from(loop_beats);
         if self.events.len() > config::RECORDING_CAPACITY {
@@ -104,9 +110,11 @@ impl Song {
 
     pub fn track_instrument(&self, id: u8) -> Option<&Instrument> {
         let track = self.tracks.iter().find(|track| track.id == id)?;
-        self.instruments
-            .iter()
-            .find(|slot| slot.id == track.instrument_id)
+        self.instrument(track.instrument_id)
+    }
+
+    pub(crate) fn instrument(&self, id: u8) -> Option<&Instrument> {
+        self.instruments.iter().find(|slot| slot.id == id)
     }
 
     /// Label an assignment with the saved instrument names and mixer track numbers.
@@ -209,6 +217,7 @@ impl Song {
                 id: synth.id,
                 name: synth.name,
                 kind: preset.instrument,
+                drum_map: Vec::new(),
             });
         }
         song["instruments"] = serde_json::to_value(instruments).map_err(|e| e.to_string())?;
@@ -247,6 +256,9 @@ impl Song {
                     instrument.id
                 ));
             }
+            instrument
+                .validate_drum_map()
+                .map_err(|error| format!("Instrument {}: {error}", instrument.id))?;
             if instrument.name.len() > config::MAX_SYNTH_NAME_BYTES {
                 return Err(format!(
                     "Instrument {} name exceeds {} bytes",
@@ -309,10 +321,18 @@ impl Song {
                     track.id
                 ));
             }
-            if !ids[usize::from(track.instrument_id)] {
+            let Some(instrument) = self.instrument(track.instrument_id) else {
                 return Err(format!(
                     "Track {} refers to missing instrument {}",
                     track.id, track.instrument_id
+                ));
+            };
+            if (track.resolved_role(instrument.kind) == TrackRole::Percussion)
+                != (TrackRole::for_instrument(instrument.kind) == TrackRole::Percussion)
+            {
+                return Err(format!(
+                    "Track {} must use a percussion role with a drum instrument, and a pitched role with a pitched instrument",
+                    track.id
                 ));
             }
             track.validate(self.settings.beats)?;
@@ -408,10 +428,12 @@ mod tests {
                 id: 7,
                 name: "Bass".into(),
                 kind: InstrumentKind::Bass,
+                drum_map: Vec::new(),
             }],
             tracks: vec![SongTrack {
                 id: 9,
                 instrument_id: 7,
+                role: None,
                 input: Some(crate::input::DEFAULT_INPUT_ID),
                 muted: false,
                 solo: false,
@@ -474,11 +496,58 @@ mod tests {
         );
         let project = Song::read(path).unwrap();
         assert_eq!(project.version, config::PROJECT_FORMAT_VERSION);
-        assert_eq!(project.tracks.len(), 9);
-        assert_eq!(project.instruments.len(), 7);
+        assert_eq!(project.tracks.len(), 7);
+        assert_eq!(project.instruments.len(), 5);
         let mut engine = project.prepare(48_000, LoopMonitor::default());
         engine.handle(SynthEvent::PlayLoop(project.settings));
         assert!((0..48_000).any(|_| engine.next_sample().abs() > 0.001));
+    }
+
+    #[test]
+    fn explicit_arrangement_role_round_trips_and_matches_instrument_category() {
+        let mut song = example();
+        let kind = song.instruments[0].kind;
+        assert_eq!(
+            song.tracks[0].resolved_role(kind),
+            TrackRole::for_instrument(kind)
+        );
+        song.tracks[0].role = Some(TrackRole::Lead);
+        let json = serde_json::to_vec(&song).unwrap();
+        let restored: Song = serde_json::from_slice(&json).unwrap();
+        restored.validate().unwrap();
+        assert_eq!(restored.tracks[0].resolved_role(kind), TrackRole::Lead);
+
+        song.tracks[0].role = Some(TrackRole::Percussion);
+        assert!(song.validate().unwrap_err().contains("drum instrument"));
+    }
+
+    #[test]
+    fn demo_songs_load_and_render_a_full_loop() {
+        for name in [
+            "hey_jude",
+            "dammit",
+            "night_drive",
+            "paper_lanterns",
+            "clockwork_march",
+            "ode_to_joy",
+            "frere_jacques",
+        ] {
+            let path = format!(
+                "{}/../data/projects/{name}.rustsynth.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let song = Song::read(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let rate = 44_100;
+            let mut engine = song.prepare(rate, LoopMonitor::default());
+            engine.handle(SynthEvent::PlayLoop(song.settings));
+            let mut peak = 0.0_f32;
+            for _ in 0..song.settings.length_samples(rate) {
+                let sample = engine.next_sample();
+                assert!(sample.is_finite(), "{name} produced a non-finite sample");
+                peak = peak.max(sample.abs());
+            }
+            assert!(peak > 0.001, "{name} rendered silence");
+        }
     }
 
     #[test]
@@ -491,8 +560,11 @@ mod tests {
             engine.handle(SynthEvent::PlayLoop(project.settings));
             (0..1600).map(|_| engine.next_sample()).collect::<Vec<_>>()
         };
-        let standard = render(InstrumentSet::Standard);
-        let mellow = render(InstrumentSet::Mellow);
+        let standard = render(InstrumentSet::default());
+        let mellow = render(
+            InstrumentSet::default()
+                .with_pitched_preset(crate::instrument_set::PitchedPreset::Mellow),
+        );
         assert!(standard.iter().any(|sample| sample.abs() > 0.01));
         assert!(mellow.iter().any(|sample| sample.abs() > 0.01));
         assert_ne!(standard, mellow);
@@ -563,6 +635,7 @@ mod tests {
                 id,
                 name: format!("Synth {id}"),
                 kind,
+                drum_map: Vec::new(),
             });
         }
         project.note_routes = Some(

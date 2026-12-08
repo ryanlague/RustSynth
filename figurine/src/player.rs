@@ -1,6 +1,6 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rust_synth_engine::{
-    instrument_set::InstrumentSet,
+    instrument_set::{InstrumentSet, PitchedPreset},
     live_engine::{LiveEngine, LoopMonitor},
     mixer::MixerConfig,
     song::Song,
@@ -28,7 +28,7 @@ fn frame_at_deadline(deadline_us: u64, buffer_start_ns: u128, sample_rate: u32) 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum PlayerPreset {
     Mellow,
-    /// Square-wave leads and short noise hits.
+    /// Square-wave leads and short plucks.
     Chiptune,
     /// Bell-like plucks with a ringing decay.
     MusicBox,
@@ -36,19 +36,19 @@ pub(crate) enum PlayerPreset {
     Strings,
     /// Sustained reedy leads and rounded bass.
     ReedOrgan,
-    /// Short mallet strikes and pitched toms.
+    /// Short mallet strikes.
     Marimba,
 }
 
 impl PlayerPreset {
-    pub(crate) fn instruments(self) -> InstrumentSet {
+    pub(crate) fn pitched(self) -> PitchedPreset {
         match self {
-            Self::Mellow => InstrumentSet::Mellow,
-            Self::Chiptune => InstrumentSet::Chiptune,
-            Self::MusicBox => InstrumentSet::MusicBox,
-            Self::Strings => InstrumentSet::Strings,
-            Self::ReedOrgan => InstrumentSet::ReedOrgan,
-            Self::Marimba => InstrumentSet::Marimba,
+            Self::Mellow => PitchedPreset::Mellow,
+            Self::Chiptune => PitchedPreset::Chiptune,
+            Self::MusicBox => PitchedPreset::MusicBox,
+            Self::Strings => PitchedPreset::Strings,
+            Self::ReedOrgan => PitchedPreset::ReedOrgan,
+            Self::Marimba => PitchedPreset::Marimba,
         }
     }
 }

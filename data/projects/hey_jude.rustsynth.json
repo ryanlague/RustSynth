@@ -46,6 +46,7 @@
       "solo": false,
       "volume": 1.0,
       "instrument_id": 1,
+      "role": "lead",
       "events": [
         {
           "position_beats": 0.0,
@@ -685,6 +686,7 @@
       "solo": false,
       "volume": 0.65,
       "instrument_id": 3,
+      "role": "chordal",
       "events": [
         {
           "position_beats": 0.0,
@@ -1205,6 +1207,7 @@
       "solo": false,
       "volume": 0.5,
       "instrument_id": 3,
+      "role": "chordal",
       "events": [
         {
           "position_beats": 0.0,
@@ -1657,6 +1660,7 @@
       "solo": false,
       "volume": 0.5,
       "instrument_id": 2,
+      "role": "chordal",
       "events": [
         {
           "position_beats": 0.0,
@@ -1718,6 +1722,7 @@
       "solo": false,
       "volume": 0.5,
       "instrument_id": 2,
+      "role": "chordal",
       "events": [
         {
           "position_beats": 0.0,
@@ -1813,6 +1818,7 @@
       "solo": false,
       "volume": 0.5,
       "instrument_id": 2,
+      "role": "chordal",
       "events": [
         {
           "position_beats": 0.0,

@@ -1,7 +1,14 @@
 // Control messages have fixed lengths. Track IDs and song JSON have length prefixes.
+pub(crate) mod song_change;
+pub(crate) mod transport;
+
 use crate::character::Character;
 use rust_synth_engine::{
-    config, instrument_set::InstrumentSet, instrument_type::Family, song::Song,
+    config,
+    instrument_set::{DrumKit, InstrumentSet, PitchedPreset, PitchedVoice},
+    instrument_type::Family,
+    song::Song,
+    synth::VoiceMode,
 };
 use std::{
     error::Error,
@@ -10,19 +17,46 @@ use std::{
     time::Duration,
 };
 
-// Version 6 supports scheduled transport holds.
-pub(crate) const HELLO: &[u8; 6] = b"HELO6\n";
+// Version 9 requires players to interpret grouped drum instruments.
+pub(crate) const HELLO: &[u8; 6] = b"HELO9\n";
 
 // Array indices are wire IDs. Append future sets to keep these IDs stable.
-const INSTRUMENT_SETS: [InstrumentSet; 7] = [
-    InstrumentSet::Standard,
-    InstrumentSet::Mellow,
-    InstrumentSet::Chiptune,
-    InstrumentSet::MusicBox,
-    InstrumentSet::Strings,
-    InstrumentSet::ReedOrgan,
-    InstrumentSet::Marimba,
+const PITCHED_PRESETS: [PitchedPreset; 7] = [
+    PitchedPreset::Standard,
+    PitchedPreset::Mellow,
+    PitchedPreset::Chiptune,
+    PitchedPreset::MusicBox,
+    PitchedPreset::Strings,
+    PitchedPreset::ReedOrgan,
+    PitchedPreset::Marimba,
 ];
+
+const VOICE_MODES: [Option<VoiceMode>; 4] = [
+    None,
+    Some(VoiceMode::Polyphonic),
+    Some(VoiceMode::Monophonic),
+    Some(VoiceMode::Legato),
+];
+
+fn wire_index<T: PartialEq>(values: &[T], value: T) -> io::Result<u8> {
+    values
+        .iter()
+        .position(|item| *item == value)
+        .map(|index| index as u8)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Unknown sound option"))
+}
+
+fn read_pitched_voice(reader: &mut impl Read) -> io::Result<PitchedVoice> {
+    let mut ids = [0; 2];
+    reader.read_exact(&mut ids)?;
+    let preset = *PITCHED_PRESETS
+        .get(usize::from(ids[0]))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Unknown pitched preset ID"))?;
+    let mode = *VOICE_MODES
+        .get(usize::from(ids[1]))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Unknown voice mode ID"))?;
+    Ok(PitchedVoice { preset, mode })
+}
 
 pub(crate) fn send_hello(
     writer: &mut impl Write,
@@ -31,11 +65,14 @@ pub(crate) fn send_hello(
     instruments: InstrumentSet,
 ) -> io::Result<()> {
     writer.write_all(HELLO)?;
-    let set_id = INSTRUMENT_SETS
-        .iter()
-        .position(|set| *set == instruments)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Unknown instrument set"))?;
-    writer.write_all(&[character.map_or(0, Character::wire_id), set_id as u8])?;
+    let kit_id = wire_index(&DrumKit::ALL, instruments.drums)?;
+    writer.write_all(&[character.map_or(0, Character::wire_id), kit_id])?;
+    for voice in [instruments.lead, instruments.chordal, instruments.bass] {
+        writer.write_all(&[
+            wire_index(&PITCHED_PRESETS, voice.preset)?,
+            wire_index(&VOICE_MODES, voice.mode)?,
+        ])?;
+    }
     let name = family.map_or("", Family::name);
     writer.write_all(&[name.len() as u8])?;
     writer.write_all(name.as_bytes())
@@ -46,9 +83,15 @@ pub(crate) fn receive_hello(
 ) -> io::Result<(Option<Family>, Option<Character>, InstrumentSet)> {
     let mut identity = [0; 2];
     reader.read_exact(&mut identity)?;
-    let instruments = *INSTRUMENT_SETS
+    let drums = *DrumKit::ALL
         .get(usize::from(identity[1]))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Unknown instrument set ID"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Unknown drum kit ID"))?;
+    let instruments = InstrumentSet {
+        lead: read_pitched_voice(reader)?,
+        chordal: read_pitched_voice(reader)?,
+        bass: read_pitched_voice(reader)?,
+        drums,
+    };
     let character =
         match identity[0] {
             0 => None,
@@ -177,7 +220,7 @@ pub(crate) fn read_time(reader: &mut impl Read) -> io::Result<u64> {
     Ok(u64::from_be_bytes(bytes))
 }
 
-pub(super) fn send_request(
+fn send_request(
     address: SocketAddr,
     greeting: &[u8],
     fields: &[&[u8]],
@@ -234,7 +277,16 @@ mod tests {
     #[test]
     fn handshake_accepts_only_top_level_preferences() {
         for family in Family::ALL.into_iter().map(Some).chain([None]) {
-            for instruments in INSTRUMENT_SETS {
+            for (pitched, drums) in PITCHED_PRESETS
+                .into_iter()
+                .flat_map(|pitched| DrumKit::ALL.map(|drums| (pitched, drums)))
+            {
+                let instruments = InstrumentSet {
+                    lead: PitchedVoice::new(pitched, VoiceMode::Legato),
+                    chordal: PitchedVoice::new(PitchedPreset::Marimba, VoiceMode::Polyphonic),
+                    bass: PitchedVoice::new(PitchedPreset::Mellow, VoiceMode::Monophonic),
+                    drums,
+                };
                 let mut bytes = Vec::new();
                 let character = Some("Wren".parse().unwrap());
                 send_hello(&mut bytes, family, character, instruments).unwrap();
@@ -245,7 +297,7 @@ mod tests {
             }
         }
         let mut bytes = HELLO.to_vec();
-        bytes.extend_from_slice(b"\x00\x00\x05snare");
+        bytes.extend_from_slice(b"\x00\x00\x00\x00\x00\x00\x00\x00\x05snare");
         assert!(receive_hello(&mut &bytes[HELLO.len()..]).is_err());
     }
 }
