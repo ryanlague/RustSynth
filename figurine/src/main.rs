@@ -8,9 +8,7 @@ mod protocol;
 mod session;
 
 use clap::Parser;
-use cli::{Args, Command, resolve_song};
-use protocol::{song_change, transport};
-use rust_synth_engine::song::Song;
+use cli::{Args, Command};
 use std::error::Error;
 
 fn main() {
@@ -23,9 +21,6 @@ fn main() {
 fn run() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
 
-    // Conductor address
-    let address = args.address;
-
     // Set log level
     env_logger::Builder::new()
         .filter_level(args.log_level)
@@ -34,31 +29,14 @@ fn run() -> Result<(), Box<dyn Error>> {
     // Process command
     match args.command {
         Command::StartConductor {
-            song,
+            ref song,
             player,
             schedule,
-        } => {
-            let path = resolve_song(song);
-            let song =
-                Song::read(&path).map_err(|error| format!("Could not load {path}: {error}"))?;
-            session::host(
-                address,
-                schedule,
-                song,
-                player.instruments(),
-                player.preferred_family(),
-                player.character,
-            )
-        }
-        Command::JoinBand { player } => player::join(
-            address,
-            player.instruments(),
-            player.preferred_family(),
-            player.character,
-        ),
-        Command::Play {} => transport::Action::Play.request(address),
-        Command::Pause {} => transport::Action::Pause.request(address),
-        Command::Stop {} => transport::Action::Stop.request(address),
-        Command::ChangeSong { song } => song_change::request(address, &song),
+        } => args.start_conductor(song, player, schedule),
+        Command::JoinBand { player } => args.join_band(player),
+        Command::Play {} => args.play(),
+        Command::Pause {} => args.pause(),
+        Command::Stop {} => args.stop(),
+        Command::ChangeSong { ref song } => args.change_song(song),
     }
 }

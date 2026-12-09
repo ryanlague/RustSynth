@@ -1,11 +1,16 @@
 use crate::character::Character;
 use crate::conductor::Schedule;
+use crate::player;
+use crate::protocol;
+use crate::session;
+
 use clap::{Parser, Subcommand};
 use rust_synth_engine::{
     instrument_set::{DrumKit, InstrumentSet, PitchedPreset},
     instrument_type::Family,
     song::Song,
 };
+use std::error::Error;
 use std::net::SocketAddr;
 
 const DEFAULT_CONDUCTOR: &str = "127.0.0.1:9000";
@@ -54,7 +59,7 @@ impl PlayerPreset {
     }
 }
 
-#[derive(clap::Args)]
+#[derive(clap::Args, Copy, Clone)]
 pub(crate) struct PlayerOptions {
     /// Figurine character: Robin, Wren, Finch, Lark, Sparrow, Starling, Oriole, or Thrush.
     #[arg(long)]
@@ -133,12 +138,55 @@ impl PlayerOptions {
     }
 }
 
-pub(crate) fn resolve_song(argument: String) -> String {
+pub(crate) fn resolve_song(argument: &str) -> String {
     let path = std::path::Path::new(&argument);
     if path.file_name() == Some(path.as_os_str()) && path.extension().is_none() {
         Song::default_path(&argument)
     } else {
-        argument
+        argument.to_owned()
+    }
+}
+
+impl Args {
+    pub(crate) fn start_conductor(
+        &self,
+        song: &str,
+        player: PlayerOptions,
+        schedule: Schedule,
+    ) -> Result<(), Box<dyn Error>> {
+        let path = resolve_song(song);
+        let song = Song::read(&path).map_err(|error| format!("Could not load {path}: {error}"))?;
+
+        session::host(
+            self.address,
+            schedule,
+            song,
+            player.instruments(),
+            player.preferred_family(),
+            player.character,
+        )
+    }
+
+    pub(crate) fn join_band(&self, player: PlayerOptions) -> Result<(), Box<dyn Error>> {
+        player::join(
+            self.address,
+            player.instruments(),
+            player.preferred_family(),
+            player.character,
+        )
+    }
+
+    pub(crate) fn play(&self) -> Result<(), Box<dyn Error>> {
+        protocol::transport::Action::Play.request(self.address)
+    }
+    pub(crate) fn pause(&self) -> Result<(), Box<dyn Error>> {
+        protocol::transport::Action::Pause.request(self.address)
+    }
+    pub(crate) fn stop(&self) -> Result<(), Box<dyn Error>> {
+        protocol::transport::Action::Stop.request(self.address)
+    }
+    pub(crate) fn change_song(&self, song: &str) -> Result<(), Box<dyn Error>> {
+        protocol::song_change::request(self.address, song)
     }
 }
 
