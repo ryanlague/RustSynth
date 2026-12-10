@@ -20,7 +20,7 @@ use std::{
 pub(crate) fn join(
     address: SocketAddr,
     instruments: InstrumentSet,
-    preference: Option<Family>,
+    preference: Family,
     character: Option<Character>,
 ) -> Result<(), Box<dyn Error>> {
     let mut stream = TcpStream::connect(address)?;
@@ -51,7 +51,7 @@ pub(crate) fn join(
 pub(crate) fn run_local(
     mut stream: TcpStream,
     instruments: InstrumentSet,
-    preference: Option<Family>,
+    preference: Family,
     character: Option<Character>,
 ) -> Result<(), Box<dyn Error>> {
     let (id, name) = protocol::handshake(&mut stream, preference, character, instruments)?;

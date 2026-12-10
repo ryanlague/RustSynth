@@ -14,7 +14,7 @@ pub(super) struct Peer {
     pub id: u8,
     pub name: CharacterName,
     pub instruments: InstrumentSet,
-    pub preference: Option<Family>,
+    pub preference: Family,
     stream: TcpStream,
     clock_offset_us: i128,
 }

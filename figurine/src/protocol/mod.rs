@@ -60,7 +60,7 @@ fn read_pitched_voice(reader: &mut impl Read) -> io::Result<PitchedVoice> {
 
 pub(crate) fn send_hello(
     writer: &mut impl Write,
-    family: Option<Family>,
+    family: Family,
     character: Option<Character>,
     instruments: InstrumentSet,
 ) -> io::Result<()> {
@@ -73,14 +73,14 @@ pub(crate) fn send_hello(
             wire_index(&VOICE_MODES, voice.mode)?,
         ])?;
     }
-    let name = family.map_or("", Family::name);
+    let name = family.name();
     writer.write_all(&[name.len() as u8])?;
     writer.write_all(name.as_bytes())
 }
 
 pub(crate) fn receive_hello(
     reader: &mut impl Read,
-) -> io::Result<(Option<Family>, Option<Character>, InstrumentSet)> {
+) -> io::Result<(Family, Option<Character>, InstrumentSet)> {
     let mut identity = [0; 2];
     reader.read_exact(&mut identity)?;
     let drums = *DrumKit::ALL
@@ -102,19 +102,19 @@ pub(crate) fn receive_hello(
     let mut size = [0];
     reader.read_exact(&mut size)?;
     if size[0] == 0 {
-        return Ok((None, character, instruments));
+        return Ok((Family::Voices, character, instruments));
     }
     let mut name = vec![0; usize::from(size[0])];
     reader.read_exact(&mut name)?;
     let name = std::str::from_utf8(&name).map_err(io::Error::other)?;
     name.parse()
-        .map(|family| (Some(family), character, instruments))
+        .map(|family| (family, character, instruments))
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 pub(crate) fn handshake(
     stream: &mut TcpStream,
-    preference: Option<Family>,
+    preference: Family,
     character: Option<Character>,
     instruments: InstrumentSet,
 ) -> io::Result<(u8, CharacterName)> {
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn handshake_accepts_only_top_level_preferences() {
-        for family in Family::ALL.into_iter().map(Some).chain([None]) {
+        for family in Family::ALL.into_iter() {
             for (pitched, drums) in PITCHED_PRESETS
                 .into_iter()
                 .flat_map(|pitched| DrumKit::ALL.map(|drums| (pitched, drums)))

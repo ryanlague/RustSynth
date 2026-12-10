@@ -30,7 +30,7 @@ pub(crate) struct Args {
 pub(crate) struct PlayerOptions {
     /// Figurine character: Robin, Wren, Finch, Lark, Sparrow, Starling, Oriole, or Thrush.
     #[arg(long)]
-    pub(crate) character: Option<Character>,
+    pub(crate) character: Character,
 }
 
 #[derive(Subcommand)]
@@ -85,24 +85,18 @@ impl Args {
             self.address,
             schedule,
             song,
-            player
-                .character
-                .map(Character::instruments)
-                .unwrap_or_default(),
-            player.character.map(Character::preferred_family),
-            player.character,
+            player.character.instruments(),
+            player.character.preferred_family(),
+            Some(player.character),
         )
     }
 
     pub(crate) fn join_band(&self, player: PlayerOptions) -> Result<(), Box<dyn Error>> {
         player::join(
             self.address,
-            player
-                .character
-                .map(Character::instruments)
-                .unwrap_or_default(),
-            player.character.map(Character::preferred_family),
-            player.character,
+            player.character.instruments(),
+            player.character.preferred_family(),
+            Some(player.character),
         )
     }
 
@@ -126,7 +120,7 @@ mod tests {
 
     #[test]
     fn starting_a_conductor_requires_a_song_and_defaults_the_address() {
-        let error = Args::try_parse_from(["figurine", "start-conductor"])
+        let error = Args::try_parse_from(["figurine", "start-conductor", "--character", "Wren"])
             .err()
             .expect("missing song");
         assert_eq!(
@@ -134,8 +128,15 @@ mod tests {
             clap::error::ErrorKind::MissingRequiredArgument
         );
 
-        let args =
-            Args::try_parse_from(["figurine", "start-conductor", "--song", "dammit"]).unwrap();
+        let args = Args::try_parse_from([
+            "figurine",
+            "start-conductor",
+            "--song",
+            "dammit",
+            "--character",
+            "Wren",
+        ])
+        .unwrap();
         assert!(matches!(args.command, Command::StartConductor { song, .. } if song == "dammit"));
         assert_eq!(args.address.to_string(), DEFAULT_CONDUCTOR);
     }
@@ -156,8 +157,15 @@ mod tests {
     #[test]
     fn bandmate_can_join_a_remote_conductor() {
         let remote: SocketAddr = "192.168.1.8:9500".parse().unwrap();
-        let args = Args::try_parse_from(["figurine", "--address", "192.168.1.8:9500", "join-band"])
-            .unwrap();
+        let args = Args::try_parse_from([
+            "figurine",
+            "--address",
+            "192.168.1.8:9500",
+            "join-band",
+            "--character",
+            "Oriole",
+        ])
+        .unwrap();
         assert!(matches!(args.command, Command::JoinBand { .. } if args.address == remote));
     }
 

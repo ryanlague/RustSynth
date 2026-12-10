@@ -19,7 +19,7 @@ pub(crate) fn host(
     schedule: Schedule,
     song: Song,
     instruments: InstrumentSet,
-    preference: Option<Family>,
+    preference: Family,
     character: Option<Character>,
 ) -> Result<(), Box<dyn Error>> {
     let conductor = Conductor::new(address, schedule, song)?;

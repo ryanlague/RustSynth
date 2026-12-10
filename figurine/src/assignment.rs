@@ -12,10 +12,7 @@ pub(crate) struct Assignment {
 }
 
 impl Assignment {
-    pub fn distribute(
-        tracks: &[Track],
-        players: &[(u8, Option<Family>)],
-    ) -> Result<Vec<Self>, String> {
+    pub fn distribute(tracks: &[Track], players: &[(u8, Family)]) -> Result<Vec<Self>, String> {
         if tracks.is_empty() || players.is_empty() {
             return Err("A session needs at least one track and one player".into());
         }
@@ -39,7 +36,7 @@ impl Assignment {
                 continue;
             }
             let mut members: Vec<_> = (0..players.len())
-                .filter(|&i| players[i].1 == Some(family))
+                .filter(|&i| players[i].1 == family)
                 .collect();
             rng.shuffle(&mut members);
             members.truncate(tracks.len());
@@ -82,7 +79,7 @@ impl Assignment {
         for group in families {
             if group.members.is_empty() {
                 let player = (0..players.len())
-                    .min_by_key(|&i| (players[i].1.is_some(), parts[i].track_ids.len()))
+                    .min_by_key(|&i| (true, parts[i].track_ids.len()))
                     .unwrap();
                 parts[player]
                     .track_ids
@@ -92,9 +89,7 @@ impl Assignment {
             }
         }
         for i in spare {
-            let preferred = tracks
-                .iter()
-                .filter(|t| Some(t.kind.family) == players[i].1);
+            let preferred = tracks.iter().filter(|t| t.kind.family == players[i].1);
             let track = rng
                 .choose_multiple(preferred, 1)
                 .first()
@@ -190,7 +185,7 @@ mod tests {
     use super::*;
     use rust_synth_engine::presets::InstrumentKind::{self, *};
 
-    fn distribute(kinds: &[InstrumentKind], requests: &[Option<Family>]) -> Vec<Vec<u8>> {
+    fn distribute(kinds: &[InstrumentKind], requests: &[Family]) -> Vec<Vec<u8>> {
         let tracks: Vec<_> = kinds
             .iter()
             .enumerate()
@@ -226,7 +221,7 @@ mod tests {
 
     #[test]
     fn keeps_drumset_together_before_splitting_kick_and_snare() {
-        let drums = Some(Family::Percussion);
+        let drums = Family::Percussion;
         let mut parts = distribute(&[Kick, Snare, NoiseTom, HiHat], &[drums, drums]);
         parts.sort();
         assert_eq!(parts, [vec![1, 2, 4], vec![3]]);
@@ -237,55 +232,14 @@ mod tests {
 
     #[test]
     fn identical_parts_share_evenly_and_surplus_players_double_preferred_tracks() {
-        let voice = Some(Family::Voices);
+        let voice = Family::Voices;
         let parts = distribute(&[LeadVoice; 9], &[voice; 3]);
         assert!(parts.iter().all(|p| p.len() == 3));
         let parts = distribute(
             &[Snare, LeadVoice],
-            &[voice, voice, Some(Family::Percussion), voice],
+            &[voice, voice, Family::Percussion, voice],
         );
         assert_eq!(parts, [vec![2], vec![2], vec![1], vec![2]]);
-    }
-
-    #[test]
-    fn fallback_covers_unrequested_tracks_and_players() {
-        let parts = distribute(
-            &[LeadVoice, HarmonyVoice, Kick, Guitar],
-            &[None, Some(Family::Voices)],
-        );
-        assert_eq!(parts, [vec![3, 4], vec![1, 2]]);
-        distribute(
-            &[LeadVoice, HarmonyVoice, OohVoice],
-            &[Some(Family::Voices), Some(Family::Keys), None],
-        );
-        distribute(&[LeadVoice], &[None; 5]);
-        distribute(&[Kick, Snare, LeadVoice], &[None]);
-    }
-
-    #[test]
-    fn automatic_players_keep_whole_families_then_split_subcategories() {
-        let song = [LeadVoice, Kick, HarmonyVoice, NoiseTom, Snare];
-        let mut two = distribute(&song, &[None; 2]);
-        two.sort();
-        assert_eq!(two, [vec![1, 3], vec![2, 4, 5]]);
-        let mut three = distribute(&song, &[None; 3]);
-        three.sort();
-        assert_eq!(three, [vec![1, 3], vec![2, 5], vec![4]]);
-    }
-
-    #[test]
-    fn automatic_players_share_an_unclaimed_family_before_touching_a_requested_one() {
-        let song = [LeadVoice, HarmonyVoice, OohVoice, Kick, NoiseTom];
-        let parts = distribute(&song, &[None, None, Some(Family::Voices)]);
-        assert_eq!(parts[2], [1, 2, 3]);
-        assert_eq!(parts[0].len(), 1);
-        assert_eq!(parts[1].len(), 1);
-        let parts = distribute(
-            &[LeadVoice, HarmonyVoice, HarmonyVoice],
-            &[Some(Family::Voices), None],
-        );
-        assert!(parts.contains(&vec![2, 3]));
-        assert!(parts.contains(&vec![1]));
     }
 
     #[test]
@@ -304,17 +258,15 @@ mod tests {
                 kind: InstrumentType::new(Family::Percussion, leaf),
             });
         }
-        let parts = Assignment::distribute(
-            &tracks,
-            &[(1, Some(Family::Percussion)), (2, Some(Family::Percussion))],
-        )
-        .unwrap();
+        let parts =
+            Assignment::distribute(&tracks, &[(1, Family::Percussion), (2, Family::Percussion)])
+                .unwrap();
         assert!(parts.iter().any(|p| p.track_ids == [1, 2]));
     }
 
     #[test]
     fn rejects_impossible_sessions() {
-        assert!(Assignment::distribute(&[], &[(1, None)]).is_err());
+        assert!(Assignment::distribute(&[], &[(1, Family::Voices)]).is_err());
         assert!(
             Assignment::distribute(
                 &[Track {
