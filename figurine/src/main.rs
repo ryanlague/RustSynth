@@ -3,6 +3,7 @@ mod assignment_log;
 mod character;
 mod cli;
 mod conductor;
+mod fetch;
 mod player;
 mod protocol;
 mod session;

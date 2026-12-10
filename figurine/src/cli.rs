@@ -1,11 +1,11 @@
 use crate::character::Character;
 use crate::conductor::Schedule;
+use crate::fetch::file_system::get_song;
 use crate::player;
 use crate::protocol;
 use crate::session;
 
 use clap::{Parser, Subcommand};
-use rust_synth_engine::song::Song;
 use std::error::Error;
 use std::net::SocketAddr;
 
@@ -79,8 +79,7 @@ impl Args {
         player: PlayerOptions,
         schedule: Schedule,
     ) -> Result<(), Box<dyn Error>> {
-        let path = Args::resolve_song(song);
-        let song = Song::read(&path).map_err(|error| format!("Could not load {path}: {error}"))?;
+        let song = get_song(song).map_err(|error| format!("Could not load {song}: {error}"))?;
 
         session::host(
             self.address,
@@ -118,14 +117,6 @@ impl Args {
     }
     pub(crate) fn change_song(&self, song: &str) -> Result<(), Box<dyn Error>> {
         protocol::song_change::request(self.address, song)
-    }
-    fn resolve_song(argument: &str) -> String {
-        let path = std::path::Path::new(&argument);
-        if path.file_name() == Some(path.as_os_str()) && path.extension().is_none() {
-            Song::default_path(&argument)
-        } else {
-            argument.to_owned()
-        }
     }
 }
 
@@ -187,21 +178,5 @@ mod tests {
             );
         }
         assert!(Args::try_parse_from(["figurine", "change-song"]).is_err());
-    }
-
-    #[test]
-    fn resolves_names_and_preserves_explicit_paths() {
-        assert_eq!(
-            Args::resolve_song("hey_jude".into()),
-            Song::default_path("hey_jude")
-        );
-        for path in [
-            "./hey_jude",
-            "custom/song.json",
-            "local.rustsynth.json",
-            "/tmp/song.json",
-        ] {
-            assert_eq!(Args::resolve_song(path.into()), path);
-        }
     }
 }
