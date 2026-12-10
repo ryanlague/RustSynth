@@ -2,7 +2,7 @@
 pub(crate) mod song_change;
 pub(crate) mod transport;
 
-use crate::character::Character;
+use crate::character::{Character, CharacterName};
 use rust_synth_engine::{
     config,
     instrument_set::{DrumKit, InstrumentSet, PitchedPreset, PitchedVoice},
@@ -110,6 +110,35 @@ pub(crate) fn receive_hello(
     name.parse()
         .map(|family| (Some(family), character, instruments))
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+pub(crate) fn handshake(
+    stream: &mut TcpStream,
+    preference: Option<Family>,
+    character: Option<Character>,
+    instruments: InstrumentSet,
+) -> io::Result<(u8, CharacterName)> {
+    stream.set_nodelay(true)?;
+
+    send_hello(stream, preference, character, instruments)?;
+    expect(stream, b"WELCOME\n")?;
+
+    let mut welcome = [0; 2];
+    stream.read_exact(&mut welcome)?;
+    let [id, number] = welcome;
+    if id == 0 || number == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid player identity",
+        ));
+    }
+    Ok((
+        id,
+        CharacterName {
+            character: character.unwrap_or_else(|| Character::for_player(id)),
+            number,
+        },
+    ))
 }
 
 pub(crate) enum Command {

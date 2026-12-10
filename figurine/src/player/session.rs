@@ -8,7 +8,7 @@ use rust_synth_engine::instrument_set::InstrumentSet;
 use rust_synth_engine::instrument_type::Family;
 use std::{
     error::Error,
-    io::{self, Read, Write},
+    io::{self, Write},
     net::{Shutdown, SocketAddr, TcpStream},
     sync::{
         Arc,
@@ -24,7 +24,7 @@ pub(crate) fn join(
     character: Option<Character>,
 ) -> Result<(), Box<dyn Error>> {
     let mut stream = TcpStream::connect(address)?;
-    let (id, name) = handshake(&mut stream, preference, character, instruments)?;
+    let (id, name) = protocol::handshake(&mut stream, preference, character, instruments)?;
     let socket = stream.try_clone()?;
     let leaving = Arc::new(AtomicBool::new(false));
     let requested = Arc::clone(&leaving);
@@ -54,35 +54,8 @@ pub(crate) fn run_local(
     preference: Option<Family>,
     character: Option<Character>,
 ) -> Result<(), Box<dyn Error>> {
-    let (id, name) = handshake(&mut stream, preference, character, instruments)?;
+    let (id, name) = protocol::handshake(&mut stream, preference, character, instruments)?;
     follow(stream, id, name, instruments)
-}
-
-fn handshake(
-    stream: &mut TcpStream,
-    preference: Option<Family>,
-    character: Option<Character>,
-    instruments: InstrumentSet,
-) -> io::Result<(u8, CharacterName)> {
-    stream.set_nodelay(true)?;
-    protocol::send_hello(stream, preference, character, instruments)?;
-    protocol::expect(stream, b"WELCOME\n")?;
-    let mut welcome = [0; 2];
-    stream.read_exact(&mut welcome)?;
-    let [id, number] = welcome;
-    if id == 0 || number == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Invalid player identity",
-        ));
-    }
-    Ok((
-        id,
-        CharacterName {
-            character: character.unwrap_or_else(|| Character::for_player(id)),
-            number,
-        },
-    ))
 }
 
 fn follow(
