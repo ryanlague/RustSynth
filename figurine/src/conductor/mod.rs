@@ -287,8 +287,8 @@ impl Conductor {
         if self.next_song.is_some() {
             return Err("A song change is already queued".into());
         }
-        let path = song_change::named_song_path(name)?;
-        let song = Song::read(&path).map_err(|e| format!("Could not load {name}: {e}"))?;
+        let song = crate::fetch::file_system::get_song(name)
+            .map_err(|error| format!("Could not load {name}: {error}"))?;
         self.next_song = Some((name.to_owned(), SessionSong::new(song)?));
         log::info!("Song change queued: {name}.");
         Ok(())

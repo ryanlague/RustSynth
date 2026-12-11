@@ -79,7 +79,7 @@ impl Assignment {
         for group in families {
             if group.members.is_empty() {
                 let player = (0..players.len())
-                    .min_by_key(|&i| (true, parts[i].track_ids.len()))
+                    .min_by_key(|&i| parts[i].track_ids.len())
                     .unwrap();
                 parts[player]
                     .track_ids
@@ -217,6 +217,19 @@ mod tests {
                 p.track_ids
             })
             .collect()
+    }
+
+    #[test]
+    fn unclaimed_families_fill_unassigned_players_then_go_to_the_lightest_part() {
+        let parts = distribute(
+            &[LeadVoice, HarmonyVoice, Guitar, Keys],
+            &[Family::Voices, Family::Percussion],
+        );
+        assert_eq!(parts, [vec![1, 2], vec![3, 4]]);
+
+        let mut parts = distribute(&[Kick, Snare, LeadVoice], &[Family::Keys, Family::Strings]);
+        parts.sort();
+        assert_eq!(parts, [vec![1, 2], vec![3]]);
     }
 
     #[test]

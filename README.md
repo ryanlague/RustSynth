@@ -137,45 +137,33 @@ playback stopped; press Play to hear the recording. Files are validated before
 replacing the session. File I/O runs outside the audio callback. These are editable
 recordings, rather than audio exports; `--wav` still renders the built-in demo.
 
-## Figurine player presets
+## Figurine characters
 
-Each figurine resolves the song’s instrument roles using its own instrument set. The **mellow** player gives those roles softer pitched sounds. Its sound follows the device across track assignments.
+Each character has its own pitched sounds, voice modes, drum kit, and preferred
+instrument family. Both `start-conductor` and `join-band` require
+`--character`. Multiple copies of a character can join, and they keep distinct
+labels such as **Wren** and **Wren 2** while connected.
 
-Other sounds available through `--player-preset` include the following.
+From the repository root, pass a song ID such as `hey_jude` or `dammit` to
+`--song`. The figurine looks in `data/projects` and appends `.rustsynth.json`.
 
-- `chiptune` uses square-wave leads.
-- `music-box` uses bell-like plucks that decay as notes are held.
-- `strings` uses slow-attack bowed leads and pads with picked accompaniment.
-- `reed-organ` sustains its reedy melody and rounded bass while a key is held.
-- `marimba` gives pitched notes a short mallet strike.
-
-From the repository root, use `--song` with a project name such as `hey_jude` or `dammit`. The figurine looks in `data/projects` and appends `.rustsynth.json`. Explicit file paths also work.
-
-To hear two players on the laptop, start the host in one terminal and press Enter to play:
+Start the conductor in one terminal and press Enter to play:
 
 ```sh
-cargo run -p figurine -- start-conductor --song hey_jude
+cargo run -p figurine -- start-conductor --song hey_jude --character Robin
 ```
 
 The conductor defaults to `--log-level info`. Add `--log-level debug` to see
 each loop restart. Audio stream errors appear at `warn`.
 
-Join from another terminal with the mellow player:
+Join from another terminal:
 
 ```sh
-cargo run -p figurine -- join-band --player-preset mellow
+cargo run -p figurine -- join-band --character Wren
 ```
 
-Use `--drum-kit` to choose percussion sounds independently of `--player-preset`.
-For example, `join-band --character Wren --drum-kit acoustic` keeps Wren's
-pitched sounds and uses the acoustic kit. A named character provides
-defaults for both. With no character or overrides, the player uses standard
-pitched sounds and the acoustic kit. The assignment grid shows the sound used
-for each track.
-
-Both flags work for the host’s local player. Use `--address HOST:PORT join-band` when the conductor is elsewhere.
-
-Choose a character with `--character Wren` for the host or a bandmate. Each copy can choose its own pitched preset, drum kit, and preferred instrument family. Multiple Wrens appear as **Wren**, **Wren 2**, etc., and keep their labels while connected. Omit the flag for automatic naming.
+Put `--address HOST:PORT` before the subcommand to connect to a conductor on
+another machine.
 
 A song track can specify `"role": "lead"`, `"chordal"`, `"bass"`, or
 `"percussion"` alongside its instrument ID. Older files infer the role from
@@ -192,9 +180,8 @@ kick, 38 for snare, 42 for hi-hat, and 55–62 for toms. The desktop shows the m
 on the instrument card. Edit the song JSON to customize it.
 
 Named characters use polyphonic chordal voices, monophonic bass voices, and
-either monophonic or legato lead voices. `--player-preset` overrides all three
-pitched sounds while keeping their voice modes. Update the conductor and
-bandmates together so they exchange the complete sound profile.
+either monophonic or legato lead voices. Update the conductor and bandmates
+together so they exchange the complete sound profile.
 
 | Character | Lead | Chordal | Bass | Drum kit | Preferred family |
 | --- | --- | --- | --- | --- | --- |
@@ -234,17 +221,14 @@ before sending another transport command. Update all bandmates to the same build
 so they understand scheduled pauses and stops.
 
 
-### Requesting an instrument family
+### Assigning instrument families
 
-Pass `--prefer percussion` to a host or joining player. Other top-level choices are `voices`, `strings`, `keys`, and `synths`. With an explicit character, omitting `--prefer` uses its preferred family. With neither flag, the conductor chooses a family. The preference belongs to that player for the session and works with any sound preset.
+Choose Wren to prefer percussion, or see the table above for each character's
+preferred family. For example, start a conductor with `dammit` and join as Wren
+to take the grouped drum kit when it is available.
 
-For example, run a host with `dammit` and join from another terminal:
-
-```sh
-cargo run -p figurine -- join-band --prefer percussion
-```
-
-On each join or leave the conductor reserves requested families first. Players without a preference take whole unclaimed families. When there are more players than families, they share subcategories within unclaimed families first. When there are more families than players, a player can cover multiple whole families. Two percussion players split whole branches when possible, such as Drumset and Electronic. Within Drumset, it can split again into Kick, Snare, and Hi-hat. Tracks of the same type are shuffled and dealt among the players sharing that type. The hierarchy supports eight levels including the family.
+On each join or leave the conductor reserves preferred families first. Players
+who still need parts take whole unclaimed families. When there are more players than families, they share subcategories within unclaimed families first. When there are more families than players, a player can cover multiple whole families. Two percussion players split whole branches when possible, such as Drumset and Electronic. Within Drumset, it can split again into Kick, Snare, and Hi-hat. Tracks of the same type are shuffled and dealt among the players sharing that type. The hierarchy supports eight levels including the family.
 
 Every player gets a track. Spare players take other parts first. When players outnumber tracks, the conductor randomly doubles parts, favoring each spare player’s requested family. Hosting requires a song with at least one track.
 

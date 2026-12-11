@@ -37,7 +37,7 @@ pub(crate) struct PlayerOptions {
 pub(crate) enum Command {
     /// Host a session that bandmates can join during playback.
     StartConductor {
-        /// Saved song name (such as hey_jude) or an explicit file path.
+        /// Saved song ID without a path or extension, such as hey_jude.
         #[arg(long)]
         song: String,
 
@@ -66,7 +66,7 @@ pub(crate) enum Command {
 
     /// Ask a running conductor to switch songs.
     ChangeSong {
-        /// Song name on the conductor.
+        /// Saved song ID on the conductor.
         #[arg(long)]
         song: String,
     },
