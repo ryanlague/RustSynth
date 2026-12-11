@@ -181,7 +181,8 @@ on the instrument card. Edit the song JSON to customize it.
 
 Named characters use polyphonic chordal voices, monophonic bass voices, and
 either monophonic or legato lead voices. Update the conductor and bandmates
-together so they exchange the complete sound profile.
+together so they use the same character catalog. The handshake sends the
+character ID, and each device looks up the character’s defaults locally.
 
 | Character | Lead | Chordal | Bass | Drum kit | Preferred family |
 | --- | --- | --- | --- | --- | --- |

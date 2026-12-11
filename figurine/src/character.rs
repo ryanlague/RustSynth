@@ -109,10 +109,6 @@ const BIRDS: [CharacterDefaults; 8] = [
 pub(crate) struct Character(u8);
 
 impl Character {
-    pub fn for_player(id: u8) -> Self {
-        Self((id - 1) % BIRDS.len() as u8)
-    }
-
     pub fn instruments(self) -> InstrumentSet {
         BIRDS[usize::from(self.0)].instruments
     }
@@ -188,7 +184,7 @@ mod tests {
     #[test]
     fn character_catalog_matches_wire_order_and_named_presets() {
         for (index, defaults) in BIRDS.iter().enumerate() {
-            let character = Character::for_player(index as u8 + 1);
+            let character = Character::from_wire(index as u8 + 1).unwrap();
             assert_eq!(character, defaults.name.parse().unwrap());
             assert_eq!(character.instruments(), defaults.instruments);
             assert_eq!(character.preferred_family(), defaults.family);

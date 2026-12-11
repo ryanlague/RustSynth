@@ -31,10 +31,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     match args.command {
         Command::StartConductor {
             ref song,
-            player,
+            character,
             schedule,
-        } => args.start_conductor(song, player, schedule),
-        Command::JoinBand { player } => args.join_band(player),
+        } => args.start_conductor(song, character, schedule),
+        Command::JoinBand { character } => args.join_band(character),
         Command::Play {} => args.play(),
         Command::Pause {} => args.pause(),
         Command::Stop {} => args.stop(),

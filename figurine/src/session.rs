@@ -3,8 +3,6 @@ use crate::{
     conductor::{Conductor, Schedule},
     player,
 };
-use rust_synth_engine::instrument_set::InstrumentSet;
-use rust_synth_engine::instrument_type::Family;
 use rust_synth_engine::song::Song;
 use std::{
     error::Error,
@@ -18,19 +16,14 @@ pub(crate) fn host(
     address: SocketAddr,
     schedule: Schedule,
     song: Song,
-    instruments: InstrumentSet,
-    preference: Family,
-    character: Option<Character>,
+    character: Character,
 ) -> Result<(), Box<dyn Error>> {
     let conductor = Conductor::new(address, schedule, song)?;
     // Establish player 1 before accepting bandmates on the public listener.
     let (client, server) = loopback_pair()?;
     let player = thread::Builder::new()
         .name("local-player".into())
-        .spawn(move || {
-            player::run_local(client, instruments, preference, character)
-                .map_err(|error| error.to_string())
-        })?;
+        .spawn(move || player::run_local(client, character).map_err(|error| error.to_string()))?;
     let result = conductor.host(server);
     let playback = player.join().map_err(|_| "Local player thread panicked")?;
     playback?;

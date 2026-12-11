@@ -4,8 +4,6 @@ use crate::{
     protocol::{self, Command},
     session::HOST_PLAYER_ID,
 };
-use rust_synth_engine::instrument_set::InstrumentSet;
-use rust_synth_engine::instrument_type::Family;
 use std::{
     error::Error,
     io::{self, Write},
@@ -17,14 +15,9 @@ use std::{
     thread,
 };
 
-pub(crate) fn join(
-    address: SocketAddr,
-    instruments: InstrumentSet,
-    preference: Family,
-    character: Option<Character>,
-) -> Result<(), Box<dyn Error>> {
+pub(crate) fn join(address: SocketAddr, character: Character) -> Result<(), Box<dyn Error>> {
     let mut stream = TcpStream::connect(address)?;
-    let (id, name) = protocol::handshake(&mut stream, preference, character, instruments)?;
+    let (id, name) = protocol::handshake(&mut stream, character)?;
     let socket = stream.try_clone()?;
     let leaving = Arc::new(AtomicBool::new(false));
     let requested = Arc::clone(&leaving);
@@ -39,7 +32,7 @@ pub(crate) fn join(
         })?;
     log::info!("{name} connected.");
     println!("Press Enter to leave.");
-    let result = follow(stream, id, name, instruments);
+    let result = follow(stream, id, name);
     if leaving.load(Ordering::Acquire) {
         log::info!("{} left the session.", name);
         Ok(())
@@ -48,27 +41,17 @@ pub(crate) fn join(
     }
 }
 
-pub(crate) fn run_local(
-    mut stream: TcpStream,
-    instruments: InstrumentSet,
-    preference: Family,
-    character: Option<Character>,
-) -> Result<(), Box<dyn Error>> {
-    let (id, name) = protocol::handshake(&mut stream, preference, character, instruments)?;
-    follow(stream, id, name, instruments)
+pub(crate) fn run_local(mut stream: TcpStream, character: Character) -> Result<(), Box<dyn Error>> {
+    let (id, name) = protocol::handshake(&mut stream, character)?;
+    follow(stream, id, name)
 }
 
-fn follow(
-    mut stream: TcpStream,
-    id: u8,
-    name: CharacterName,
-    instruments: InstrumentSet,
-) -> Result<(), Box<dyn Error>> {
+fn follow(mut stream: TcpStream, id: u8, name: CharacterName) -> Result<(), Box<dyn Error>> {
     let mut song = protocol::receive_song(&mut stream)?;
     // Only the first player renders the song's metronome.
     let is_host_player = id == HOST_PLAYER_ID;
     song.click_enabled &= is_host_player;
-    let player = PreparedPlayer::new(&song, Some(&[]), instruments)?;
+    let player = PreparedPlayer::new(&song, Some(&[]), name.character.instruments())?;
     let mut keep_voices = false;
     let mut pending = None;
     let mut scheduled_time = None;
@@ -91,7 +74,7 @@ fn follow(
                     };
                     log::info!(
                         "\n{}",
-                        crate::assignment_log::table(&song, &[part], |_| (name, instruments))
+                        crate::assignment_log::table(&song, &[part], |_| name)
                     );
                 }
                 stream.write_all(b"READY\n")?;

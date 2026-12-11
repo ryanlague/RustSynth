@@ -1,7 +1,6 @@
 //! The conductor's connection to one bandmate.
-use crate::character::{Character, CharacterName};
+use crate::character::CharacterName;
 use crate::protocol::{self, Command};
-use rust_synth_engine::{instrument_set::InstrumentSet, instrument_type::Family};
 use std::{
     io::{self, Read, Write},
     net::TcpStream,
@@ -13,8 +12,6 @@ const CLOCK_PROBES: usize = 8;
 pub(super) struct Peer {
     pub id: u8,
     pub name: CharacterName,
-    pub instruments: InstrumentSet,
-    pub preference: Family,
     stream: TcpStream,
     clock_offset_us: i128,
 }
@@ -25,17 +22,12 @@ impl Peer {
         id: u8,
         used_names: impl Iterator<Item = CharacterName>,
     ) -> io::Result<Self> {
-        let (preference, character, instruments) = protocol::receive_hello(&mut stream)?;
-        let name = CharacterName::available(
-            character.unwrap_or_else(|| Character::for_player(id)),
-            used_names,
-        );
+        let character = protocol::receive_hello(&mut stream)?;
+        let name = CharacterName::available(character, used_names);
         stream.write_all(b"WELCOME\n")?;
         stream.write_all(&[id, name.number])?;
         Ok(Self {
             id,
-            preference,
-            instruments,
             name,
             stream,
             clock_offset_us: 0,

@@ -55,7 +55,6 @@ pub enum DrumKit {
 }
 
 impl DrumKit {
-    // The figurine handshake uses these indices. Append new kits to keep IDs stable.
     pub const ALL: [Self; 7] = [
         Self::Acoustic,
         Self::Soft,

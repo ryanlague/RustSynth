@@ -403,7 +403,7 @@ impl Conductor {
         let requests: Vec<_> = self
             .peers
             .iter()
-            .map(|peer| (peer.id, peer.preference))
+            .map(|peer| (peer.id, peer.name.character.preferred_family()))
             .collect();
         let parts = Assignment::distribute(&self.song.tracks, &requests)?;
         log::info!("Preparing track assignments.");
@@ -415,7 +415,7 @@ impl Conductor {
                     .iter()
                     .find(|peer| peer.id == id)
                     .expect("assigned player is connected");
-                (peer.name, peer.instruments)
+                peer.name
             })
         );
         let mut assignments = parts.into_iter();

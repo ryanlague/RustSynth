@@ -1,18 +1,18 @@
 //! Plain-text assignment table shared by the host and bandmate terminals.
 use crate::{assignment::Assignment, character::CharacterName};
-use rust_synth_engine::{instrument_set::InstrumentSet, song::Song};
+use rust_synth_engine::song::Song;
 use std::fmt::Write;
 
 pub(super) fn table(
     song: &Song,
     parts: &[Assignment],
-    player_info: impl Fn(u8) -> (CharacterName, InstrumentSet),
+    player_info: impl Fn(u8) -> CharacterName,
 ) -> String {
     let players: Vec<_> = parts
         .iter()
         .map(|part| {
-            let (name, set) = player_info(part.player_id);
-            (name.to_string(), set)
+            let name = player_info(part.player_id);
+            (name.to_string(), name.character.instruments())
         })
         .collect();
     let width = players
@@ -72,7 +72,6 @@ pub(super) fn table(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_synth_engine::instrument_set::PitchedPreset;
 
     #[test]
     fn shows_shared_instrument_labels_and_doubled_tracks_in_order() {
@@ -93,26 +92,17 @@ mod tests {
                     track_ids: vec![3],
                 },
             ],
-            |id| {
-                (
-                    CharacterName {
-                        character: "Wren".parse().unwrap(),
-                        number: id,
-                    },
-                    InstrumentSet::default().with_pitched_preset(if id == 1 {
-                        PitchedPreset::Marimba
-                    } else {
-                        PitchedPreset::ReedOrgan
-                    }),
-                )
+            |id| CharacterName {
+                character: "Wren".parse().unwrap(),
+                number: id,
             },
         );
         assert_eq!(
             log.lines().skip(3).collect::<Vec<_>>(),
             [
-                "Wren    marimba     voices      2      Harmony voice",
-                "Wren    marimba     voices      3      Harmony voice",
-                "Wren 2  reed-organ  voices      3      Harmony voice",
+                "Wren    marimba  voices      2      Harmony voice",
+                "Wren    marimba  voices      3      Harmony voice",
+                "Wren 2  marimba  voices      3      Harmony voice",
             ]
         );
     }

@@ -26,13 +26,6 @@ pub(crate) struct Args {
     pub(crate) log_level: log::LevelFilter,
 }
 
-#[derive(clap::Args, Copy, Clone)]
-pub(crate) struct PlayerOptions {
-    /// Figurine character: Robin, Wren, Finch, Lark, Sparrow, Starling, Oriole, or Thrush.
-    #[arg(long)]
-    pub(crate) character: Character,
-}
-
 #[derive(Subcommand)]
 pub(crate) enum Command {
     /// Host a session that bandmates can join during playback.
@@ -41,8 +34,9 @@ pub(crate) enum Command {
         #[arg(long)]
         song: String,
 
-        #[command(flatten)]
-        player: PlayerOptions,
+        /// Figurine character: Robin, Wren, Finch, Lark, Sparrow, Starling, Oriole, or Thrush.
+        #[arg(long)]
+        character: Character,
 
         /// When a changed track assignment takes effect during playback.
         #[arg(long, value_enum, default_value = "next-note")]
@@ -51,8 +45,9 @@ pub(crate) enum Command {
 
     /// Join a conductor as a bandmate.
     JoinBand {
-        #[command(flatten)]
-        player: PlayerOptions,
+        /// Figurine character: Robin, Wren, Finch, Lark, Sparrow, Starling, Oriole, or Thrush.
+        #[arg(long)]
+        character: Character,
     },
 
     /// Start or resume playback.
@@ -76,28 +71,16 @@ impl Args {
     pub(crate) fn start_conductor(
         &self,
         song: &str,
-        player: PlayerOptions,
+        character: Character,
         schedule: Schedule,
     ) -> Result<(), Box<dyn Error>> {
         let song = get_song(song).map_err(|error| format!("Could not load {song}: {error}"))?;
 
-        session::host(
-            self.address,
-            schedule,
-            song,
-            player.character.instruments(),
-            player.character.preferred_family(),
-            Some(player.character),
-        )
+        session::host(self.address, schedule, song, character)
     }
 
-    pub(crate) fn join_band(&self, player: PlayerOptions) -> Result<(), Box<dyn Error>> {
-        player::join(
-            self.address,
-            player.character.instruments(),
-            player.character.preferred_family(),
-            Some(player.character),
-        )
+    pub(crate) fn join_band(&self, character: Character) -> Result<(), Box<dyn Error>> {
+        player::join(self.address, character)
     }
 
     pub(crate) fn play(&self) -> Result<(), Box<dyn Error>> {
