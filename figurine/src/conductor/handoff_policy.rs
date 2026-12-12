@@ -2,12 +2,12 @@ use clap::ValueEnum;
 use rust_synth_engine::{looper::LoopNoteEvent, song::Song};
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
-pub(crate) enum Schedule {
+pub(crate) enum HandoffPolicy {
     NextNote,
     LoopBoundary,
 }
 
-impl Schedule {
+impl HandoffPolicy {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::NextNote => "next-note",

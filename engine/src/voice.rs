@@ -101,9 +101,13 @@ impl Voice {
                 self.audio_error = Some(error);
             }
             let gain = self.env.gain(time, self.note_off_sec);
-            let sample =
-                self.waveform
-                    .calculate(self.phase, self.amplitude * gain, &mut self.noise);
+            let sample = self.waveform.calculate(
+                self.phase,
+                self.frequency,
+                time,
+                sample_rate,
+                &mut self.noise,
+            ) * (self.amplitude * gain);
 
             let frequency = self.waveform.frequency_at(self.frequency, time);
             let phase_step = std::f64::consts::TAU * frequency / sample_rate as f64;

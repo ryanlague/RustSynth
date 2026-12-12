@@ -1,3 +1,5 @@
+mod piano;
+
 use crate::filter::BandPass;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -49,6 +51,7 @@ pub enum Waveform {
     WhiteNoise,
     FilteredNoise,
     Kick,
+    Piano,
 }
 
 impl Waveform {
@@ -61,31 +64,40 @@ impl Waveform {
             Self::WhiteNoise => "White noise",
             Self::FilteredNoise => "Filtered noise",
             Self::Kick => "Kick",
+            Self::Piano => "Acoustic piano",
         }
     }
 
-    pub(crate) fn calculate(&self, phase: f64, amplitude: f64, noise: &mut Noise) -> f64 {
+    pub(crate) fn calculate(
+        &self,
+        phase: f64,
+        frequency: f64,
+        time: f64,
+        sample_rate: u32,
+        noise: &mut Noise,
+    ) -> f64 {
         match self {
-            Waveform::Sine | Waveform::Kick => phase.sin() * amplitude,
-            Waveform::WhiteNoise => noise.next_sample() * amplitude,
+            Waveform::Piano => piano::sample(phase, frequency, time, sample_rate),
+            Waveform::Sine | Waveform::Kick => phase.sin(),
+            Waveform::WhiteNoise => noise.next_sample(),
             Waveform::FilteredNoise => {
                 let sample = noise.next_sample();
-                noise.filter.process(sample) * amplitude
+                noise.filter.process(sample)
             }
             Waveform::Square => {
                 if phase.sin() >= 0.0 {
-                    amplitude
+                    1.0
                 } else {
-                    -amplitude
+                    -1.0
                 }
             }
             Waveform::Sawtooth => {
                 let cycle_position = phase / std::f64::consts::TAU;
-                (2.0 * cycle_position - 1.0) * amplitude
+                2.0 * cycle_position - 1.0
             }
             Waveform::Triangle => {
                 let cycle_position = phase / std::f64::consts::TAU;
-                (1.0 - 4.0 * (cycle_position - 0.5).abs()) * amplitude
+                1.0 - 4.0 * (cycle_position - 0.5).abs()
             }
         }
     }
@@ -131,10 +143,10 @@ mod tests {
         let mut correlation = 0.0;
         let mut previous = 0.0;
         for index in 0..16_384 {
-            let sample = Waveform::WhiteNoise.calculate(0.0, 1.0, &mut a);
+            let sample = Waveform::WhiteNoise.calculate(0.0, 440.0, 0.0, 44100, &mut a);
             assert_eq!(
                 sample,
-                Waveform::WhiteNoise.calculate(index as f64, 1.0, &mut b)
+                Waveform::WhiteNoise.calculate(index as f64, 440.0, 0.0, 44100, &mut b)
             );
             assert!((-1.0..1.0).contains(&sample));
             sum += sample;

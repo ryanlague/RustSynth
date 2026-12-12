@@ -1,31 +1,31 @@
-//! The conductor's connection to one bandmate.
+//! The conductor's connection to one local or remote player.
 use crate::character::CharacterName;
-use crate::protocol::{self, Command};
-use std::{
-    io::{self, Read, Write},
-    net::TcpStream,
-    time::Instant,
-};
+use crate::network::Stream;
+use protocol::Command;
+use std::{io, time::Instant};
 
 const CLOCK_PROBES: usize = 8;
 
-pub(super) struct Peer {
+pub(super) struct ConnectedPlayer {
     pub id: u8,
     pub name: CharacterName,
-    stream: TcpStream,
+    stream: Stream,
     clock_offset_us: i128,
 }
 
-impl Peer {
+impl ConnectedPlayer {
     pub fn welcome(
-        mut stream: TcpStream,
+        mut stream: Stream,
         id: u8,
         used_names: impl Iterator<Item = CharacterName>,
     ) -> io::Result<Self> {
-        let character = protocol::receive_hello(&mut stream)?;
+        let character =
+            crate::character::Character::from_wire(protocol::receive_hello(&mut stream)?)
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "Invalid character ID")
+                })?;
         let name = CharacterName::available(character, used_names);
-        stream.write_all(b"WELCOME\n")?;
-        stream.write_all(&[id, name.number])?;
+        protocol::send_welcome(&mut stream, id, name.number)?;
         Ok(Self {
             id,
             name,
@@ -41,12 +41,12 @@ impl Peer {
     pub fn replace_song(&mut self, song: &[u8]) -> io::Result<()> {
         Command::ReplaceSong.write(&mut self.stream)?;
         self.send_song(song)?;
-        protocol::expect(&mut self.stream, b"READY\n")
+        protocol::expect_ready(&mut self.stream)
     }
 
     pub fn assign_tracks(&mut self, tracks: Vec<u8>) -> io::Result<()> {
         Command::AssignTracks(tracks).write(&mut self.stream)?;
-        protocol::expect(&mut self.stream, b"READY\n")
+        protocol::expect_ready(&mut self.stream)
     }
 
     pub fn read_clock(&mut self) -> io::Result<u64> {
@@ -71,7 +71,7 @@ impl Peer {
 
     pub fn schedule(&mut self, conductor_time: u64, beat: Option<f64>) -> io::Result<()> {
         let local_time = u64::try_from(i128::from(conductor_time) + self.clock_offset_us)
-            .map_err(|_| io::Error::other("Scheduled time outside peer clock range"))?;
+            .map_err(|_| io::Error::other("Scheduled time outside player clock range"))?;
         let command = match beat {
             Some(beat) => Command::Schedule {
                 time_us: local_time,
@@ -84,11 +84,9 @@ impl Peer {
         command.write(&mut self.stream)
     }
 
-    pub fn applied_assignment(&mut self) -> io::Result<bool> {
+    pub fn has_applied_assignment(&mut self) -> io::Result<bool> {
         Command::ConfirmAssignment.write(&mut self.stream)?;
-        let mut answer = [0];
-        self.stream.read_exact(&mut answer)?;
-        Ok(answer[0] == 1)
+        protocol::read_applied(&mut self.stream)
     }
 
     pub fn end_session(&mut self) -> io::Result<()> {

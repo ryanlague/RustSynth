@@ -11,6 +11,17 @@ use crate::{
 };
 use eframe::egui;
 
+pub(crate) const WAVEFORM_SHORTCUTS: [(egui::Key, Waveform); 8] = [
+    (egui::Key::Num1, Waveform::Sine),
+    (egui::Key::Num2, Waveform::Triangle),
+    (egui::Key::Num3, Waveform::Square),
+    (egui::Key::Num4, Waveform::Sawtooth),
+    (egui::Key::Num5, Waveform::WhiteNoise),
+    (egui::Key::Num6, Waveform::FilteredNoise),
+    (egui::Key::Num7, Waveform::Kick),
+    (egui::Key::Num8, Waveform::Piano),
+];
+
 pub(crate) struct NamedSynth {
     pub id: u8,
     pub name: String,
@@ -102,7 +113,9 @@ pub(crate) fn card(
                 ui.horizontal(|ui| {
                     ui.label("Waveform");
                     egui::ComboBox::from_id_salt("waveform").width(128.0).selected_text(synth.settings.waveform.name()).show_ui(ui,|ui| {
-                        for waveform in [Waveform::Sine,Waveform::Triangle,Waveform::Square,Waveform::Sawtooth,Waveform::WhiteNoise,Waveform::FilteredNoise,Waveform::Kick] {ui.selectable_value(&mut synth.settings.waveform,waveform,waveform.name());}
+                        for (_, waveform) in WAVEFORM_SHORTCUTS {
+                            ui.selectable_value(&mut synth.settings.waveform, waveform, waveform.name());
+                        }
                     });
                 });
                 ui.horizontal(|ui| {

@@ -105,6 +105,7 @@ impl InstrumentKind {
             Self::Bass => InstrumentType::new(Strings, &["bass"]),
             Self::Guitar => InstrumentType::new(Strings, &["guitar"]),
             Self::Keys => InstrumentType::new(Keys, &["keyboard"]),
+            Self::Piano => InstrumentType::new(Keys, &["keyboard", "piano"]),
             Self::Lead => InstrumentType::new(Synths, &["lead"]),
             Self::Pad => InstrumentType::new(Synths, &["pad"]),
             Self::Pluck => InstrumentType::new(Synths, &["pluck"]),

@@ -6,7 +6,7 @@ use rust_synth_engine::{
 };
 use std::{fmt, str::FromStr};
 
-use PitchedPreset::{Chiptune, Marimba, Mellow, MusicBox, ReedOrgan, Strings};
+use PitchedPreset::{Chiptune, Marimba, Mellow, MusicBox, Piano, ReedOrgan, Strings};
 use VoiceMode::{Legato, Monophonic, Polyphonic};
 
 struct CharacterDefaults {
@@ -38,7 +38,7 @@ impl CharacterDefaults {
 }
 
 // Array order determines the wire IDs.
-const BIRDS: [CharacterDefaults; 8] = [
+const BIRDS: [CharacterDefaults; 9] = [
     CharacterDefaults::new(
         "Robin",
         Family::Strings,
@@ -103,12 +103,24 @@ const BIRDS: [CharacterDefaults; 8] = [
         PitchedVoice::new(Mellow, Monophonic),
         DrumKit::Soft,
     ),
+    CharacterDefaults::new(
+        "Linnet",
+        Family::Keys,
+        PitchedVoice::new(Piano, Polyphonic),
+        PitchedVoice::new(Piano, Polyphonic),
+        PitchedVoice::new(Piano, Polyphonic),
+        DrumKit::Acoustic,
+    ),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Character(u8);
 
 impl Character {
+    pub(crate) fn names() -> String {
+        BIRDS.map(|bird| bird.name).join(", ")
+    }
+
     pub fn instruments(self) -> InstrumentSet {
         BIRDS[usize::from(self.0)].instruments
     }
@@ -133,12 +145,7 @@ impl FromStr for Character {
             .iter()
             .position(|bird| bird.name.eq_ignore_ascii_case(name))
             .map(|i| Self(i as u8))
-            .ok_or_else(|| {
-                format!(
-                    "Unknown character {name:?}. Choose from {}",
-                    BIRDS.map(|bird| bird.name).join(", ")
-                )
-            })
+            .ok_or_else(|| format!("Unknown character {name:?}. Choose from {}", Self::names()))
     }
 }
 
@@ -180,6 +187,12 @@ impl fmt::Display for CharacterName {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_unknown_character_ids() {
+        assert!(Character::from_wire(0).is_none());
+        assert!(Character::from_wire(u8::MAX).is_none());
+    }
 
     #[test]
     fn character_catalog_matches_wire_order_and_named_presets() {

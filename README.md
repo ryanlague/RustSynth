@@ -8,26 +8,32 @@ A Rust synth learning project with live keyboard playback and WAV rendering.
 - `engine/` (`rust_synth_engine`): synthesis, note events, transport, looper,
   mixer, presets, project files, and reusable waveform capture. It depends only
   on Serde and serde_json; no desktop UI or audio-device libraries.
-- `desktop/` (`rust_synth`): desktop UI, computer keyboard input, device streams,
+- `studio/` provides the desktop UI, computer keyboard input, device streams,
   macOS Bluetooth diagnostics, and WAV output. It imports the shared engine.
-- `figurine/`: separate executable depending on the engine. Its entry point is
-  currently a startup message; standalone playback and networking are not yet implemented.
+- `figurine/` runs a conductor or bandmate and renders its assigned parts.
+- `controller/` provides a Rust control library and a CLI for sending commands.
+- [`protocol/`](protocol/README.md) defines the messages shared by figurines and controllers.
+
+The figurine CLI injects a `TcpConnector` into each `Figurine`. A new transport
+can implement `FigurineConnector` in [network](figurine/src/network/mod.rs)
+and provide a controller using `Controller::with_connector`. The conductor
+and player work with byte streams. Other languages can use the wire format
+directly.
 
 Run commands from the repository root so relative project paths continue to use
 `data/projects/`:
 
 ```sh
-cargo run                             # Desktop (default workspace member)
+cargo run                             # Studio (default workspace member)
 cargo run -- --wav                    # Render the demo to wave.wav
 cargo run -p figurine -- --help       # Show figurine commands
 cargo check --workspace --all-targets
 cargo test --workspace
-cargo build -p figurine --release     # Builds without desktop dependencies
+cargo build -p figurine --release     # Builds without Studio dependencies
 ```
 
 The root `Cargo.toml` owns workspace membership and release settings. Each
 package declares its own dependencies; `Cargo.lock` and `target/` are shared.
-The figurine's engine dependency remains unused until playback is wired up.
 
 ## Play live
 
@@ -35,7 +41,7 @@ The figurine's engine dependency remains unused until playback is wired up.
 cargo run
 ```
 
-Focus the RustSynth window, then hold keys to play notes. Multiple keys play chords.
+Focus the RustSynth Studio window, then hold keys to play notes. Multiple keys play chords.
 The window captures physical key positions (the labels below assume QWERTY).
 
 | Computer key | Note |
@@ -64,8 +70,8 @@ Hold Shift for one octave up, or Control for one octave down. Holding both uses
 the normal octave. Releasing modifiers does not change notes already sounding.
 Overlapping pitches from different keys remain independently releasable.
 
-Choose Sine, Triangle, Square, Sawtooth, White noise, Filtered noise, or Kick from the
-waveform dropdown on a synth card, or press 1–7 for the selected card while playing.
+Choose Sine, Triangle, Square, Sawtooth, White noise, Filtered noise, Kick, or Acoustic piano from the
+waveform dropdown on a synth card, or press 1–8 for the selected card while playing.
 Changes affect that synth and its linked tracks without restarting envelopes.
 
 Use **Voice mode** to select Polyphonic (independent voices and chords),
@@ -101,8 +107,8 @@ close the window with its close button.
 Live mode starts with sine waves in polyphonic mode. Live keys and each loop track have independent pools of eight voices, all using
 their linked synth’s voice mode. Each card’s waveform and envelope controls apply
 to that synth and its linked tracks, independently of which card is selected. Initial waveform
-and voice mode are chosen in `desktop/src/main.rs`; audio setup is in `desktop/src/live.rs`.
-`desktop/src/ui.rs` draws the window, `desktop/src/keyboard.rs` tracks musical keys, and
+and voice mode are chosen in `studio/src/main.rs`; audio setup is in `studio/src/live.rs`.
+`studio/src/ui.rs` draws the window, `studio/src/keyboard.rs` tracks musical keys, and
 `engine/src/synth_event.rs` defines messages sent to the audio callback. The live output layer supports floating-point and integer PCM device configurations.
 
 ## Multiple synths and track routing
@@ -147,12 +153,23 @@ labels such as **Wren** and **Wren 2** while connected.
 From the repository root, pass a song ID such as `hey_jude` or `dammit` to
 `--song`. The figurine looks in `data/projects` and appends `.rustsynth.json`.
 
-Start the conductor in one terminal and press Enter to play:
+Start the conductor in one terminal. It waits for a `play` command and can run without a terminal attached.
 
 ```sh
 cargo run -p figurine -- start-conductor --song hey_jude --character Robin
 ```
 
+Start playback from a second terminal on the same machine.
+
+```sh
+cargo run -p controller -- play
+```
+
+For a Pi on your LAN, put `--address 0.0.0.0:9000` before `start-conductor`
+on the Pi. From your laptop, use the Pi's LAN address, for example
+`cargo run -p controller -- --address 192.168.1.86:9000 play`.
+
+Ctrl+C or SIGTERM ends the conductor session and disconnects the players.
 The conductor defaults to `--log-level info`. Add `--log-level debug` to see
 each loop restart. Audio stream errors appear at `warn`.
 
@@ -165,6 +182,32 @@ cargo run -p figurine -- join-band --character Wren
 Put `--address HOST:PORT` before the subcommand to connect to a conductor on
 another machine.
 
+The CLI selects an `InputSource` for each figurine. `RemoteOnly` uses network
+commands and `TerminalInput` adds keyboard buttons. Future physical controls
+can implement the same trait and send commands through the supplied `Controller`.
+
+Both figurine roles run headless by default. Ctrl+C or SIGTERM on a bandmate
+leaves the session. To simulate device buttons on macOS or Linux, append
+`--dev` to either command in a terminal.
+
+```sh
+cargo run -p figurine -- start-conductor --song hey_jude --character Robin --dev
+cargo run -p figurine -- join-band --character Wren --dev
+```
+
+| Key | Effect | Controller subcommand |
+| --- | --- | --- |
+| Space | Play or pause | `toggle` |
+| S | Stop and rewind | `stop` |
+| N | Next song | `next-song` |
+| P | Previous song | `previous-song` |
+| Q | Exit this device's session | Local only |
+
+Playback keys on either device use the same TCP controller as the CLI.
+The conductor cycles alphabetically through song IDs in its own project
+directory, wrapping at either end. Song changes during playback follow the
+same loop-boundary rules as `change-song`.
+
 A song track can specify `"role": "lead"`, `"chordal"`, `"bass"`, or
 `"percussion"` alongside its instrument ID. Older files infer the role from
 the instrument. A chordal track can contain single notes, arpeggios, or chords.
@@ -176,11 +219,11 @@ JSON, add a `drum_map` to a percussion instrument. Each entry has an inclusive
 `first` and `last` MIDI note, a percussion `kind`, an optional fixed `play_pitch`,
 and a `gain` from 0 to 1 (default 1). Unmapped notes are silent. The player's
 drum kit provides each component's sound. `clockwork_march` uses note 36 for
-kick, 38 for snare, 42 for hi-hat, and 55–62 for toms. The desktop shows the map
+kick, 38 for snare, 42 for hi-hat, and 55–62 for toms. Studio shows the map
 on the instrument card. Edit the song JSON to customize it.
 
-Named characters use polyphonic chordal voices, monophonic bass voices, and
-either monophonic or legato lead voices. Update the conductor and bandmates
+Linnet plays polyphonically in every pitched role. Other characters use
+polyphonic chordal voices, monophonic bass and monophonic or legato leads. Update the conductor and bandmates
 together so they use the same character catalog. The handshake sends the
 character ID, and each device looks up the character’s defaults locally.
 
@@ -194,26 +237,64 @@ character ID, and each device looks up the character’s defaults locally.
 | Starling | `reed-organ` | `reed-organ` | `reed-organ` | `tight` | `keys` |
 | Oriole | `mellow` | `strings` | `mellow` | `soft` | `voices` |
 | Thrush | `mellow` | `strings` | `mellow` | `soft` | `strings` |
+| Linnet | `piano` | `piano` | `piano` | `acoustic` | `keys` |
+
+### Play Für Elise
+
+The `fur_elise` project is a looping arrangement of Beethoven’s opening theme
+for five piano parts. Linnet plays all the parts alone. With four Linnets one
+player takes two parts, and with five each has its own.
+
+```sh
+cargo run --release -p figurine -- start-conductor --song fur_elise --character Linnet --dev
+```
+
+Press Space to play. Run the following command in each additional terminal
+to add another pianist on the same computer.
+
+```sh
+cargo run --release -p figurine -- join-band --character Linnet
+```
+
+In Studio, load `data/projects/fur_elise.rustsynth.json` or select
+**Acoustic piano** under **Instrument** to play it yourself. Key **8**
+switches just the waveform, preserving the current envelope and voice mode.
+
+### Play Bach’s Prelude No. 2 in C minor
+
+The `bwv_847` project covers all 38 measures of the prelude from Book I of
+*The Well-Tempered Clavier*. Five Linnets share the treble accents, upper
+motion, inner voices, lower motion and bass line. The arrangement uses
+[Davide Castellone’s public-domain Mutopia edition](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=550).
+
+```sh
+cargo run --release -p figurine -- start-conductor --song bwv_847 --character Linnet --dev
+```
+
+Press Space to play. The 80-second loop uses 40 beats at 30 BPM.
+One loop beat spans an opening bar at 120 quarter notes per minute.
+The Presto, Adagio and Allegro tempo changes are built into the event
+positions. The final chord has extra time to settle before the repeat.
 
 ### Changing songs during a session
 
 From another terminal, send the project name to the running conductor:
 
 ```sh
-cargo run -p figurine -- change-song --song hey_jude
+cargo run -p controller -- change-song --song hey_jude
 ```
 
 The command defaults to `127.0.0.1:9000`. For another address or port, put `--address 192.168.1.8:9500` before the subcommand.
 
-The conductor loads the named song from its own `data/projects` directory and sends it to the connected players. The command exits when the conductor accepts the request. During playback, players finish any pending handoff and switch together at the next available loop boundary of the outgoing song. The new song starts at beat zero. If preparation and the scheduling lead time miss a boundary, they use the following one. The session’s `--schedule` setting applies to player joins and leaves. Before playback, the command selects the song for the next press of Enter. An invalid song returns an error and the current song continues.
+The conductor loads the named song from its own `data/projects` directory and sends it to the connected players. The command exits when the conductor accepts the request. During playback, players finish any pending handoff and switch together at the next available loop boundary of the outgoing song. The new song starts at beat zero. If preparation and the scheduling lead time miss a boundary, they use the following one. The session’s `--schedule` setting applies to player joins and leaves. Before playback, the command selects the song for the next `play` command. An invalid song returns an error and the current song continues.
 
 You can also send transport commands from another terminal. Use the conductor's
 LAN address in place of `127.0.0.1` when it runs on another device.
 
 ```sh
-cargo run -p figurine -- --address 127.0.0.1:9000 pause
-cargo run -p figurine -- --address 127.0.0.1:9000 play
-cargo run -p figurine -- --address 127.0.0.1:9000 stop
+cargo run -p controller -- --address 127.0.0.1:9000 pause
+cargo run -p controller -- --address 127.0.0.1:9000 play
+cargo run -p controller -- --address 127.0.0.1:9000 stop
 ```
 
 Pause keeps the current beat for the next play command. Stop returns to beat
@@ -235,11 +316,12 @@ Every player gets a track. Spare players take other parts first. When players ou
 
 ## Synth presets
 
-Choose the part’s role from **Instrument** on the synth card. Each role has a built-in default sound shared by the desktop app and figurines. **Preset** lets you audition another sound for the same role during the session. Loading the song restores each instrument’s default sound.
+Choose the part’s role from **Instrument** on the synth card. Each role has a built-in default sound shared by Studio and figurines. **Preset** lets you audition another sound for the same role during the session. Loading the song restores each instrument’s default sound.
 
 | Preset | Sound |
 | --- | --- |
 | Sine keys | Clean sustained sine tone |
+| Acoustic piano | Struck strings with a bright attack and a fading, slightly detuned resonance |
 | Pluck | Short triangle pluck |
 | Soft pad | Slow attack and long release |
 | Bass | Monophonic sawtooth, two octaves lower by default |

@@ -1,4 +1,4 @@
-//! Shared music engine for the desktop and figurine programs.
+//! Shared music engine for Studio and figurines.
 
 pub mod audio_error;
 pub mod config;

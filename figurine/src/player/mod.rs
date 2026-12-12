@@ -1,6 +1,6 @@
 mod session;
 
-pub(crate) use session::{join, run_local};
+pub(crate) use session::PlayerSession;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rust_synth_engine::{

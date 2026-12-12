@@ -1,0 +1,54 @@
+# Figurine wire protocol
+
+A device needs a reliable, ordered, bidirectional byte stream. The current
+adapter uses TCP on port 9000 by default. Each player keeps a connection open.
+Each controller command opens a separate connection, even on a playing device.
+A packet-based adapter must supply ordering, reassembly and reliable delivery.
+
+Read exactly the stated number of bytes, allowing for partial reads. Send each
+message promptly without waiting for the next write. All multibyte numbers
+are big-endian. Tags are ASCII and `\n` means one LF byte. Fields follow one
+another without spaces, separators or padding.
+
+## Control a session
+
+A phone acting only as a remote can implement just this section.
+
+| Request | Bytes |
+| --- | --- |
+| Playback | `PLAY1\n` followed by one tag below |
+| Change song | `SONG1\n`, one unsigned byte for the UTF-8 byte count, then the song ID |
+
+The tags are `P` play, `H` pause, `S` stop, `T` toggle, `N` next song and
+`B` previous song. Use a bare song ID such as `dammit`, without a path or extension.
+A play request in hex is `50 4c 41 59 31 0a 50`.
+
+Read a u16 response length. Zero means accepted. Otherwise read that many
+bytes of UTF-8 error text. Close the connection after the reply. An accepted
+command may take effect later at a scheduled handoff.
+
+## Join as a player
+
+1. Send `HELOA\n` followed by the character ID as a single byte. The current
+   character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
+   7 Oriole, 8 Thrush and 9 Linnet.
+2. Read `WELCOME\n`, then a player ID and a character instance number, both
+   nonzero u8 values. Player 1 is local to the conductor.
+3. Read the initial song. Every song is a u32 byte length followed by UTF-8 JSON.
+   The Rust player caps this at 64 MiB and validates it against the engine's
+   song format. See [example songs](../data/projects/).
+4. Read one command tag at a time and follow the table below.
+
+| Tag | Payload | Player response |
+| --- | --- | --- |
+| `N` | Replacement song | `READY\n` after loading |
+| `A` | u16 track count, then one u8 ID per track (up to 255) | `READY\n` after preparing the part |
+| `S` | None | Current monotonic player clock in microseconds as u64 |
+| `P` | u64 deadline, then zero-based beat as IEEE 754 f64 | Schedule the prepared part, no immediate reply |
+| `H` | u64 deadline | Schedule silence, no immediate reply |
+| `C` | None | One byte, 1 if audio has applied the latest handoff, otherwise 0 |
+| `E` | None | End the session and close the stream |
+
+Deadlines are in microseconds on the same local clock reported for `S`.
+The conductor estimates clock offsets from round trips. The player renders
+its assigned tracks locally using its own sounds. No audio samples are sent.

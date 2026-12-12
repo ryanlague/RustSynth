@@ -1,53 +1,61 @@
 // Control messages have fixed lengths. Track IDs and song JSON have length prefixes.
-pub(crate) mod song_change;
-pub(crate) mod transport;
+pub mod song_change;
+pub mod transport;
 
-use crate::character::{Character, CharacterName};
-use rust_synth_engine::{config, song::Song};
 use std::{
     error::Error,
     io::{self, Read, Write},
-    net::{SocketAddr, TcpStream},
-    time::Duration,
 };
 
-// The greeting uses one hexadecimal digit for the handshake version.
-pub(crate) const HELLO: &[u8; 6] = b"HELOA\n";
+/// A reliable, ordered, bidirectional stream. Writes must reach the peer
+/// without an explicit flush, since the other side may be waiting to reply.
+pub trait Connection: Read + Write + Send {}
+impl<T: Read + Write + Send> Connection for T {}
 
-fn send_hello(writer: &mut impl Write, character: Character) -> io::Result<()> {
+/// The conductor reserves the first player ID for its local connection.
+pub const LOCAL_PLAYER_ID: u8 = 1;
+
+// The greeting uses one hexadecimal digit for the handshake version.
+pub const HELLO: &[u8; 6] = b"HELOA\n";
+
+fn send_hello(writer: &mut impl Write, character: u8) -> io::Result<()> {
     writer.write_all(HELLO)?;
-    writer.write_all(&[character.wire_id()])
+    writer.write_all(&[character])
 }
 
-pub(crate) fn receive_hello(reader: &mut impl Read) -> io::Result<Character> {
+pub fn receive_hello(reader: &mut impl Read) -> io::Result<u8> {
     let mut id = [0];
     reader.read_exact(&mut id)?;
-    Character::from_wire(id[0])
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Invalid character ID"))
+    Ok(id[0])
 }
 
-pub(crate) fn handshake(
-    stream: &mut TcpStream,
-    character: Character,
-) -> io::Result<(u8, CharacterName)> {
-    stream.set_nodelay(true)?;
+const WELCOME: &[u8] = b"WELCOME\n";
 
-    send_hello(stream, character)?;
-    expect(stream, b"WELCOME\n")?;
+pub fn send_welcome(writer: &mut impl Write, id: u8, number: u8) -> io::Result<()> {
+    writer.write_all(WELCOME)?;
+    writer.write_all(&[id, number])
+}
 
-    let mut welcome = [0; 2];
-    stream.read_exact(&mut welcome)?;
-    let [id, number] = welcome;
+fn receive_welcome(reader: &mut impl Read) -> io::Result<(u8, u8)> {
+    expect(reader, WELCOME)?;
+    let mut identity = [0; 2];
+    reader.read_exact(&mut identity)?;
+    let [id, number] = identity;
     if id == 0 || number == 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Invalid player identity",
         ));
     }
-    Ok((id, CharacterName { character, number }))
+    Ok((id, number))
 }
 
-pub(crate) enum Command {
+pub fn handshake(stream: &mut impl Connection, character: u8) -> io::Result<(u8, u8)> {
+    send_hello(stream, character)?;
+    receive_welcome(stream)
+}
+
+pub enum Command {
     ReplaceSong,
     AssignTracks(Vec<u8>),
     ReadClock,
@@ -58,7 +66,7 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) fn read(reader: &mut impl Read) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn read(reader: &mut impl Read) -> Result<Self, Box<dyn std::error::Error>> {
         let mut tag = [0];
         reader.read_exact(&mut tag)?;
         Ok(match tag[0] {
@@ -78,7 +86,7 @@ impl Command {
         })
     }
 
-    pub(crate) fn write(&self, writer: &mut impl Write) -> io::Result<()> {
+    pub fn write(&self, writer: &mut impl Write) -> io::Result<()> {
         match self {
             Self::ReplaceSong => writer.write_all(b"N"),
             Self::AssignTracks(tracks) => {
@@ -88,12 +96,12 @@ impl Command {
             Self::ReadClock => writer.write_all(b"S"),
             Self::Schedule { time_us, beat } => {
                 writer.write_all(b"P")?;
-                writer.write_all(&time_us.to_be_bytes())?;
+                send_time(writer, *time_us)?;
                 writer.write_all(&beat.to_be_bytes())
             }
             Self::Hold { time_us } => {
                 writer.write_all(b"H")?;
-                writer.write_all(&time_us.to_be_bytes())
+                send_time(writer, *time_us)
             }
             Self::ConfirmAssignment => writer.write_all(b"C"),
             Self::EndSession => writer.write_all(b"E"),
@@ -101,7 +109,31 @@ impl Command {
     }
 }
 
-pub(crate) fn expect(reader: &mut impl Read, expected: &[u8]) -> io::Result<()> {
+const READY: &[u8] = b"READY\n";
+
+pub fn send_ready(writer: &mut impl Write) -> io::Result<()> {
+    writer.write_all(READY)
+}
+
+pub fn expect_ready(reader: &mut impl Read) -> io::Result<()> {
+    expect(reader, READY)
+}
+
+pub fn send_time(writer: &mut impl Write, time_us: u64) -> io::Result<()> {
+    writer.write_all(&time_us.to_be_bytes())
+}
+
+pub fn send_applied(writer: &mut impl Write, applied: bool) -> io::Result<()> {
+    writer.write_all(&[u8::from(applied)])
+}
+
+pub fn read_applied(reader: &mut impl Read) -> io::Result<bool> {
+    let mut answer = [0];
+    reader.read_exact(&mut answer)?;
+    Ok(answer[0] == 1)
+}
+
+fn expect(reader: &mut impl Read, expected: &[u8]) -> io::Result<()> {
     let mut received = vec![0; expected.len()];
     reader.read_exact(&mut received)?;
     if received != expected {
@@ -118,7 +150,7 @@ fn send_tracks(writer: &mut impl Write, ids: &[u8]) -> io::Result<()> {
     writer.write_all(ids)
 }
 
-pub(crate) fn send_song(writer: &mut impl Write, song: &[u8]) -> io::Result<()> {
+pub fn send_song(writer: &mut impl Write, song: &[u8]) -> io::Result<()> {
     writer.write_all(&(song.len() as u32).to_be_bytes())?;
     writer.write_all(song)
 }
@@ -135,35 +167,32 @@ fn receive_tracks(reader: &mut impl Read) -> Result<Vec<u8>, Box<dyn std::error:
     Ok(ids)
 }
 
-pub(crate) fn receive_song(reader: &mut impl Read) -> Result<Song, Box<dyn std::error::Error>> {
+pub fn receive_song(
+    reader: &mut impl Read,
+    max_bytes: u64,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut size = [0; 4];
     reader.read_exact(&mut size)?;
     let size = u32::from_be_bytes(size);
-    if u64::from(size) > config::MAX_PROJECT_FILE_BYTES {
+    if u64::from(size) > max_bytes {
         return Err("Song exceeds the size limit".into());
     }
     let mut bytes = vec![0; size as usize];
     reader.read_exact(&mut bytes)?;
-    let song: Song = serde_json::from_slice(&bytes)?;
-    song.validate()?;
-    Ok(song)
+    Ok(bytes)
 }
 
-pub(crate) fn read_time(reader: &mut impl Read) -> io::Result<u64> {
+pub fn read_time(reader: &mut impl Read) -> io::Result<u64> {
     let mut bytes = [0; 8];
     reader.read_exact(&mut bytes)?;
     Ok(u64::from_be_bytes(bytes))
 }
 
 fn send_request(
-    address: SocketAddr,
+    stream: &mut impl Connection,
     greeting: &[u8],
     fields: &[&[u8]],
 ) -> Result<(), Box<dyn Error>> {
-    let timeout = Duration::from_secs(15);
-    let mut stream = TcpStream::connect_timeout(&address, timeout)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
     stream.write_all(greeting)?;
     for field in fields {
         stream.write_all(field)?;
@@ -179,7 +208,7 @@ fn send_request(
     Ok(())
 }
 
-pub(super) fn reply(writer: &mut impl Write, result: Result<(), Box<dyn Error>>) -> io::Result<()> {
+pub fn reply(writer: &mut impl Write, result: Result<(), Box<dyn Error>>) -> io::Result<()> {
     let message = result.err().map(|e| e.to_string()).unwrap_or_default();
     let length = u16::try_from(message.len()).map_err(io::Error::other)?;
     writer.write_all(&length.to_be_bytes())?;
@@ -189,6 +218,14 @@ pub(super) fn reply(writer: &mut impl Write, result: Result<(), Box<dyn Error>>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn welcome_reply_keeps_the_existing_wire_format() {
+        let mut bytes = Vec::new();
+        send_welcome(&mut bytes, 2, 1).unwrap();
+        assert_eq!(bytes, b"WELCOME\n\x02\x01");
+        assert_eq!(receive_welcome(&mut bytes.as_slice()).unwrap(), (2, 1));
+    }
 
     #[test]
     fn scheduled_hold_round_trips_and_leaves_the_next_command_intact() {
@@ -210,25 +247,20 @@ mod tests {
     }
 
     #[test]
-    fn handshake_rejects_missing_and_unknown_character_ids() {
-        let mut bytes = Vec::new();
-        let character = "Wren".parse().unwrap();
-        send_hello(&mut bytes, character).unwrap();
-        for id in [0, u8::MAX] {
-            bytes[HELLO.len()] = id;
-            let error = receive_hello(&mut &bytes[HELLO.len()..]).unwrap_err();
-            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-            assert_eq!(error.to_string(), "Invalid character ID");
-        }
+    fn handshake_rejects_missing_id() {
+        assert_eq!(
+            receive_hello(&mut &[][..]).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
     }
 
     #[test]
     fn hello_contains_only_the_greeting_and_character_id() {
-        let character: Character = "Wren".parse().unwrap();
+        let character = 2;
         let mut bytes = Vec::new();
         send_hello(&mut bytes, character).unwrap();
         assert_eq!(&bytes[..HELLO.len()], HELLO);
-        assert_eq!(&bytes[HELLO.len()..], &[character.wire_id()]);
+        assert_eq!(&bytes[HELLO.len()..], &[character]);
         let mut reader = &bytes[HELLO.len()..];
         assert_eq!(receive_hello(&mut reader).unwrap(), character);
         assert!(reader.is_empty());

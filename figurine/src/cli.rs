@@ -1,100 +1,81 @@
-use crate::character::Character;
-use crate::conductor::Schedule;
-use crate::fetch::file_system::get_song;
-use crate::player;
-use crate::protocol;
-use crate::session;
-
+use crate::{
+    character::Character,
+    conductor::HandoffPolicy,
+    figurine::Figurine,
+    input::{InputSource, RemoteOnly, TerminalInput},
+    network::TcpConnector,
+    role::Role,
+};
 use clap::{Parser, Subcommand};
-use std::error::Error;
+use controller::DEFAULT_CONDUCTOR;
 use std::net::SocketAddr;
 
-const DEFAULT_CONDUCTOR: &str = "127.0.0.1:9000";
-
 #[derive(Parser)]
-#[command(about = "Run a figurine or control a band session")]
+#[command(about = "Run a figurine")]
 pub(crate) struct Args {
     #[command(subcommand)]
-    pub(crate) command: Command,
+    command: Command,
 
-    /// Session listener address and port.
+    /// Address to listen on as conductor or connect to as bandmate.
     #[arg(long, default_value = DEFAULT_CONDUCTOR)]
-    pub(crate) address: SocketAddr,
+    address: SocketAddr,
+
+    /// Simulate device buttons with terminal keys.
+    #[arg(long, global = true)]
+    dev: bool,
 
     /// Minimum log level: off, error, warn, info, debug, or trace.
     #[arg(long, default_value = "info")]
     pub(crate) log_level: log::LevelFilter,
 }
 
+impl Args {
+    pub(crate) fn into_startup(self) -> (Figurine, Role) {
+        let (character, role) = match self.command {
+            Command::StartConductor {
+                song,
+                character,
+                handoff_policy,
+            } => (
+                character,
+                Role::Conductor {
+                    song,
+                    handoff_policy,
+                },
+            ),
+            Command::JoinBand { character } => (character, Role::Bandmate),
+        };
+        let connector = Box::new(TcpConnector::new(self.address));
+        let input: Box<dyn InputSource> = if self.dev {
+            Box::new(TerminalInput::default())
+        } else {
+            Box::new(RemoteOnly)
+        };
+        (Figurine::new(character, connector, input), role)
+    }
+}
+
 #[derive(Subcommand)]
-pub(crate) enum Command {
-    /// Host a session that bandmates can join during playback.
+enum Command {
+    /// Host a session and wait for a play command.
     StartConductor {
         /// Saved song ID without a path or extension, such as hey_jude.
         #[arg(long)]
         song: String,
 
-        /// Figurine character: Robin, Wren, Finch, Lark, Sparrow, Starling, Oriole, or Thrush.
-        #[arg(long)]
+        #[arg(long, help = format!("Figurine character. Choose from {}", Character::names()))]
         character: Character,
 
         /// When a changed track assignment takes effect during playback.
-        #[arg(long, value_enum, default_value = "next-note")]
-        schedule: Schedule,
+        #[arg(long = "schedule", value_enum, default_value = "next-note")]
+        handoff_policy: HandoffPolicy,
     },
 
     /// Join a conductor as a bandmate.
     JoinBand {
-        /// Figurine character: Robin, Wren, Finch, Lark, Sparrow, Starling, Oriole, or Thrush.
-        #[arg(long)]
+        #[arg(long, help = format!("Figurine character. Choose from {}", Character::names()))]
         character: Character,
     },
-
-    /// Start or resume playback.
-    Play {},
-
-    /// Pause playback at the current position.
-    Pause {},
-
-    /// Stop playback and reset to beat zero.
-    Stop {},
-
-    /// Ask a running conductor to switch songs.
-    ChangeSong {
-        /// Saved song ID on the conductor.
-        #[arg(long)]
-        song: String,
-    },
-}
-
-impl Args {
-    pub(crate) fn start_conductor(
-        &self,
-        song: &str,
-        character: Character,
-        schedule: Schedule,
-    ) -> Result<(), Box<dyn Error>> {
-        let song = get_song(song).map_err(|error| format!("Could not load {song}: {error}"))?;
-
-        session::host(self.address, schedule, song, character)
-    }
-
-    pub(crate) fn join_band(&self, character: Character) -> Result<(), Box<dyn Error>> {
-        player::join(self.address, character)
-    }
-
-    pub(crate) fn play(&self) -> Result<(), Box<dyn Error>> {
-        protocol::transport::Action::Play.request(self.address)
-    }
-    pub(crate) fn pause(&self) -> Result<(), Box<dyn Error>> {
-        protocol::transport::Action::Pause.request(self.address)
-    }
-    pub(crate) fn stop(&self) -> Result<(), Box<dyn Error>> {
-        protocol::transport::Action::Stop.request(self.address)
-    }
-    pub(crate) fn change_song(&self, song: &str) -> Result<(), Box<dyn Error>> {
-        protocol::song_change::request(self.address, song)
-    }
 }
 
 #[cfg(test)]
@@ -120,20 +101,19 @@ mod tests {
             "Wren",
         ])
         .unwrap();
-        assert!(matches!(args.command, Command::StartConductor { song, .. } if song == "dammit"));
         assert_eq!(args.address.to_string(), DEFAULT_CONDUCTOR);
+        let (_, role) = args.into_startup();
+        assert!(
+            matches!(role, Role::Conductor { song, handoff_policy: HandoffPolicy::NextNote }
+            if song == "dammit")
+        );
     }
 
     #[test]
-    fn song_commands_reject_positional_song_names() {
-        for args in [
-            vec!["figurine", "start-conductor", "hey_jude"],
-            vec!["figurine", "change-song", "hey_jude"],
-        ] {
-            let error = Args::try_parse_from(args)
-                .err()
-                .expect("positional song accepted");
-            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+    fn rejects_positional_song_and_controller_commands() {
+        assert!(Args::try_parse_from(["figurine", "start-conductor", "hey_jude"]).is_err());
+        for command in ["play", "pause", "stop", "change-song"] {
+            assert!(Args::try_parse_from(["figurine", command]).is_err());
         }
     }
 
@@ -149,25 +129,21 @@ mod tests {
             "Oriole",
         ])
         .unwrap();
-        assert!(matches!(args.command, Command::JoinBand { .. } if args.address == remote));
+        assert_eq!(args.address, remote);
+        let (_, role) = args.into_startup();
+        assert!(matches!(role, Role::Bandmate));
     }
 
     #[test]
-    fn change_song_takes_its_own_song_and_optional_address() {
-        for (flags, address) in [
-            (vec![], "127.0.0.1:9000"),
-            (vec!["--address", "192.168.1.8:9500"], "192.168.1.8:9500"),
-        ] {
-            let args = Args::try_parse_from(["figurine"].into_iter().chain(flags).chain([
-                "change-song",
-                "--song",
-                "hey_jude",
-            ]))
-            .unwrap();
-            assert!(
-                matches!(args.command, Command::ChangeSong {song} if song == "hey_jude" && args.address.to_string() == address)
-            );
+    fn dev_is_optional_for_both_roles() {
+        for role in ["join-band", "start-conductor"] {
+            let mut args = vec!["figurine", role, "--character", "Robin"];
+            if role == "start-conductor" {
+                args.extend(["--song", "hey_jude"]);
+            }
+            assert!(!Args::try_parse_from(&args).unwrap().dev);
+            args.push("--dev");
+            assert!(Args::try_parse_from(&args).unwrap().dev);
         }
-        assert!(Args::try_parse_from(["figurine", "change-song"]).is_err());
     }
 }

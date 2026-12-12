@@ -292,3 +292,55 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod piano_tests {
+    use super::*;
+    use crate::character::Character;
+    use rust_synth_engine::{song::Song, waveform::Waveform};
+
+    #[test]
+    fn four_or_five_linnets_cover_every_piano_part_once() {
+        for project in ["fur_elise", "bwv_847"] {
+            let path = format!(
+                "{}/../data/projects/{project}.rustsynth.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let song = Song::read(&path).unwrap();
+            check_piano_parts(&song);
+        }
+    }
+
+    fn check_piano_parts(song: &Song) {
+        let linnet: Character = "Linnet".parse().unwrap();
+        assert_eq!(linnet.wire_id(), 9);
+        assert_eq!(linnet.preferred_family(), Family::Keys);
+        let tracks: Vec<_> = song
+            .tracks
+            .iter()
+            .map(|track| {
+                let instrument = song.track_instrument(track.id).unwrap();
+                let role = track.resolved_role(instrument.kind);
+                let sound = linnet.instruments().sound(instrument.kind, role);
+                assert_eq!(sound.waveform, Waveform::Piano);
+                assert_eq!(sound.octave_shift, 0);
+                assert!(!track.events.is_empty());
+                Track {
+                    id: track.id,
+                    kind: instrument.instrument_type(),
+                }
+            })
+            .collect();
+        for count in [4, 5] {
+            let players: Vec<_> = (1..=count)
+                .map(|id| (id, linnet.preferred_family()))
+                .collect();
+            let parts = Assignment::distribute(&tracks, &players).unwrap();
+            assert_eq!(parts.len(), count as usize);
+            assert!(parts.iter().all(|p| !p.track_ids.is_empty()));
+            let mut ids: Vec<_> = parts.into_iter().flat_map(|p| p.track_ids).collect();
+            ids.sort_unstable();
+            assert_eq!(ids, [1, 2, 3, 4, 5]);
+        }
+    }
+}

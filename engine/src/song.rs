@@ -531,6 +531,9 @@ mod tests {
             "clockwork_march",
             "ode_to_joy",
             "frere_jacques",
+            "dreidel",
+            "fur_elise",
+            "bwv_847",
         ] {
             let path = format!(
                 "{}/../data/projects/{name}.rustsynth.json",

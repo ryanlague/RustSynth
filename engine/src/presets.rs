@@ -12,6 +12,7 @@ pub struct SynthPreset {
 #[serde(rename_all = "snake_case")]
 pub enum InstrumentKind {
     Keys,
+    Piano,
     Pluck,
     Pad,
     Bass,
@@ -38,6 +39,14 @@ impl InstrumentKind {
                 Polyphonic,
                 0,
                 Adsr::default(),
+            ),
+            Self::Piano => (
+                "Acoustic piano",
+                "A struck piano string with a bright attack and a gently fading resonance.",
+                Waveform::Piano,
+                Polyphonic,
+                0,
+                Adsr::new(0.002, 0.28, 0.73, 0.24),
             ),
             Self::Pluck => (
                 "Pluck",
@@ -151,7 +160,7 @@ impl InstrumentKind {
     }
 }
 
-pub fn synth_presets() -> [SynthPreset; 13] {
+pub fn synth_presets() -> [SynthPreset; 14] {
     use InstrumentKind::*;
     [
         Keys,
@@ -167,6 +176,7 @@ pub fn synth_presets() -> [SynthPreset; 13] {
         LeadVoice,
         HarmonyVoice,
         OohVoice,
+        Piano,
     ]
     .map(InstrumentKind::preset)
 }

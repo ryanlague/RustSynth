@@ -14,6 +14,7 @@ pub enum PitchedPreset {
     Strings,
     ReedOrgan,
     Marimba,
+    Piano,
 }
 
 impl PitchedPreset {
@@ -26,18 +27,23 @@ impl PitchedPreset {
             Self::Strings => "strings",
             Self::ReedOrgan => "reed-organ",
             Self::Marimba => "marimba",
+            Self::Piano => "piano",
         }
     }
 
-    fn sound(self, role: InstrumentKind) -> Option<(Waveform, Adsr)> {
+    fn sound(self, kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
         match self {
             Self::Standard => None,
-            Self::Mellow => mellow(role),
-            Self::Chiptune => chiptune(role),
-            Self::MusicBox => music_box(role),
-            Self::Strings => strings(role),
-            Self::ReedOrgan => reed_organ(role),
-            Self::Marimba => marimba(role),
+            Self::Mellow => mellow(kind),
+            Self::Chiptune => chiptune(kind),
+            Self::MusicBox => music_box(kind),
+            Self::Strings => strings(kind),
+            Self::ReedOrgan => reed_organ(kind),
+            Self::Marimba => marimba(kind),
+            Self::Piano => {
+                let piano = InstrumentKind::Piano.preset().settings;
+                Some((piano.waveform, piano.env))
+            }
         }
     }
 }
@@ -77,7 +83,7 @@ impl DrumKit {
         }
     }
 
-    fn sound(self, role: InstrumentKind) -> Option<(Waveform, Adsr)> {
+    fn sound(self, kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
         // Each kit lists kick, snare, hi-hat, and tom in that order.
         let sounds = match self {
             Self::Acoustic => return None,
@@ -118,7 +124,7 @@ impl DrumKit {
                 (Waveform::Sine, Adsr::new(0.002, 0.19, 0.0, 0.06)),
             ],
         };
-        let index = match role {
+        let index = match kind {
             InstrumentKind::Kick => 0,
             InstrumentKind::Snare => 1,
             InstrumentKind::HiHat => 2,
@@ -203,9 +209,11 @@ impl InstrumentSet {
     }
 }
 
-fn mellow(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
-    Some(match role {
-        InstrumentKind::Keys => (Waveform::Triangle, Adsr::new(0.02, 0.3, 0.55, 0.28)),
+fn mellow(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
+    Some(match kind {
+        InstrumentKind::Keys | InstrumentKind::Piano => {
+            (Waveform::Triangle, Adsr::new(0.02, 0.3, 0.55, 0.28))
+        }
         InstrumentKind::Pluck | InstrumentKind::Guitar => {
             (Waveform::Sine, Adsr::new(0.004, 0.24, 0.15, 0.16))
         }
@@ -221,10 +229,10 @@ fn mellow(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
     })
 }
 
-fn chiptune(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn chiptune(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
     use InstrumentKind::*;
-    Some(match role {
-        Keys | Pluck | Guitar => (Waveform::Square, Adsr::new(0.001, 0.09, 0.16, 0.035)),
+    Some(match kind {
+        Keys | Piano | Pluck | Guitar => (Waveform::Square, Adsr::new(0.001, 0.09, 0.16, 0.035)),
         Lead | LeadVoice => (Waveform::Square, Adsr::new(0.002, 0.08, 0.53, 0.055)),
         Pad | HarmonyVoice | OohVoice => (Waveform::Triangle, Adsr::new(0.016, 0.14, 0.63, 0.09)),
         Bass => (Waveform::Triangle, Adsr::new(0.001, 0.09, 0.72, 0.04)),
@@ -232,10 +240,10 @@ fn chiptune(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
     })
 }
 
-fn music_box(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn music_box(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
     use InstrumentKind::*;
-    Some(match role {
-        Keys | Pluck | Guitar => (Waveform::Sine, Adsr::new(0.001, 0.55, 0.0, 0.25)),
+    Some(match kind {
+        Keys | Piano | Pluck | Guitar => (Waveform::Sine, Adsr::new(0.001, 0.55, 0.0, 0.25)),
         Lead | LeadVoice => (Waveform::Triangle, Adsr::new(0.002, 0.7, 0.06, 0.3)),
         Pad | HarmonyVoice | OohVoice => (Waveform::Sine, Adsr::new(0.006, 0.92, 0.12, 0.42)),
         Bass => (Waveform::Sine, Adsr::new(0.002, 0.36, 0.1, 0.13)),
@@ -243,10 +251,10 @@ fn music_box(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
     })
 }
 
-fn strings(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn strings(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
     use InstrumentKind::*;
-    Some(match role {
-        Keys | Pluck | Guitar => (Waveform::Triangle, Adsr::new(0.008, 0.32, 0.12, 0.2)),
+    Some(match kind {
+        Keys | Piano | Pluck | Guitar => (Waveform::Triangle, Adsr::new(0.008, 0.32, 0.12, 0.2)),
         Lead | LeadVoice => (Waveform::Sawtooth, Adsr::new(0.075, 0.22, 0.72, 0.28)),
         Pad | HarmonyVoice | OohVoice => (Waveform::Sawtooth, Adsr::new(0.18, 0.36, 0.52, 0.52)),
         Bass => (Waveform::Sawtooth, Adsr::new(0.045, 0.24, 0.64, 0.21)),
@@ -254,10 +262,10 @@ fn strings(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
     })
 }
 
-fn reed_organ(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn reed_organ(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
     use InstrumentKind::*;
-    Some(match role {
-        Keys | Lead | LeadVoice => (Waveform::Square, Adsr::new(0.032, 0.12, 0.78, 0.075)),
+    Some(match kind {
+        Keys | Piano | Lead | LeadVoice => (Waveform::Square, Adsr::new(0.032, 0.12, 0.78, 0.075)),
         HarmonyVoice | Pad => (Waveform::Triangle, Adsr::new(0.07, 0.16, 0.9, 0.14)),
         OohVoice => (Waveform::Sine, Adsr::new(0.085, 0.16, 0.87, 0.17)),
         Pluck | Guitar => (Waveform::Sawtooth, Adsr::new(0.012, 0.14, 0.28, 0.08)),
@@ -266,10 +274,10 @@ fn reed_organ(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
     })
 }
 
-fn marimba(role: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn marimba(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
     use InstrumentKind::*;
-    Some(match role {
-        Keys | Lead | LeadVoice => (Waveform::Sine, Adsr::new(0.002, 0.27, 0.0, 0.085)),
+    Some(match kind {
+        Keys | Piano | Lead | LeadVoice => (Waveform::Sine, Adsr::new(0.002, 0.27, 0.0, 0.085)),
         Pluck | Guitar => (Waveform::Triangle, Adsr::new(0.001, 0.15, 0.0, 0.052)),
         Pad | HarmonyVoice | OohVoice => (Waveform::Sine, Adsr::new(0.005, 0.43, 0.0, 0.13)),
         Bass => (Waveform::Triangle, Adsr::new(0.003, 0.34, 0.0, 0.105)),
@@ -326,23 +334,35 @@ mod tests {
                 PitchedPreset::Strings,
                 PitchedPreset::ReedOrgan,
                 PitchedPreset::Marimba,
+                PitchedPreset::Piano,
             ];
-            let sounds = if preset.instrument.instrument_type().family
+            let sounds: Vec<_> = if preset.instrument.instrument_type().family
                 == crate::instrument_type::Family::Percussion
             {
-                DrumKit::ALL.map(|drums| {
-                    InstrumentSet {
-                        drums,
-                        ..Default::default()
-                    }
-                    .sound(preset.instrument, role)
-                })
-            } else {
-                pitched.map(|pitched| {
-                    InstrumentSet::default()
-                        .with_pitched_preset(pitched)
+                DrumKit::ALL
+                    .into_iter()
+                    .map(|drums| {
+                        InstrumentSet {
+                            drums,
+                            ..Default::default()
+                        }
                         .sound(preset.instrument, role)
-                })
+                    })
+                    .collect()
+            } else {
+                pitched
+                    .into_iter()
+                    // Standard already uses the piano sound for piano tracks.
+                    .filter(|&voice| {
+                        preset.instrument != InstrumentKind::Piano
+                            || voice != PitchedPreset::Standard
+                    })
+                    .map(|pitched| {
+                        InstrumentSet::default()
+                            .with_pitched_preset(pitched)
+                            .sound(preset.instrument, role)
+                    })
+                    .collect()
             };
             for (i, sound) in sounds.iter().enumerate() {
                 sound.validate().unwrap();

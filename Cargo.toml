@@ -1,6 +1,6 @@
 [workspace]
-members = ["engine", "desktop", "figurine"]
-default-members = ["desktop"]
+members = ["engine", "studio", "figurine", "protocol", "controller"]
+default-members = ["studio"]
 resolver = "3"
 
 [profile.release]

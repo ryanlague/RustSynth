@@ -39,11 +39,11 @@ fn main() {
     if Args::parse().wav {
         render_wav();
     } else {
-        run_desktop();
+        run_studio();
     }
 }
 
-fn run_desktop() {
+fn run_studio() {
     live::play_live(Waveform::Sine, VoiceMode::Polyphonic);
 }
 

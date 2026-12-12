@@ -667,7 +667,7 @@ impl SynthApp {
         if ui.button("Add synth").clicked() {
             self.add_synth();
         }
-        ui.weak("All synth settings are shown below. Select a card for 1–7 waveform shortcuts.");
+        ui.weak("All synth settings are shown below. Select a card for 1–8 waveform shortcuts.");
         let mut select = None;
         let mut edits = Vec::new();
         let scopes = self.loop_monitor.read_scopes();
@@ -938,17 +938,10 @@ impl SynthApp {
                             self.release_all();
                             return true;
                         }
-                        let waveform = match key {
-                            Key::Num1 => Some(Waveform::Sine),
-                            Key::Num2 => Some(Waveform::Triangle),
-                            Key::Num3 => Some(Waveform::Square),
-                            Key::Num4 => Some(Waveform::Sawtooth),
-                            Key::Num5 => Some(Waveform::WhiteNoise),
-                            Key::Num6 => Some(Waveform::FilteredNoise),
-                            Key::Num7 => Some(Waveform::Kick),
-                            _ => None,
-                        };
-                        if let Some(waveform) = waveform {
+                        if let Some((_, waveform)) = crate::synth_ui::WAVEFORM_SHORTCUTS
+                            .into_iter()
+                            .find(|(shortcut, _)| *shortcut == key)
+                        {
                             self.set_waveform(waveform);
                             continue;
                         }
@@ -1027,7 +1020,7 @@ impl SynthApp {
                 if self.page == Page::Audio && ui.button("← Back to synth").clicked() {
                     self.page = Page::Main;
                 }
-                ui.heading("RustSynth");
+                ui.heading("RustSynth Studio");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button("☰", |ui| {
                         if ui.button("Audio settings & health").clicked() {
@@ -1261,7 +1254,7 @@ impl SynthApp {
                 ui.monospace("White keys   A  S  D  F  G  H  J  K  L  ;  '");
                 ui.label("Shift: octave up. Control: octave down. Hold multiple keys for chords.");
                 ui.label("Lower Keys: Z X C V B N M , . / play C D E F G A B C D E. Both inputs use Shift/Control for octave changes.");
-                ui.label("Add and configure inputs in Inputs, then connect each to the desired synths. Track selection only changes what you edit. Keys 1–7 select a waveform.");
+                ui.label("Add and configure inputs in Inputs, then connect each to the desired synths. Track selection only changes what you edit. Keys 1–8 select a waveform.");
                 ui.label("Escape closes this help. On the audio settings page, Escape returns to the synth. On the main page, outside menus and help, Escape exits the app.");
                 ui.add_space(8.0);
                 if ui.button("Close").clicked() {
@@ -1342,7 +1335,7 @@ pub(crate) fn run(
         ..Default::default()
     };
     eframe::run_native(
-        "RustSynth",
+        "RustSynth Studio",
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
