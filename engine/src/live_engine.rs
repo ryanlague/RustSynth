@@ -68,6 +68,10 @@ pub struct Instrument {
 }
 
 impl Instrument {
+    fn find(head: Option<&Self>, id: u8) -> Option<&Self> {
+        std::iter::successors(head, |node| node.next.as_deref()).find(|node| node.id == id)
+    }
+
     pub fn new(id: u8, settings: SynthSettings) -> Box<Self> {
         let mut keyboard = Synth::new(config::LIVE_VOICES, settings.waveform, settings.mode);
         keyboard.set_envelope(settings.env);
@@ -90,7 +94,9 @@ impl Instrument {
             let settings = instruments.sound(range.kind, TrackRole::Percussion);
             for pitch in range.first..=range.last {
                 map[usize::from(pitch)] = Some(NoteSound {
-                    pitch: range.play_pitch.unwrap_or(pitch),
+                    pitch: range
+                        .play_pitch
+                        .unwrap_or_else(|| instruments.drums.default_pitch(range.kind, pitch)),
                     octave_shift: settings.octave_shift,
                     component: Some(settings),
                     gain: f64::from(range.gain),
@@ -279,6 +285,8 @@ impl LoopMonitor {
 pub struct LoopTrack {
     id: u8,
     role: Option<TrackRole>,
+    requires_polyphony: bool,
+    assignment_priority: u8,
     pub synth_id: u8,
     pub input: Option<InputId>,
     playback: Synth,
@@ -292,6 +300,29 @@ pub struct LoopTrack {
 }
 
 impl LoopTrack {
+    fn set_voice_mode(&mut self, mode: VoiceMode, rate: u32) {
+        self.playback.set_voice_mode(
+            if self.requires_polyphony {
+                VoiceMode::Polyphonic
+            } else {
+                mode
+            },
+            rate,
+        );
+    }
+
+    fn record_press(&mut self, instruments: Option<&Instrument>, id: u8, pitch: u8) {
+        if self.looper.state() != LoopState::Recording {
+            return;
+        }
+        if Instrument::find(instruments, self.synth_id)
+            .and_then(|node| node.note_sound(pitch))
+            .is_some()
+        {
+            self.looper.record_event(LoopNoteEvent::On { id, pitch });
+        }
+    }
+
     pub fn new(
         id: u8,
         waveform: Waveform,
@@ -304,6 +335,8 @@ impl LoopTrack {
         Box::new(Self {
             id,
             role: None,
+            requires_polyphony: false,
+            assignment_priority: 0,
             synth_id: 1,
             input: Some(DEFAULT_INPUT_ID),
             playback,
@@ -508,6 +541,9 @@ impl LiveEngine {
                 rate,
             );
             track.role = saved.role;
+            track.requires_polyphony = saved.requires_polyphony;
+            track.set_voice_mode(settings.mode, rate);
+            track.assignment_priority = saved.assignment_priority;
             track.synth_id = saved.instrument_id;
             track.synth_amplitude = settings.amplitude;
             track.input = saved.input;
@@ -614,8 +650,7 @@ impl LiveEngine {
         self.keyboard.envelope()
     }
     fn instrument(&self, id: u8) -> Option<&Instrument> {
-        std::iter::successors(self.instruments.as_deref(), |node| node.next.as_deref())
-            .find(|node| node.id == id)
+        Instrument::find(self.instruments.as_deref(), id)
     }
     fn instrument_mut(&mut self, id: u8) -> Option<&mut Instrument> {
         let mut cursor = self.instruments.as_deref_mut();
@@ -734,7 +769,7 @@ impl LiveEngine {
                         track.synth_amplitude = settings.amplitude;
                         track.playback.set_waveform(settings.waveform);
                         track.playback.set_envelope(settings.env);
-                        track.playback.set_voice_mode(settings.mode, rate);
+                        track.set_voice_mode(settings.mode, rate);
                     }
                 });
             }
@@ -843,6 +878,8 @@ impl LiveEngine {
                         if let Some(track) = self.track(saved.id) {
                             saved.instrument_id = track.synth_id;
                             saved.role = track.role;
+                            saved.requires_polyphony = track.requires_polyphony;
+                            saved.assignment_priority = track.assignment_priority;
                             saved.input = track.input;
                             saved.muted = track.muted;
                             saved.solo = track.solo;
@@ -887,7 +924,7 @@ impl LiveEngine {
                     track.synth_amplitude = settings.amplitude;
                     track.playback.set_waveform(settings.waveform);
                     track.playback.set_envelope(settings.env);
-                    track.playback.set_voice_mode(settings.mode, rate);
+                    track.set_voice_mode(settings.mode, rate);
                 }
             }
             SynthEvent::On { input, id, pitch } => {
@@ -914,11 +951,13 @@ impl LiveEngine {
                     return;
                 }
                 self.keys_held[index][usize::from(id)] = Some(pitch);
-                self.each_track(|track| {
+                let mut cursor = self.tracks.as_deref_mut();
+                while let Some(track) = cursor {
                     if track.input == Some(input) {
-                        track.looper.record_event(LoopNoteEvent::On { id, pitch });
+                        track.record_press(self.instruments.as_deref(), id, pitch);
                     }
-                });
+                    cursor = track.next.as_deref_mut();
+                }
                 let rate = self.sample_rate;
                 for synth_id in 1..=u8::MAX {
                     if self.note_routes[index][usize::from(synth_id)] {
@@ -992,9 +1031,7 @@ impl LiveEngine {
                 let settings = instrument.settings;
                 track.playback.set_waveform(settings.waveform);
                 track.playback.set_envelope(settings.env);
-                track
-                    .playback
-                    .set_voice_mode(settings.mode, self.sample_rate);
+                track.set_voice_mode(settings.mode, self.sample_rate);
                 track.synth_amplitude = settings.amplitude;
                 track.looper.tempo = self.transport.tempo.clone();
                 track
@@ -1147,9 +1184,7 @@ impl LiveEngine {
                         LoopNoteEvent::Off { id } => held.retain(|&(key, _)| key != id),
                     }
                 }
-                if let Some(synth) = std::iter::successors(instruments, |s| s.next.as_deref())
-                    .find(|s| s.id == track.synth_id)
-                {
+                if let Some(synth) = Instrument::find(instruments, track.synth_id) {
                     for (id, pitch) in held {
                         if let Some(sound) = synth.note_sound(pitch) {
                             Self::note_on(&mut track.playback, u16::from(id), sound, rate);
@@ -1207,10 +1242,7 @@ impl LiveEngine {
             while let Some(event) = track.looper.next_event() {
                 match event {
                     LoopNoteEvent::On { id, pitch } => {
-                        if let Some(instrument) =
-                            std::iter::successors(instruments, |node| node.next.as_deref())
-                                .find(|node| node.id == track.synth_id)
-                        {
+                        if let Some(instrument) = Instrument::find(instruments, track.synth_id) {
                             if let Some(sound) = instrument.note_sound(pitch) {
                                 Self::note_on(&mut track.playback, u16::from(id), sound, rate);
                             }
@@ -1302,10 +1334,7 @@ impl LiveEngine {
                     .map(|index| &held[index]);
                 for (id, pitch) in row.into_iter().flatten().enumerate() {
                     if let Some(pitch) = pitch {
-                        track.looper.record_event(LoopNoteEvent::On {
-                            id: id as u8,
-                            pitch: *pitch,
-                        });
+                        track.record_press(self.instruments.as_deref(), id as u8, *pitch);
                     }
                 }
             }
@@ -1480,6 +1509,75 @@ impl LiveEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polyphonic_parts_keep_simultaneous_notes_with_single_voice_presets() {
+        use crate::instrument_set::{PitchedPreset, PitchedVoice};
+        for (name, id, beat) in [
+            ("bwv_847", 1, 121.1),
+            ("bwv_847", 2, 120.3),
+            ("bwv_847", 5, 136.6),
+            ("dammit", 7, 7.1),
+        ] {
+            let path = format!(
+                "{}/../data/projects/{name}.rustsynth.json",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let mut song = crate::song::Song::read(&path).unwrap();
+            let set = InstrumentSet {
+                lead: PitchedVoice::new(PitchedPreset::Strings, VoiceMode::Legato),
+                bass: PitchedVoice::new(PitchedPreset::Mellow, VoiceMode::Monophonic),
+                ..Default::default()
+            };
+            let voice_count = |song: &crate::song::Song| {
+                let mut engine = song
+                    .prepare_for_player(Some(&[id]), 8_000, LoopMonitor::default(), set)
+                    .unwrap();
+                engine.start_at_beat(beat);
+                engine.track(id).unwrap().playback.active_voice_count()
+            };
+            assert_eq!(voice_count(&song), 2, "{name} track {id}");
+            song.tracks
+                .iter_mut()
+                .find(|t| t.id == id)
+                .unwrap()
+                .requires_polyphony = false;
+            assert_eq!(voice_count(&song), 1);
+        }
+    }
+
+    #[test]
+    fn grouped_kit_recording_skips_unmapped_keys_at_the_boundary_and_during_play() {
+        let song = crate::song::Song::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../data/projects/clockwork_march.rustsynth.json"
+        ))
+        .unwrap();
+        let mut engine = song.prepare(8000, LoopMonitor::default());
+        engine.handle(SynthEvent::PlayLoop(song.settings));
+        engine.handle(SynthEvent::ArmTrack(1));
+        engine.transport.position = engine.transport.length - 1;
+        let press = |pitch| SynthEvent::On {
+            input: DEFAULT_INPUT_ID,
+            id: pitch,
+            pitch,
+        };
+        engine.handle(press(63));
+        engine.handle(press(36));
+        engine.next_sample();
+        engine.handle(press(64));
+        engine.handle(press(38));
+        let events = engine.track(1).unwrap().looper.events();
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            events[0].event,
+            LoopNoteEvent::On { pitch: 36, .. }
+        ));
+        assert!(matches!(
+            events[1].event,
+            LoopNoteEvent::On { pitch: 38, .. }
+        ));
+    }
 
     #[test]
     fn grouped_drum_track_and_keyboard_resolve_the_same_component() {
@@ -2347,6 +2445,8 @@ mod tests {
                 id: 1,
                 instrument_id: 1,
                 role: None,
+                requires_polyphony: false,
+                assignment_priority: 0,
                 input: Some(DEFAULT_INPUT_ID),
                 muted: false,
                 solo: false,

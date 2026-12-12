@@ -1,9 +1,31 @@
-use rust_synth_engine::instrument_type::{Family, InstrumentType};
+use rust_synth_engine::{
+    instrument_type::{Family, InstrumentType},
+    song::Song,
+};
 
 #[derive(Clone, Copy)]
-pub(crate) struct Track {
+pub(crate) struct AssignmentTrack {
     pub id: u8,
     pub kind: InstrumentType,
+    pub priority: u8,
+}
+
+impl AssignmentTrack {
+    pub(crate) fn from_song(song: &Song) -> Result<Vec<Self>, &'static str> {
+        song.tracks
+            .iter()
+            .map(|track| {
+                let slot = song
+                    .instrument(track.instrument_id)
+                    .ok_or("Track references an unknown instrument")?;
+                Ok(Self {
+                    id: track.id,
+                    kind: slot.instrument_type(),
+                    priority: track.assignment_priority,
+                })
+            })
+            .collect()
+    }
 }
 
 pub(crate) struct Assignment {
@@ -12,7 +34,10 @@ pub(crate) struct Assignment {
 }
 
 impl Assignment {
-    pub fn distribute(tracks: &[Track], players: &[(u8, Family)]) -> Result<Vec<Self>, String> {
+    pub fn distribute(
+        tracks: &[AssignmentTrack],
+        players: &[(u8, Family)],
+    ) -> Result<Vec<Self>, String> {
         if tracks.is_empty() || players.is_empty() {
             return Err("A session needs at least one track and one player".into());
         }
@@ -88,29 +113,103 @@ impl Assignment {
                 assign_family(group.tracks, &group.members, &mut parts, &mut rng);
             }
         }
+        if players.len() < tracks.len() {
+            spread_featured_parts(tracks, players, &mut parts);
+        }
+        // Every track already has one player. Balance further copies within
+        // each spare player's preferred family, breaking equal counts randomly.
+        let mut copies = [0u8; u8::MAX as usize + 1];
         for i in spare {
-            let preferred = tracks.iter().filter(|t| t.kind.family == players[i].1);
-            let track = rng
-                .choose_multiple(preferred, 1)
-                .first()
-                .copied()
-                .or_else(|| rng.choice(tracks))
-                .unwrap();
+            let track = tracks
+                .iter()
+                .map(|t| (t, rng.u32(..)))
+                .min_by_key(|(t, tie)| {
+                    (
+                        t.kind.family != players[i].1,
+                        copies[usize::from(t.id)],
+                        *tie,
+                    )
+                })
+                .map(|(t, _)| t)
+                .expect("nonempty session");
+            copies[usize::from(track.id)] += 1;
             parts[i].track_ids.push(track.id);
         }
         Ok(parts)
     }
 }
 
+/// Keep the family allocation unless two featured lines landed on one player.
+/// Reserve one owner for each of the highest-ranked parts before moving any.
+fn spread_featured_parts(
+    tracks: &[AssignmentTrack],
+    players: &[(u8, Family)],
+    parts: &mut [Assignment],
+) {
+    let mut featured: Vec<_> = tracks.iter().filter(|t| t.priority > 0).collect();
+    if featured.len() < 2 || parts.len() < 2 {
+        return;
+    }
+    featured.sort_by_key(|t| std::cmp::Reverse(t.priority));
+    featured.truncate(parts.len());
+    // When two lines share an owner, keep their preferred family with them.
+    featured.sort_by_key(|track| {
+        !parts.iter().zip(players).any(|(part, &(_, family))| {
+            family == track.kind.family && part.track_ids.contains(&track.id)
+        })
+    });
+    let mut occupied = vec![false; parts.len()];
+    let mut shared = Vec::new();
+    for track in featured {
+        let owner = parts
+            .iter()
+            .position(|p| p.track_ids.contains(&track.id))
+            .expect("every track is assigned");
+        if occupied[owner] {
+            shared.push((owner, track));
+        }
+        occupied[owner] = true;
+    }
+    for (owner, track) in shared {
+        let target = (0..parts.len())
+            .filter(|&i| !occupied[i])
+            .min_by_key(|&i| (players[i].1 != track.kind.family, parts[i].track_ids.len()))
+            .expect("at most one featured part per player");
+        occupied[target] = true;
+        // Where possible trade a supporting part to keep the load balanced.
+        if parts[target].track_ids.len() >= parts[owner].track_ids.len() {
+            let preferred = players[target].1;
+            let supporting = tracks
+                .iter()
+                .filter(|t| parts[target].track_ids.contains(&t.id));
+            let keep_preferred = track.kind.family != preferred
+                && supporting
+                    .clone()
+                    .filter(|t| t.kind.family == preferred)
+                    .count()
+                    == 1;
+            let swap = supporting
+                .filter(|t| !keep_preferred || t.kind.family != preferred)
+                .min_by_key(|t| (t.priority, t.kind.family != players[owner].1));
+            if let Some(other) = swap {
+                parts[target].track_ids.retain(|&id| id != other.id);
+                parts[owner].track_ids.push(other.id);
+            }
+        }
+        parts[owner].track_ids.retain(|&id| id != track.id);
+        parts[target].track_ids.push(track.id);
+    }
+}
+
 struct FamilyGroup {
-    tracks: Vec<Track>,
+    tracks: Vec<AssignmentTrack>,
     members: Vec<usize>,
     requested: bool,
 }
 
 /// Allocate players to sibling branches before subdividing any one branch.
 fn assign_family(
-    mut tracks: Vec<Track>,
+    mut tracks: Vec<AssignmentTrack>,
     members: &[usize],
     parts: &mut [Assignment],
     rng: &mut fastrand::Rng,
@@ -131,8 +230,9 @@ fn assign_family(
             .any(|t| t.kind.branches().get(depth) != branch)
     });
     let Some(depth) = depth else {
-        // Every track here has the same complete type.
+        // Deal priority parts first. The stable sort keeps ties randomized.
         rng.shuffle(&mut tracks);
+        tracks.sort_by_key(|track| std::cmp::Reverse(track.priority));
         for (track, &player) in tracks.iter().zip(members.iter().cycle()) {
             parts[player].track_ids.push(track.id);
         }
@@ -166,7 +266,7 @@ fn assign_family(
 }
 
 /// Reserve one player per branch, then give extra players to busier branches.
-fn players_per_branch(branches: &[&[Track]], player_count: usize) -> Vec<usize> {
+fn players_per_branch(branches: &[&[AssignmentTrack]], player_count: usize) -> Vec<usize> {
     let mut seats = vec![1; branches.len()];
     for _ in branches.len()..player_count {
         let largest = (0..branches.len())
@@ -189,9 +289,10 @@ mod tests {
         let tracks: Vec<_> = kinds
             .iter()
             .enumerate()
-            .map(|(i, k)| Track {
+            .map(|(i, k)| AssignmentTrack {
                 id: i as u8 + 1,
                 kind: k.instrument_type(),
+                priority: 0,
             })
             .collect();
         let players: Vec<_> = requests
@@ -256,6 +357,50 @@ mod tests {
     }
 
     #[test]
+    fn doubling_balances_copies_within_the_eligible_family() {
+        for preference in [Family::Voices, Family::Keys] {
+            let parts = distribute(&[LeadVoice, HarmonyVoice, Snare], &[preference; 9]);
+            let count = |id| parts.iter().filter(|part| part.contains(&id)).count();
+            if preference == Family::Voices {
+                assert_eq!([count(1), count(2), count(3)], [4, 4, 1]);
+            } else {
+                assert_eq!([count(1), count(2), count(3)], [3, 3, 3]);
+            }
+        }
+    }
+
+    #[test]
+    fn featured_lines_spread_without_taking_away_a_requested_family() {
+        let tracks =
+            [(1, LeadVoice, 3), (2, Guitar, 2), (3, Kick, 0)].map(|(id, kind, priority)| {
+                AssignmentTrack {
+                    id,
+                    kind: kind.instrument_type(),
+                    priority,
+                }
+            });
+        let players = [(1, Family::Strings), (2, Family::Percussion)];
+        let parts = Assignment::distribute(&tracks, &players).unwrap();
+        assert!(parts[0].track_ids.contains(&2));
+        assert!(parts[1].track_ids.contains(&3));
+        assert!(parts[1].track_ids.contains(&1));
+    }
+
+    #[test]
+    fn identical_instruments_deal_highest_priority_first_regardless_of_track_order() {
+        let tracks = [(1, 0), (2, 10), (3, 30), (4, 20)].map(|(id, priority)| AssignmentTrack {
+            id,
+            priority,
+            kind: Guitar.instrument_type(),
+        });
+        let players = [(1, Family::Strings), (2, Family::Strings)];
+        let parts = Assignment::distribute(&tracks, &players).unwrap();
+        let mut deals: Vec<_> = parts.into_iter().map(|part| part.track_ids).collect();
+        deals.sort();
+        assert_eq!(deals, [vec![3, 2], vec![4, 1]]);
+    }
+
+    #[test]
     fn splits_at_the_last_supported_level() {
         let mut tracks = vec![];
         for (i, leaf) in [
@@ -266,9 +411,10 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            tracks.push(Track {
+            tracks.push(AssignmentTrack {
                 id: i as u8,
                 kind: InstrumentType::new(Family::Percussion, leaf),
+                priority: 0,
             });
         }
         let parts =
@@ -282,8 +428,9 @@ mod tests {
         assert!(Assignment::distribute(&[], &[(1, Family::Voices)]).is_err());
         assert!(
             Assignment::distribute(
-                &[Track {
+                &[AssignmentTrack {
                     id: 1,
+                    priority: 0,
                     kind: Kick.instrument_type()
                 }],
                 &[]
@@ -294,53 +441,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod piano_tests {
-    use super::*;
-    use crate::character::Character;
-    use rust_synth_engine::{song::Song, waveform::Waveform};
-
-    #[test]
-    fn four_or_five_linnets_cover_every_piano_part_once() {
-        for project in ["fur_elise", "bwv_847"] {
-            let path = format!(
-                "{}/../data/projects/{project}.rustsynth.json",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let song = Song::read(&path).unwrap();
-            check_piano_parts(&song);
-        }
-    }
-
-    fn check_piano_parts(song: &Song) {
-        let linnet: Character = "Linnet".parse().unwrap();
-        assert_eq!(linnet.wire_id(), 9);
-        assert_eq!(linnet.preferred_family(), Family::Keys);
-        let tracks: Vec<_> = song
-            .tracks
-            .iter()
-            .map(|track| {
-                let instrument = song.track_instrument(track.id).unwrap();
-                let role = track.resolved_role(instrument.kind);
-                let sound = linnet.instruments().sound(instrument.kind, role);
-                assert_eq!(sound.waveform, Waveform::Piano);
-                assert_eq!(sound.octave_shift, 0);
-                assert!(!track.events.is_empty());
-                Track {
-                    id: track.id,
-                    kind: instrument.instrument_type(),
-                }
-            })
-            .collect();
-        for count in [4, 5] {
-            let players: Vec<_> = (1..=count)
-                .map(|id| (id, linnet.preferred_family()))
-                .collect();
-            let parts = Assignment::distribute(&tracks, &players).unwrap();
-            assert_eq!(parts.len(), count as usize);
-            assert!(parts.iter().all(|p| !p.track_ids.is_empty()));
-            let mut ids: Vec<_> = parts.into_iter().flat_map(|p| p.track_ids).collect();
-            ids.sort_unstable();
-            assert_eq!(ids, [1, 2, 3, 4, 5]);
-        }
-    }
-}
+mod arrangements;

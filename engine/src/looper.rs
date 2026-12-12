@@ -313,6 +313,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recording_and_playback_use_the_same_tempo_map() {
+        let settings = LoopSettings {
+            bpm: 120.0,
+            beats: 4,
+        };
+        let mut looper = Looper::new(settings, 100);
+        looper.tempo = crate::tempo::TempoMap::new(&[crate::tempo::TempoChange {
+            position_beats: 2.0,
+            bpm: 60.0,
+        }]);
+        looper.configure(settings, 100);
+        looper.start_recording();
+        let on = LoopNoteEvent::On { id: 1, pitch: 60 };
+        let off = LoopNoteEvent::Off { id: 1 };
+        looper.follow_transport(75, false);
+        looper.record_event(on);
+        looper.follow_transport(200, false);
+        looper.record_event(off);
+        assert_eq!(looper.events()[0].position_beats, 1.5);
+        assert_eq!(looper.events()[1].position_beats, 3.0);
+        looper.stop();
+        looper.tempo.set_percent(50);
+        looper.configure(settings, 100);
+        looper.play();
+        for position in 0..600 {
+            assert_eq!(
+                looper.next_event(),
+                match position {
+                    150 => Some(on),
+                    400 => Some(off),
+                    _ => None,
+                }
+            );
+            looper.advance();
+        }
+        assert_eq!(looper.position_samples, 0);
+    }
+
+    #[test]
     fn dropped_presses_report_full_until_a_new_take_starts() {
         let mut looper = Looper::new(LoopSettings::default(), 8000);
         looper.start_recording();

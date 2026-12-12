@@ -281,3 +281,46 @@ impl Conductor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_synth_engine::song::Song;
+
+    #[test]
+    fn slower_clock_preserves_position_and_schedules_the_next_prelude_note() {
+        let score = Song::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../data/projects/bwv_847.rustsynth.json"
+        ))
+        .unwrap();
+        let mut song = SessionSong {
+            tempo: rust_synth_engine::tempo::TempoMap::new(&score.tempo_changes),
+            score,
+            bytes: vec![],
+            tracks: vec![],
+            name: "bwv_847".into(),
+        };
+        assert_eq!(song.offset_us(108.0), 54_000_000);
+        assert_eq!(song.offset_us(132.0), 63_000_000);
+        assert_eq!(song.offset_us(134.0), 66_000_000);
+        assert_eq!(song.offset_us(136.0), 69_000_000);
+        let beat = song.beat_at(54_000_000);
+        song.tempo.set_percent(50);
+        let clock = Playback::Running {
+            start_us: 1_000_000,
+            offset_us: song.offset_us(beat),
+            last_reported_cycle: 0,
+        };
+        let position = clock.position_at(1_000_001, &song);
+        assert_eq!(
+            HandoffPolicy::NextNote.handoff(&song, 1_000_001, position),
+            (1_187_500, 108.25)
+        );
+        assert_eq!(
+            HandoffPolicy::LoopBoundary.handoff(&song, 1_000_001, position),
+            (53_500_000, 0.0)
+        );
+        assert_eq!(clock.position_at(53_500_000, &song), 0);
+    }
+}

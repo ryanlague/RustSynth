@@ -28,6 +28,6 @@ fn run() -> Result<(), Box<dyn Error>> {
         .filter_level(args.log_level)
         .init();
 
-    let (figurine, role) = args.into_startup();
+    let (figurine, role) = args.into_startup().unwrap_or_else(|error| error.exit());
     figurine.run(role)
 }

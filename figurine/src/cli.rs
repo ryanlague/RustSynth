@@ -6,22 +6,40 @@ use crate::{
     network::TcpConnector,
     role::Role,
 };
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, ValueEnum, error::ErrorKind};
 use controller::DEFAULT_CONDUCTOR;
 use std::net::SocketAddr;
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliRole {
+    Conductor,
+    Bandmate,
+}
 
 #[derive(Parser)]
 #[command(about = "Run a figurine")]
 pub(crate) struct Args {
-    #[command(subcommand)]
-    command: Command,
+    /// Host a session or join an existing conductor.
+    #[arg(long, value_enum)]
+    role: CliRole,
+
+    #[arg(long, help = format!("Figurine character. Choose from {}", Character::names()))]
+    character: Character,
+
+    /// Saved song ID, such as hey_jude. Required for conductors only.
+    #[arg(long, required_if_eq("role", "conductor"))]
+    song: Option<String>,
+
+    /// Conductor only. When track changes take effect (default next-note).
+    #[arg(long = "schedule", value_enum)]
+    handoff_policy: Option<HandoffPolicy>,
 
     /// Address to listen on as conductor or connect to as bandmate.
     #[arg(long, default_value = DEFAULT_CONDUCTOR)]
     address: SocketAddr,
 
     /// Simulate device buttons with terminal keys.
-    #[arg(long, global = true)]
+    #[arg(long)]
     dev: bool,
 
     /// Minimum log level: off, error, warn, info, debug, or trace.
@@ -30,20 +48,21 @@ pub(crate) struct Args {
 }
 
 impl Args {
-    pub(crate) fn into_startup(self) -> (Figurine, Role) {
-        let (character, role) = match self.command {
-            Command::StartConductor {
-                song,
-                character,
-                handoff_policy,
-            } => (
-                character,
-                Role::Conductor {
-                    song,
-                    handoff_policy,
-                },
-            ),
-            Command::JoinBand { character } => (character, Role::Bandmate),
+    pub(crate) fn into_startup(self) -> clap::error::Result<(Figurine, Role)> {
+        let role = match self.role {
+            CliRole::Conductor => Role::Conductor {
+                song: self.song.expect("clap requires --song for conductors"),
+                handoff_policy: self.handoff_policy.unwrap_or(HandoffPolicy::NextNote),
+            },
+            CliRole::Bandmate => {
+                if self.song.is_some() || self.handoff_policy.is_some() {
+                    return Err(Self::command().error(
+                        ErrorKind::ArgumentConflict,
+                        "--song and --schedule are only available with --role conductor",
+                    ));
+                }
+                Role::Bandmate
+            }
         };
         let connector = Box::new(TcpConnector::new(self.address));
         let input: Box<dyn InputSource> = if self.dev {
@@ -51,31 +70,8 @@ impl Args {
         } else {
             Box::new(RemoteOnly)
         };
-        (Figurine::new(character, connector, input), role)
+        Ok((Figurine::new(self.character, connector, input), role))
     }
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Host a session and wait for a play command.
-    StartConductor {
-        /// Saved song ID without a path or extension, such as hey_jude.
-        #[arg(long)]
-        song: String,
-
-        #[arg(long, help = format!("Figurine character. Choose from {}", Character::names()))]
-        character: Character,
-
-        /// When a changed track assignment takes effect during playback.
-        #[arg(long = "schedule", value_enum, default_value = "next-note")]
-        handoff_policy: HandoffPolicy,
-    },
-
-    /// Join a conductor as a bandmate.
-    JoinBand {
-        #[arg(long, help = format!("Figurine character. Choose from {}", Character::names()))]
-        character: Character,
-    },
 }
 
 #[cfg(test)]
@@ -84,9 +80,10 @@ mod tests {
 
     #[test]
     fn starting_a_conductor_requires_a_song_and_defaults_the_address() {
-        let error = Args::try_parse_from(["figurine", "start-conductor", "--character", "Wren"])
-            .err()
-            .expect("missing song");
+        let error =
+            Args::try_parse_from(["figurine", "--role", "conductor", "--character", "Wren"])
+                .err()
+                .expect("missing song");
         assert_eq!(
             error.kind(),
             clap::error::ErrorKind::MissingRequiredArgument
@@ -94,7 +91,8 @@ mod tests {
 
         let args = Args::try_parse_from([
             "figurine",
-            "start-conductor",
+            "--role",
+            "conductor",
             "--song",
             "dammit",
             "--character",
@@ -102,7 +100,7 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(args.address.to_string(), DEFAULT_CONDUCTOR);
-        let (_, role) = args.into_startup();
+        let (_, role) = args.into_startup().unwrap();
         assert!(
             matches!(role, Role::Conductor { song, handoff_policy: HandoffPolicy::NextNote }
             if song == "dammit")
@@ -111,7 +109,18 @@ mod tests {
 
     #[test]
     fn rejects_positional_song_and_controller_commands() {
-        assert!(Args::try_parse_from(["figurine", "start-conductor", "hey_jude"]).is_err());
+        assert!(
+            Args::try_parse_from([
+                "figurine",
+                "--role",
+                "conductor",
+                "--character",
+                "Wren",
+                "hey_jude"
+            ])
+            .is_err()
+        );
+        assert!(Args::try_parse_from(["figurine", "--character", "Wren"]).is_err());
         for command in ["play", "pause", "stop", "change-song"] {
             assert!(Args::try_parse_from(["figurine", command]).is_err());
         }
@@ -124,21 +133,55 @@ mod tests {
             "figurine",
             "--address",
             "192.168.1.8:9500",
-            "join-band",
+            "--role",
+            "bandmate",
             "--character",
             "Oriole",
         ])
         .unwrap();
         assert_eq!(args.address, remote);
-        let (_, role) = args.into_startup();
+        let (_, role) = args.into_startup().unwrap();
         assert!(matches!(role, Role::Bandmate));
     }
 
     #[test]
+    fn only_conductors_can_select_a_song_or_schedule() {
+        for option in [["--song", "dammit"], ["--schedule", "next-note"]] {
+            let args = Args::try_parse_from(
+                ["figurine", "--role", "bandmate", "--character", "Wren"]
+                    .into_iter()
+                    .chain(option),
+            )
+            .unwrap();
+            let error = args.into_startup().err().expect("conductor-only flag");
+            assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+        }
+        let args = Args::try_parse_from([
+            "figurine",
+            "--schedule",
+            "loop-boundary",
+            "--character",
+            "Wren",
+            "--song",
+            "dammit",
+            "--role",
+            "conductor",
+        ])
+        .unwrap();
+        assert!(matches!(
+            args.into_startup().unwrap().1,
+            Role::Conductor {
+                handoff_policy: HandoffPolicy::LoopBoundary,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn dev_is_optional_for_both_roles() {
-        for role in ["join-band", "start-conductor"] {
-            let mut args = vec!["figurine", role, "--character", "Robin"];
-            if role == "start-conductor" {
+        for role in ["bandmate", "conductor"] {
+            let mut args = vec!["figurine", "--role", role, "--character", "Robin"];
+            if role == "conductor" {
                 args.extend(["--song", "hey_jude"]);
             }
             assert!(!Args::try_parse_from(&args).unwrap().dev);

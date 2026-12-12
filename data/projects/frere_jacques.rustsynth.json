@@ -52,6 +52,7 @@
       "volume": 0.39,
       "instrument_id": 1,
       "role": "lead",
+      "assignment_priority": 4,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 60, "pitch": 60}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 60}}},
@@ -127,6 +128,7 @@
       "volume": 0.33,
       "instrument_id": 2,
       "role": "lead",
+      "assignment_priority": 3,
       "events": [
         {"position_beats": 0.0, "event": {"On": {"id": 60, "pitch": 60}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 60}}},
@@ -202,6 +204,7 @@
       "volume": 0.31,
       "instrument_id": 3,
       "role": "lead",
+      "assignment_priority": 2,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 67, "pitch": 67}}},
         {"position_beats": 0.375, "event": {"Off": {"id": 67}}},
@@ -277,6 +280,7 @@
       "volume": 0.28,
       "instrument_id": 4,
       "role": "lead",
+      "assignment_priority": 1,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 64, "pitch": 64}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 64}}},

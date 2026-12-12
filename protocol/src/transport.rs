@@ -75,6 +75,17 @@ impl Action {
 mod tests {
     use super::*;
     #[test]
+    fn tempo_requires_a_valid_percentage_byte() {
+        for percent in [0, 24, 201, 255] {
+            assert!(Action::read(&mut [b'%', percent].as_slice()).is_err());
+        }
+        assert_eq!(
+            Action::read(&mut &b"%d"[..]).unwrap(),
+            Action::Tempo(TempoPercent::new(100).unwrap())
+        );
+    }
+
+    #[test]
     fn reads_one_action_at_a_time() {
         let mut bytes = &b"PHSTNB?"[..];
         for action in [

@@ -83,6 +83,14 @@ impl DrumKit {
         }
     }
 
+    /// Filtered hats need a bright noise band, independent of their trigger key.
+    pub(crate) fn default_pitch(self, kind: InstrumentKind, key: u8) -> u8 {
+        match (self, kind) {
+            (Self::Soft | Self::Toy, InstrumentKind::HiHat) => 119, // B8, about 7.9 kHz
+            _ => key,
+        }
+    }
+
     fn sound(self, kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
         // Each kit lists kick, snare, hi-hat, and tom in that order.
         let sounds = match self {

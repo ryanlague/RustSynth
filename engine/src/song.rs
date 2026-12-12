@@ -15,6 +15,12 @@ pub struct SongTrack {
     pub instrument_id: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<TrackRole>,
+    /// Preserve simultaneous notes without changing the role's sound.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_polyphony: bool,
+    /// Higher values give featured parts first choice of separate players.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub assignment_priority: u8,
     #[serde(default = "default_track_input")]
     pub input: Option<crate::input::InputId>,
     pub muted: bool,
@@ -41,6 +47,10 @@ pub struct Song {
     pub instruments: Vec<Instrument>,
     pub tracks: Vec<SongTrack>,
 }
+fn is_zero(value: &u8) -> bool {
+    *value == 0
+}
+
 fn default_track_input() -> Option<crate::input::InputId> {
     Some(crate::input::DEFAULT_INPUT_ID)
 }
@@ -115,7 +125,7 @@ impl Song {
         self.instrument(track.instrument_id)
     }
 
-    pub(crate) fn instrument(&self, id: u8) -> Option<&Instrument> {
+    pub fn instrument(&self, id: u8) -> Option<&Instrument> {
         self.instruments.iter().find(|slot| slot.id == id)
     }
 
@@ -339,6 +349,23 @@ impl Song {
                 ));
             }
             track.validate(self.settings.beats)?;
+            if !instrument.drum_map.is_empty() {
+                for event in &track.events {
+                    if let LoopNoteEvent::On { pitch, .. } = event.event
+                        && !instrument
+                            .drum_map
+                            .iter()
+                            .any(|range| (range.first..=range.last).contains(&pitch))
+                    {
+                        return Err(format!(
+                            "Track {} has unmapped MIDI note {pitch} at beat {} in drum kit {}",
+                            track.id,
+                            event.position_beats,
+                            instrument.label()
+                        ));
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -438,6 +465,8 @@ mod tests {
                 id: 9,
                 instrument_id: 7,
                 role: None,
+                requires_polyphony: false,
+                assignment_priority: 0,
                 input: Some(crate::input::DEFAULT_INPUT_ID),
                 muted: false,
                 solo: false,
@@ -493,6 +522,31 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unmapped_kit_notes_but_accepts_notes_in_a_range() {
+        let mut song = example();
+        song.instruments[0] = Instrument::drum_kit(
+            7,
+            "Test kit".into(),
+            vec![crate::instrument::DrumRange {
+                first: 58,
+                last: 60,
+                kind: InstrumentKind::NoiseTom,
+                play_pitch: None,
+                gain: 1.0,
+            }],
+        )
+        .unwrap();
+        song.validate().unwrap();
+        song.tracks[0].events[0].event = LoopNoteEvent::On { id: 60, pitch: 61 };
+        let error = song.validate().unwrap_err();
+        assert!(
+            error.contains("Track 9")
+                && error.contains("MIDI note 61")
+                && error.contains("Test kit")
+        );
+    }
+
+    #[test]
     fn saved_song_loads_and_prepares_with_the_current_format() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -500,8 +554,8 @@ mod tests {
         );
         let project = Song::read(path).unwrap();
         assert_eq!(project.version, config::PROJECT_FORMAT_VERSION);
-        assert_eq!(project.tracks.len(), 7);
-        assert_eq!(project.instruments.len(), 5);
+        assert_eq!(project.tracks.len(), 8);
+        assert_eq!(project.instruments.len(), 8);
         let mut engine = project.prepare(48_000, LoopMonitor::default());
         engine.handle(SynthEvent::PlayLoop(project.settings));
         assert!((0..48_000).any(|_| engine.next_sample().abs() > 0.001));
@@ -516,10 +570,12 @@ mod tests {
             TrackRole::for_instrument(kind)
         );
         song.tracks[0].role = Some(TrackRole::Lead);
+        song.tracks[0].assignment_priority = 3;
         let json = serde_json::to_vec(&song).unwrap();
         let restored: Song = serde_json::from_slice(&json).unwrap();
         restored.validate().unwrap();
         assert_eq!(restored.tracks[0].resolved_role(kind), TrackRole::Lead);
+        assert_eq!(restored.tracks[0].assignment_priority, 3);
 
         song.tracks[0].role = Some(TrackRole::Percussion);
         assert!(song.validate().unwrap_err().contains("drum instrument"));

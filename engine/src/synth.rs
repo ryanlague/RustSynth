@@ -78,6 +78,11 @@ impl Synth {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn active_voice_count(&self) -> usize {
+        self.voices.iter().filter(|v| v.active).count()
+    }
+
     pub fn is_active(&self) -> bool {
         self.voices.iter().any(|voice| voice.active)
     }

@@ -34,18 +34,33 @@
     },
     {
       "id": 3,
-      "name": "Chord bed",
+      "name": "Low pad",
       "kind": "pad"
     },
     {
       "id": 4,
-      "name": "Melody",
+      "name": "Lantern call",
       "kind": "lead_voice"
     },
     {
       "id": 5,
       "name": "Soft harmony",
       "kind": "ooh_voice"
+    },
+    {
+      "id": 6,
+      "name": "Middle pad",
+      "kind": "pad"
+    },
+    {
+      "id": 7,
+      "name": "High pad",
+      "kind": "pad"
+    },
+    {
+      "id": 8,
+      "name": "Lantern answer",
+      "kind": "lead_voice"
     }
   ],
   "tracks": [
@@ -54,7 +69,7 @@
       "input": 1,
       "muted": false,
       "solo": false,
-      "volume": 0.46,
+      "volume": 0.34,
       "instrument_id": 1,
       "role": "chordal",
       "events": [
@@ -137,29 +152,13 @@
       "role": "chordal",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 59, "pitch": 59}}},
-        {"position_beats": 0, "event": {"On": {"id": 62, "pitch": 62}}},
-        {"position_beats": 0, "event": {"On": {"id": 66, "pitch": 66}}},
         {"position_beats": 2.625, "event": {"Off": {"id": 59}}},
-        {"position_beats": 2.625, "event": {"Off": {"id": 62}}},
-        {"position_beats": 2.625, "event": {"Off": {"id": 66}}},
         {"position_beats": 3, "event": {"On": {"id": 55, "pitch": 55}}},
-        {"position_beats": 3, "event": {"On": {"id": 59, "pitch": 59}}},
-        {"position_beats": 3, "event": {"On": {"id": 62, "pitch": 62}}},
         {"position_beats": 5.625, "event": {"Off": {"id": 55}}},
-        {"position_beats": 5.625, "event": {"Off": {"id": 59}}},
-        {"position_beats": 5.625, "event": {"Off": {"id": 62}}},
         {"position_beats": 6, "event": {"On": {"id": 52, "pitch": 52}}},
-        {"position_beats": 6, "event": {"On": {"id": 55, "pitch": 55}}},
-        {"position_beats": 6, "event": {"On": {"id": 59, "pitch": 59}}},
         {"position_beats": 8.625, "event": {"Off": {"id": 52}}},
-        {"position_beats": 8.625, "event": {"Off": {"id": 55}}},
-        {"position_beats": 8.625, "event": {"Off": {"id": 59}}},
         {"position_beats": 9, "event": {"On": {"id": 54, "pitch": 54}}},
-        {"position_beats": 9, "event": {"On": {"id": 57, "pitch": 57}}},
-        {"position_beats": 9, "event": {"On": {"id": 60, "pitch": 60}}},
-        {"position_beats": 11.625, "event": {"Off": {"id": 54}}},
-        {"position_beats": 11.625, "event": {"Off": {"id": 57}}},
-        {"position_beats": 11.625, "event": {"Off": {"id": 60}}}
+        {"position_beats": 11.625, "event": {"Off": {"id": 54}}}
       ]
     },
     {
@@ -170,6 +169,7 @@
       "volume": 0.44,
       "instrument_id": 4,
       "role": "lead",
+      "assignment_priority": 3,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 74, "pitch": 74}}},
         {"position_beats": 1.25, "event": {"Off": {"id": 74}}},
@@ -177,24 +177,12 @@
         {"position_beats": 1.875, "event": {"Off": {"id": 71}}},
         {"position_beats": 2, "event": {"On": {"id": 69, "pitch": 69}}},
         {"position_beats": 2.75, "event": {"Off": {"id": 69}}},
-        {"position_beats": 3, "event": {"On": {"id": 67, "pitch": 67}}},
-        {"position_beats": 4.25, "event": {"Off": {"id": 67}}},
-        {"position_beats": 4.5, "event": {"On": {"id": 71, "pitch": 71}}},
-        {"position_beats": 4.875, "event": {"Off": {"id": 71}}},
-        {"position_beats": 5, "event": {"On": {"id": 74, "pitch": 74}}},
-        {"position_beats": 5.75, "event": {"Off": {"id": 74}}},
         {"position_beats": 6, "event": {"On": {"id": 76, "pitch": 76}}},
         {"position_beats": 7.25, "event": {"Off": {"id": 76}}},
         {"position_beats": 7.5, "event": {"On": {"id": 74, "pitch": 74}}},
         {"position_beats": 7.875, "event": {"Off": {"id": 74}}},
         {"position_beats": 8, "event": {"On": {"id": 71, "pitch": 71}}},
-        {"position_beats": 8.75, "event": {"Off": {"id": 71}}},
-        {"position_beats": 9, "event": {"On": {"id": 69, "pitch": 69}}},
-        {"position_beats": 10.25, "event": {"Off": {"id": 69}}},
-        {"position_beats": 10.5, "event": {"On": {"id": 66, "pitch": 66}}},
-        {"position_beats": 10.875, "event": {"Off": {"id": 66}}},
-        {"position_beats": 11, "event": {"On": {"id": 69, "pitch": 69}}},
-        {"position_beats": 11.75, "event": {"Off": {"id": 69}}}
+        {"position_beats": 8.75, "event": {"Off": {"id": 71}}}
       ]
     },
     {
@@ -205,6 +193,7 @@
       "volume": 0.25,
       "instrument_id": 5,
       "role": "chordal",
+      "assignment_priority": 1,
       "events": [
         {"position_beats": 1.5, "event": {"On": {"id": 62, "pitch": 62}}},
         {"position_beats": 2.75, "event": {"Off": {"id": 62}}},
@@ -214,6 +203,68 @@
         {"position_beats": 8.75, "event": {"Off": {"id": 55}}},
         {"position_beats": 10.5, "event": {"On": {"id": 57, "pitch": 57}}},
         {"position_beats": 11.75, "event": {"Off": {"id": 57}}}
+      ]
+    },
+    {
+      "id": 6,
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.28,
+      "instrument_id": 6,
+      "role": "chordal",
+      "events": [
+        {"position_beats": 0, "event": {"On": {"id": 62, "pitch": 62}}},
+        {"position_beats": 2.625, "event": {"Off": {"id": 62}}},
+        {"position_beats": 3, "event": {"On": {"id": 59, "pitch": 59}}},
+        {"position_beats": 5.625, "event": {"Off": {"id": 59}}},
+        {"position_beats": 6, "event": {"On": {"id": 55, "pitch": 55}}},
+        {"position_beats": 8.625, "event": {"Off": {"id": 55}}},
+        {"position_beats": 9, "event": {"On": {"id": 57, "pitch": 57}}},
+        {"position_beats": 11.625, "event": {"Off": {"id": 57}}}
+      ]
+    },
+    {
+      "id": 7,
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.28,
+      "instrument_id": 7,
+      "role": "chordal",
+      "events": [
+        {"position_beats": 0, "event": {"On": {"id": 66, "pitch": 66}}},
+        {"position_beats": 2.625, "event": {"Off": {"id": 66}}},
+        {"position_beats": 3, "event": {"On": {"id": 62, "pitch": 62}}},
+        {"position_beats": 5.625, "event": {"Off": {"id": 62}}},
+        {"position_beats": 6, "event": {"On": {"id": 59, "pitch": 59}}},
+        {"position_beats": 8.625, "event": {"Off": {"id": 59}}},
+        {"position_beats": 9, "event": {"On": {"id": 60, "pitch": 60}}},
+        {"position_beats": 11.625, "event": {"Off": {"id": 60}}}
+      ]
+    },
+    {
+      "id": 8,
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.44,
+      "instrument_id": 8,
+      "role": "lead",
+      "assignment_priority": 2,
+      "events": [
+        {"position_beats": 3, "event": {"On": {"id": 67, "pitch": 67}}},
+        {"position_beats": 4.25, "event": {"Off": {"id": 67}}},
+        {"position_beats": 4.5, "event": {"On": {"id": 71, "pitch": 71}}},
+        {"position_beats": 4.875, "event": {"Off": {"id": 71}}},
+        {"position_beats": 5, "event": {"On": {"id": 74, "pitch": 74}}},
+        {"position_beats": 5.75, "event": {"Off": {"id": 74}}},
+        {"position_beats": 9, "event": {"On": {"id": 69, "pitch": 69}}},
+        {"position_beats": 10.25, "event": {"Off": {"id": 69}}},
+        {"position_beats": 10.5, "event": {"On": {"id": 66, "pitch": 66}}},
+        {"position_beats": 10.875, "event": {"Off": {"id": 66}}},
+        {"position_beats": 11, "event": {"On": {"id": 69, "pitch": 69}}},
+        {"position_beats": 11.75, "event": {"Off": {"id": 69}}}
       ]
     }
   ]

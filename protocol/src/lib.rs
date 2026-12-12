@@ -240,6 +240,27 @@ mod tests {
     }
 
     #[test]
+    fn schedule_carries_tempo_without_consuming_the_next_command() {
+        let mut bytes = Vec::new();
+        Command::Schedule {
+            time_us: 500,
+            beat: 4.25,
+            tempo: transport::TempoPercent::new(80).unwrap(),
+        }
+        .write(&mut bytes)
+        .unwrap();
+        Command::ConfirmAssignment.write(&mut bytes).unwrap();
+        let mut reader = bytes.as_slice();
+        assert!(
+            matches!(Command::read(&mut reader).unwrap(),Command::Schedule{time_us:500,beat:4.25,tempo} if tempo.value()==80)
+        );
+        assert!(matches!(
+            Command::read(&mut reader).unwrap(),
+            Command::ConfirmAssignment
+        ));
+    }
+
+    #[test]
     fn scheduled_hold_round_trips_and_leaves_the_next_command_intact() {
         let mut bytes = Vec::new();
         Command::Hold { time_us: 123_456 }

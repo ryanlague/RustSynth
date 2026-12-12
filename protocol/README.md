@@ -19,7 +19,8 @@ A phone acting only as a remote can implement just this section.
 | Playback | `PLAY1\n` followed by one tag below |
 | Change song | `SONG1\n`, one unsigned byte for the UTF-8 byte count, then the song ID |
 
-The tags are `P` play, `H` pause, `S` stop, `T` toggle, `N` next song and
+The tempo request uses the tag `%` followed by a single u8 percentage (25–200, normal speed 100).
+The other tags are `P` play, `H` pause, `S` stop, `T` toggle, `N` next song and
 `B` previous song. Use a bare song ID such as `dammit`, without a path or extension.
 A play request in hex is `50 4c 41 59 31 0a 50`.
 
@@ -44,7 +45,7 @@ command may take effect later at a scheduled handoff.
 | `N` | Replacement song | `READY\n` after loading |
 | `A` | u16 track count, then one u8 ID per track (up to 255) | `READY\n` after preparing the part |
 | `S` | None | Current monotonic player clock in microseconds as u64 |
-| `P` | u64 deadline, then zero-based beat as IEEE 754 f64 | Schedule the prepared part, no immediate reply |
+| `P` | u64 deadline, zero-based beat as IEEE 754 f64, then u8 tempo percentage | Schedule the prepared part, no immediate reply |
 | `H` | u64 deadline | Schedule silence, no immediate reply |
 | `C` | None | One byte, 1 if audio has applied the latest handoff, otherwise 0 |
 | `E` | None | End the session and close the stream |

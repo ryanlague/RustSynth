@@ -1,12 +1,12 @@
 use super::{Conductor, Result, playback::Playback};
-use crate::assignment::Track;
+use crate::assignment::AssignmentTrack;
 use rust_synth_engine::{config, song::Song};
 
 pub(super) struct SessionSong {
     pub(super) name: String,
     pub(super) score: Song,
     pub(super) bytes: Vec<u8>,
-    pub(super) tracks: Vec<Track>,
+    pub(super) tracks: Vec<AssignmentTrack>,
     pub(super) tempo: rust_synth_engine::tempo::TempoMap,
 }
 
@@ -35,21 +35,7 @@ impl SessionSong {
             return Err("Song exceeds the size limit".into());
         }
         let tempo = rust_synth_engine::tempo::TempoMap::new(&song.tempo_changes);
-        let tracks = song
-            .tracks
-            .iter()
-            .map(|track| {
-                let slot = song
-                    .instruments
-                    .iter()
-                    .find(|slot| slot.id == track.instrument_id)
-                    .ok_or("Track references an unknown instrument")?;
-                Ok(Track {
-                    id: track.id,
-                    kind: slot.instrument_type(),
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let tracks = AssignmentTrack::from_song(&song)?;
         if tracks.is_empty() {
             return Err("A session needs at least one track".into());
         }

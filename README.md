@@ -146,17 +146,17 @@ recordings, rather than audio exports; `--wav` still renders the built-in demo.
 ## Figurine characters
 
 Each character has its own pitched sounds, voice modes, drum kit, and preferred
-instrument family. Both `start-conductor` and `join-band` require
-`--character`. Multiple copies of a character can join, and they keep distinct
+instrument family. Each figurine requires `--role` and `--character`. Multiple copies of a character can join, and they keep distinct
 labels such as **Wren** and **Wren 2** while connected.
 
+Conductors require `--song` and may use `--schedule`. Bandmates omit both.
 From the repository root, pass a song ID such as `hey_jude` or `dammit` to
 `--song`. The figurine looks in `data/projects` and appends `.rustsynth.json`.
 
 Start the conductor in one terminal. It waits for a `play` command and can run without a terminal attached.
 
 ```sh
-cargo run -p figurine -- start-conductor --song hey_jude --character Robin
+cargo run -p figurine -- --role conductor --song hey_jude --character Robin
 ```
 
 Start playback from a second terminal on the same machine.
@@ -165,7 +165,7 @@ Start playback from a second terminal on the same machine.
 cargo run -p controller -- play
 ```
 
-For a Pi on your LAN, put `--address 0.0.0.0:9000` before `start-conductor`
+For a Pi on your LAN, add `--address 0.0.0.0:9000` to the conductor command
 on the Pi. From your laptop, use the Pi's LAN address, for example
 `cargo run -p controller -- --address 192.168.1.86:9000 play`.
 
@@ -176,10 +176,10 @@ each loop restart. Audio stream errors appear at `warn`.
 Join from another terminal:
 
 ```sh
-cargo run -p figurine -- join-band --character Wren
+cargo run -p figurine -- --role bandmate --character Wren
 ```
 
-Put `--address HOST:PORT` before the subcommand to connect to a conductor on
+Add `--address HOST:PORT` to the bandmate command to connect to a conductor on
 another machine.
 
 The CLI selects an `InputSource` for each figurine. `RemoteOnly` uses network
@@ -191,8 +191,8 @@ leaves the session. To simulate device buttons on macOS or Linux, append
 `--dev` to either command in a terminal.
 
 ```sh
-cargo run -p figurine -- start-conductor --song hey_jude --character Robin --dev
-cargo run -p figurine -- join-band --character Wren --dev
+cargo run -p figurine -- --role conductor --song hey_jude --character Robin --dev
+cargo run -p figurine -- --role bandmate --character Wren --dev
 ```
 
 | Key | Effect | Controller subcommand |
@@ -217,13 +217,21 @@ Percussion tracks select their kit component through their instrument kind
 A grouped drum kit is one instrument and one assignable track. In the song
 JSON, add a `drum_map` to a percussion instrument. Each entry has an inclusive
 `first` and `last` MIDI note, a percussion `kind`, an optional fixed `play_pitch`,
-and a `gain` from 0 to 1 (default 1). Unmapped notes are silent. The player's
-drum kit provides each component's sound. `clockwork_march` uses note 36 for
-kick, 38 for snare, 42 for hi-hat, and 55–62 for toms. Studio shows the map
-on the instrument card. Edit the song JSON to customize it.
+and a `gain` from 0 to 1 (default 1). Live kit tracks ignore unmapped keys
+during recording. Loading or saving a song with an unmapped drum note reports
+the offending track, pitch, beat and kit. The player's kit supplies the
+component sound. Omit `play_pitch` for hi-hats so the Toy and Soft kits
+can center the noise near 7.9 kHz. An explicit pitch overrides the preset.
+The March kit maps 36 to kick, 38 to snare, 42 to hi-hat and 55–62 to toms.
+Studio shows the map on the instrument card.
 
 Linnet plays polyphonically in every pitched role. Other characters use
-polyphonic chordal voices, monophonic bass and monophonic or legato leads. Update the conductor and bandmates
+polyphonic chordal voices, monophonic bass and monophonic or legato leads.
+Set `"requires_polyphony": true` on a track whose notes must sound together.
+It keeps the chosen role and timbre while allowing simultaneous notes.
+The default is false, so ordinary legato phrases still use the character's mode.
+
+Update the conductor and bandmates
 together so they use the same character catalog. The handshake sends the
 character ID, and each device looks up the character’s defaults locally.
 
@@ -242,18 +250,23 @@ character ID, and each device looks up the character’s defaults locally.
 ### Play Für Elise
 
 The `fur_elise` project is a looping arrangement of Beethoven’s opening theme
-for five piano parts. Linnet plays all the parts alone. With four Linnets one
-player takes two parts, and with five each has its own.
+for six piano parts. Melody I and Melody II trade phrases and switch roles on
+the reprise. Harmony plays below Melody I in the middle and above it in the
+final answer. Both melodies use volume 0.81 and Harmony uses 0.55.
+
+One Linnet plays everything. With two, Melody II shares a player with Harmony
+because they play at different times. With three or more, each of these parts
+gets a separate player. Six Linnets can each take one part.
 
 ```sh
-cargo run --release -p figurine -- start-conductor --song fur_elise --character Linnet --dev
+cargo run --release -p figurine -- --role conductor --song fur_elise --character Linnet --dev
 ```
 
 Press Space to play. Run the following command in each additional terminal
 to add another pianist on the same computer.
 
 ```sh
-cargo run --release -p figurine -- join-band --character Linnet
+cargo run --release -p figurine -- --role bandmate --character Linnet
 ```
 
 In Studio, load `data/projects/fur_elise.rustsynth.json` or select
@@ -268,13 +281,33 @@ motion, inner voices, lower motion and bass line. The arrangement uses
 [Davide Castellone’s public-domain Mutopia edition](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=550).
 
 ```sh
-cargo run --release -p figurine -- start-conductor --song bwv_847 --character Linnet --dev
+cargo run --release -p figurine -- --role conductor --song bwv_847 --character Linnet --dev
 ```
 
-Press Space to play. The 80-second loop uses 40 beats at 30 BPM.
-One loop beat spans an opening bar at 120 quarter notes per minute.
-The Presto, Adagio and Allegro tempo changes are built into the event
-positions. The final chord has extra time to settle before the repeat.
+Press Space to play. The loop lasts 80.25 seconds at 100%. It starts at
+120 BPM, moves to 160 at beat 108 (Presto), 40 at beat 132 (Adagio), and
+96 at beat 136 (Allegro). Beat positions count from zero.
+
+### Changing tempo
+
+From another terminal, slow the whole band to 80% or restore the score.
+
+```sh
+cargo run -p controller -- tempo --percent 80
+cargo run -p controller -- tempo --percent 100
+```
+
+The conductor accepts whole percentages from 25 to 200. It schedules a
+shared change during playback and preserves the current beat when paused.
+The percentage stays in effect across song changes until you change it
+again or restart the session. It never edits the song file.
+
+In song JSON, `settings.bpm` is the opening tempo. The optional top-level
+`tempo_changes` array holds up to 32 changes in strictly increasing beat
+order. Each entry sets an absolute BPM until the next change or loop end.
+For example, `{"position_beats": 8.5, "bpm": 90}` sets the tempo to 90 BPM
+at beat 8.5. At 80% the band plays that section at 72 BPM. Studio preserves
+these changes when saving. Its initial BPM control edits the opening tempo.
 
 ### Changing songs during a session
 
@@ -309,10 +342,34 @@ Choose Wren to prefer percussion, or see the table above for each character's
 preferred family. For example, start a conductor with `dammit` and join as Wren
 to take the grouped drum kit when it is available.
 
-On each join or leave the conductor reserves preferred families first. Players
-who still need parts take whole unclaimed families. When there are more players than families, they share subcategories within unclaimed families first. When there are more families than players, a player can cover multiple whole families. Two percussion players split whole branches when possible, such as Drumset and Electronic. Within Drumset, it can split again into Kick, Snare, and Hi-hat. Tracks of the same type are shuffled and dealt among the players sharing that type. The hierarchy supports eight levels including the family.
+On each join or leave, the conductor starts with character preferences.
+It distributes whole families first, then splits them by instrument type
+when there are enough players. For example, two percussion players can
+take Drumset and Electronic separately. The hierarchy supports eight levels
+including the family.
 
-Every player gets a track. Spare players take other parts first. When players outnumber tracks, the conductor randomly doubles parts, favoring each spare player’s requested family. Hosting requires a song with at least one track.
+A song can give a track an `assignment_priority` from 0 to 255. It defaults
+to 0 and affects placement independently of volume. Within an instrument
+type, the conductor deals higher priorities first, shuffling ties. After
+family assignment it separates the highest-ranked positive priorities
+across players, trading supporting parts where possible. For example,
+two players can trade calls and answers even if both leads are synths.
+Give featured parts distinct priorities to specify the order.
+
+| Song | Parts before doubling | First parts to separate |
+| --- | ---: | --- |
+| `bwv_847` | 5 | Treble accents, bass line, lower motion |
+| `clockwork_march` | 8 | March call, answer, countermelody |
+| `dammit` | 8 | Riff guitar, lead, bass |
+| `dreidel` | 5 | Melody, lower harmony, plucked octave |
+| `frere_jacques` | 4 | Four canon voices in entry order |
+| `fur_elise` | 6 | Melody II, Melody I, harmony |
+| `hey_jude` | 6 | Lead, lower harmony, upper harmony |
+| `night_drive` | 8 | Lead call, answer, synth bass |
+| `ode_to_joy` | 6 | Ode call, answer, bass |
+| `paper_lanterns` | 8 | Lantern call, answer, soft harmony |
+
+Every player gets a track. Spare players take other parts first. When players outnumber tracks, each extra player doubles a part from their preferred family if available, or from the whole song otherwise. The conductor picks the least duplicated eligible part and breaks ties randomly. Hosting requires a song with at least one track.
 
 ## Synth presets
 
@@ -379,7 +436,7 @@ The filter uses the unity-peak band-pass design from the
 ## Record synchronized loop tracks
 
 1. Choose **BPM** (30–300, including decimals). You can change it while playing
-   or recording; the loop stays at its current beat. Set **Beats** (1–64) while stopped.
+   or recording; the loop stays at its current beat. Set **Beats** (1–256) while stopped.
 2. Leave the Click strip unmuted (the default), or press its **M** button. It ticks during recording and playback, with an accent
    at the beginning of each loop. Muting it does not move the loop clock.
 3. Press **Play** to start the loop clock and click. Any existing take also plays.

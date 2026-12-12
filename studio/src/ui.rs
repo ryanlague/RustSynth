@@ -314,6 +314,8 @@ impl SynthApp {
                     id: t.id,
                     instrument_id: t.synth_id,
                     role: None,
+                    requires_polyphony: false,
+                    assignment_priority: 0,
                     input: t.input,
                     muted: t.muted,
                     solo: t.solo,
@@ -1733,6 +1735,50 @@ mod tests {
             SynthEvent::AddTrack(_)
         ));
         assert_eq!(app.loop_monitor.read_tracks().last().unwrap().id, 128);
+    }
+
+    #[test]
+    fn studio_preserves_assignment_priorities_when_resaving_a_song() {
+        let (sender, receiver) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(48000),
+            Adsr::default(),
+        );
+        let mut engine = crate::live_engine::LiveEngine::new(
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            48000,
+            app.loop_monitor.clone(),
+        );
+        engine.publish_status();
+        app.loop_status = app.loop_monitor.read();
+        app.project_path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../data/projects/fur_elise.rustsynth.json"
+        )
+        .into();
+        app.load_project().unwrap();
+        engine.handle(receiver.try_recv().unwrap());
+        engine.publish_status();
+        app.poll_project();
+        let path =
+            std::env::temp_dir().join(format!("rustsynth-priorities-{}.json", std::process::id()));
+        app.project_path = path.to_str().unwrap().into();
+        app.save_project();
+        engine.handle(receiver.try_recv().unwrap());
+        app.poll_project();
+        assert!(!app.project_error, "{}", app.project_message);
+        let saved = crate::song::Song::read(&app.project_path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let priorities: Vec<_> = saved
+            .tracks
+            .iter()
+            .map(|t| (t.id, t.assignment_priority))
+            .collect();
+        assert_eq!(priorities, [(1, 2), (2, 3), (3, 0), (4, 0), (5, 0), (6, 1)]);
     }
 
     #[test]

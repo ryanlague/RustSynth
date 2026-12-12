@@ -105,3 +105,64 @@ impl TempoMap {
             .max(1)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scales_absolute_tempos_and_round_trips_fractional_beats() {
+        let mut tempo = TempoMap::new(&[
+            TempoChange {
+                position_beats: 2.5,
+                bpm: 60.0,
+            },
+            TempoChange {
+                position_beats: 4.0,
+                bpm: 150.0,
+            },
+        ]);
+        for percent in [25, 80, 100, 125, 200] {
+            tempo.set_percent(percent);
+            for (beat, seconds) in [
+                (0.0, 0.0),
+                (2.5, 1.25),
+                (3.0, 1.75),
+                (4.0, 2.75),
+                (6.5, 3.75),
+            ] {
+                let expected = seconds * 100.0 / f64::from(percent);
+                assert!((tempo.seconds_at(beat, 120.0) - expected).abs() < 1e-9);
+                assert!((tempo.beat_at(expected, 120.0) - beat).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_time_or_tempo_and_duplicate_changes() {
+        let settings = LoopSettings::default();
+        for (position_beats, bpm) in [
+            (0.0, 90.0),
+            (8.0, 90.0),
+            (f64::NAN, 90.0),
+            (1.0, 0.0),
+            (1.0, 301.0),
+        ] {
+            assert!(
+                TempoMap::validate(
+                    &[TempoChange {
+                        position_beats,
+                        bpm
+                    }],
+                    settings
+                )
+                .is_err()
+            );
+        }
+        let change = TempoChange {
+            position_beats: 1.0,
+            bpm: 100.0,
+        };
+        assert!(TempoMap::validate(&[change, change], settings).is_err());
+    }
+}
