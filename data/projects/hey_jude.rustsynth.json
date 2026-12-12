@@ -68,7 +68,7 @@
           "first": 38,
           "last": 38,
           "kind": "snare",
-          "play_pitch": 69,
+          "play_pitch": 108,
           "gain": 0.52
         },
         {
@@ -87,15 +87,22 @@
           "first": 47,
           "last": 47,
           "kind": "noise_tom",
-          "play_pitch": 58,
-          "gain": 0.54
+          "play_pitch": 65,
+          "gain": 1.0
+        },
+        {
+          "first": 48,
+          "last": 48,
+          "kind": "noise_tom",
+          "play_pitch": 72,
+          "gain": 0.88
         },
         {
           "first": 50,
           "last": 50,
           "kind": "noise_tom",
-          "play_pitch": 65,
-          "gain": 0.48
+          "play_pitch": 77,
+          "gain": 0.78
         }
       ]
     }
@@ -3804,8 +3811,10 @@
         {"position_beats": 14.75, "event": {"Off": {"id": 44}}},
         {"position_beats": 15.0, "event": {"On": {"id": 38, "pitch": 38}}},
         {"position_beats": 15.25, "event": {"Off": {"id": 38}}},
-        {"position_beats": 15.5, "event": {"On": {"id": 50, "pitch": 50}}},
-        {"position_beats": 15.75, "event": {"Off": {"id": 50}}},
+        {"position_beats": 15.25, "event": {"On": {"id": 50, "pitch": 50}}},
+        {"position_beats": 15.5, "event": {"Off": {"id": 50}}},
+        {"position_beats": 15.5, "event": {"On": {"id": 48, "pitch": 48}}},
+        {"position_beats": 15.75, "event": {"Off": {"id": 48}}},
         {"position_beats": 15.75, "event": {"On": {"id": 47, "pitch": 47}}},
         {"position_beats": 16.0, "event": {"Off": {"id": 47}}},
         {"position_beats": 16.0, "event": {"On": {"id": 36, "pitch": 36}}},
@@ -3879,9 +3888,11 @@
         {"position_beats": 29.0, "event": {"On": {"id": 38, "pitch": 38}}},
         {"position_beats": 29.25, "event": {"Off": {"id": 38}}},
         {"position_beats": 30.0, "event": {"On": {"id": 36, "pitch": 36}}},
+        {"position_beats": 30.25, "event": {"On": {"id": 50, "pitch": 50}}},
         {"position_beats": 30.5, "event": {"Off": {"id": 36}}},
-        {"position_beats": 30.5, "event": {"On": {"id": 50, "pitch": 50}}},
-        {"position_beats": 30.75, "event": {"Off": {"id": 50}}},
+        {"position_beats": 30.5, "event": {"Off": {"id": 50}}},
+        {"position_beats": 30.5, "event": {"On": {"id": 48, "pitch": 48}}},
+        {"position_beats": 30.75, "event": {"Off": {"id": 48}}},
         {"position_beats": 30.75, "event": {"On": {"id": 47, "pitch": 47}}},
         {"position_beats": 31.0, "event": {"Off": {"id": 47}}}
       ]
