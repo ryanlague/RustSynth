@@ -485,6 +485,7 @@ impl LiveEngine {
         engine.keyboard_amplitude = settings.amplitude;
         engine.waveform = settings.waveform;
         engine.mode = settings.mode;
+        engine.transport.tempo = crate::tempo::TempoMap::new(&project.tempo_changes);
         engine.transport.play(project.settings, rate);
         engine.transport.stop();
         engine.metronome.set_enabled(project.click_enabled);
@@ -513,6 +514,7 @@ impl LiveEngine {
             track.muted = saved.muted;
             track.solo = saved.solo;
             track.volume = saved.volume;
+            track.looper.tempo = engine.transport.tempo.clone();
             track.looper.configure(project.settings, rate);
             track.looper.restore(&saved.events);
             track.next = engine.tracks.take();
@@ -994,6 +996,7 @@ impl LiveEngine {
                     .playback
                     .set_voice_mode(settings.mode, self.sample_rate);
                 track.synth_amplitude = settings.amplitude;
+                track.looper.tempo = self.transport.tempo.clone();
                 track
                     .looper
                     .configure(self.transport.settings, self.sample_rate);
@@ -1113,16 +1116,25 @@ impl LiveEngine {
         let mut frame = [0.0; 2];
         self.next_frame(&mut frame)
     }
+    /// Set the session speed on a prepared engine before scheduling playback.
+    pub fn set_tempo_percent(&mut self, percent: u8) {
+        assert!(!self.transport.running);
+        self.transport.tempo.set_percent(percent);
+        self.each_track(|track| track.looper.tempo.set_percent(percent));
+    }
+
     /// Prepare a fresh assignment at a musical position before handing it to audio.
     pub fn start_at_beat(&mut self, beat: f64) {
         let settings = self.transport.settings;
         self.handle(SynthEvent::PlayLoop(settings));
         let rate = self.sample_rate;
-        let position = ((beat * 60.0 / settings.bpm * f64::from(rate)).round() as usize)
+        let position = self
+            .transport
+            .tempo
+            .sample_at(beat, settings.bpm, rate)
             .min(self.transport.length - 1);
         self.transport.position = position;
-        self.metronome
-            .seek(position, self.transport.length, settings.beats);
+        self.metronome.seek(&self.transport);
         let instruments = self.instruments.as_deref();
         let mut tracks = self.tracks.as_deref_mut();
         while let Some(track) = tracks {
@@ -1263,11 +1275,7 @@ impl LiveEngine {
                 self.garbage = Some(done);
             }
         }
-        let click = self.metronome.next_sample(
-            self.transport.running.then_some(self.transport.position),
-            self.transport.length,
-            self.transport.settings.beats,
-        );
+        let click = self.metronome.next_sample(&self.transport);
         self.mixer.add(
             Source::Click,
             if !has_solo || self.click_solo {
@@ -2325,6 +2333,7 @@ mod tests {
             inputs: None,
             sample_rate: 8000,
             settings,
+            tempo_changes: vec![],
             click_enabled: false,
             click_solo: false,
             selected_instrument: 1,

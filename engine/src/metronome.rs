@@ -1,4 +1,4 @@
-use crate::config;
+use crate::{config, transport::Transport};
 pub struct Metronome {
     sample_rate: u32,
     enabled: bool,
@@ -33,16 +33,21 @@ impl Metronome {
         }
     }
 
-    pub(crate) fn seek(&mut self, position: usize, length: usize, beats: u32) {
+    pub(crate) fn seek(&mut self, clock: &Transport) {
+        let beats = clock.settings.beats;
         self.next_beat = (0..beats)
             .find(|&beat| {
-                (f64::from(beat) * length as f64 / f64::from(beats)).round() as usize >= position
+                clock
+                    .tempo
+                    .sample_at(f64::from(beat), clock.settings.bpm, self.sample_rate)
+                    >= clock.position
             })
             .unwrap_or(beats);
     }
 
-    pub fn next_sample(&mut self, position: Option<usize>, length: usize, beats: u32) -> f64 {
-        let Some(position) = position else {
+    pub fn next_sample(&mut self, clock: &Transport) -> f64 {
+        let position = clock.position;
+        if !clock.running {
             self.remaining = 0;
             self.next_beat = 0;
             return 0.0;
@@ -50,9 +55,12 @@ impl Metronome {
         if position == 0 {
             self.next_beat = 0;
         }
-        let beat_sample =
-            (f64::from(self.next_beat) * length as f64 / f64::from(beats)).round() as usize;
-        if self.next_beat < beats && position >= beat_sample {
+        let beat_sample = clock.tempo.sample_at(
+            f64::from(self.next_beat),
+            clock.settings.bpm,
+            self.sample_rate,
+        );
+        if self.next_beat < clock.settings.beats && position >= beat_sample {
             if self.enabled {
                 self.accent = self.next_beat == 0;
                 self.frequency = if self.accent {
@@ -94,10 +102,19 @@ mod tests {
     fn fractional_beat_positions_stay_aligned_across_loop_passes() {
         let mut click = Metronome::new(8_000);
         click.set_enabled(true);
-        let length = 11_670;
+        let mut clock = Transport::new(8000);
+        clock.play(
+            crate::looper::LoopSettings {
+                beats: 3,
+                bpm: 60.0 * 8000.0 / 3890.0,
+            },
+            8000,
+        );
+        let length = clock.length;
         for _ in 0..3 {
             for position in 0..length {
-                click.next_sample(Some(position), length, 3);
+                clock.position = position;
+                click.next_sample(&clock);
                 if position == 0 {
                     assert_eq!(click.frequency, 1760.0);
                 }
@@ -110,6 +127,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(click.next_sample(None, length, 3), 0.0);
+        clock.stop();
+        assert_eq!(click.next_sample(&clock), 0.0);
     }
 }

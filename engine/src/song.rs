@@ -32,6 +32,8 @@ pub struct Song {
     pub inputs: Option<Vec<crate::input::InputConfig>>,
     pub sample_rate: u32,
     pub settings: LoopSettings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tempo_changes: Vec<crate::tempo::TempoChange>,
     pub click_enabled: bool,
     #[serde(default)]
     pub click_solo: bool,
@@ -245,6 +247,7 @@ impl Song {
             ));
         }
         self.settings.validate().map_err(|e| e.to_string())?;
+        crate::tempo::TempoMap::validate(&self.tempo_changes, self.settings)?;
         if self.instruments.is_empty() {
             return Err("A project needs at least one instrument".into());
         }
@@ -417,6 +420,7 @@ mod tests {
             note_routes: None,
             inputs: None,
             sample_rate: 8000,
+            tempo_changes: vec![],
             settings: LoopSettings {
                 bpm: 300.0,
                 beats: 1,
@@ -544,7 +548,9 @@ mod tests {
             let mut engine = song.prepare(rate, LoopMonitor::default());
             engine.handle(SynthEvent::PlayLoop(song.settings));
             let mut peak = 0.0_f32;
-            for _ in 0..song.settings.length_samples(rate) {
+            for _ in 0..crate::tempo::TempoMap::new(&song.tempo_changes)
+                .length_samples(song.settings, rate)
+            {
                 let sample = engine.next_sample();
                 assert!(sample.is_finite(), "{name} produced a non-finite sample");
                 peak = peak.max(sample.abs());

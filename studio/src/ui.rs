@@ -165,6 +165,7 @@ struct SynthApp {
     scope_samples: Vec<f32>,
     loop_monitor: LoopMonitor,
     loop_status: LoopStatus,
+    tempo: rust_synth_engine::tempo::TempoMap,
     loop_settings: LoopSettings,
     mixer: MixerUi,
     synths: Vec<NamedSynth>,
@@ -204,6 +205,7 @@ impl SynthApp {
             scope,
             loop_monitor: LoopMonitor::default(),
             loop_status: LoopStatus::default(),
+            tempo: Default::default(),
             loop_settings: LoopSettings::default(),
             mixer: MixerUi::new(2),
             synths: vec![NamedSynth {
@@ -295,6 +297,7 @@ impl SynthApp {
             inputs: Some(self.inputs.clone()),
             sample_rate: self.loop_status.sample_rate,
             settings: self.loop_settings,
+            tempo_changes: self.tempo.changes().to_vec(),
             click_enabled: self.loop_status.click_enabled,
             click_solo: self.loop_status.click_solo,
             selected_instrument: self.selected_synth,
@@ -363,6 +366,7 @@ impl SynthApp {
         self.keys.clear();
         self.selected_track = None;
         self.loop_monitor.replace_tracks(&project);
+        self.tempo = rust_synth_engine::tempo::TempoMap::new(&project.tempo_changes);
         self.loop_settings = project.settings;
         self.selected_synth = project.selected_instrument;
         self.note_routes = project.resolved_note_routes();
@@ -828,7 +832,11 @@ impl SynthApp {
         );
         let stopped = self.loop_status.state == LoopState::Stopped;
         ui.horizontal(|ui| {
-            ui.label("BPM");
+            ui.label(if self.tempo.changes().is_empty() {
+                "BPM"
+            } else {
+                "Initial BPM"
+            });
             if ui
                 .add(
                     egui::DragValue::new(&mut self.loop_settings.bpm)
@@ -843,8 +851,13 @@ impl SynthApp {
             ui.add_enabled_ui(stopped, |ui| {
                 ui.label("Beats");
                 ui.add(
-                    egui::DragValue::new(&mut self.loop_settings.beats)
-                        .range(config::MIN_LOOP_BEATS..=config::MAX_LOOP_BEATS),
+                    egui::DragValue::new(&mut self.loop_settings.beats).range(
+                        self.tempo
+                            .changes()
+                            .last()
+                            .map_or(config::MIN_LOOP_BEATS, |c| c.position_beats as u32 + 1)
+                            ..=config::MAX_LOOP_BEATS,
+                    ),
                 );
             });
         });
@@ -883,10 +896,15 @@ impl SynthApp {
         let text = if stopped {
             format!(
                 "{state} · {:.1} seconds",
-                self.loop_settings.beats as f64 * 60.0 / self.loop_settings.bpm
+                self.tempo
+                    .seconds_at(self.loop_settings.beats as f64, self.loop_settings.bpm)
             )
         } else {
-            let beat = (progress * self.loop_status.settings.beats as f32) as u32 + 1;
+            let beat = self.tempo.beat_at(
+                self.loop_status.position as f64 / f64::from(self.loop_status.sample_rate),
+                self.loop_status.settings.bpm,
+            ) as u32
+                + 1;
             format!(
                 "{state} · beat {beat} / {}",
                 self.loop_status.settings.beats

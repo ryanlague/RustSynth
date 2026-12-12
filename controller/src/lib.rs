@@ -61,6 +61,12 @@ impl Controller {
     pub fn previous_song(&self) -> Result<()> {
         self.send(Action::PreviousSong)
     }
+    pub fn tempo(&self, percent: u8) -> Result<()> {
+        self.send(Action::Tempo(protocol::transport::TempoPercent::new(
+            percent,
+        )?))
+    }
+
     pub fn change_song(&self, name: &str) -> Result<()> {
         song_change::validate_song_id(name)?;
         let mut stream = (self.connect)()?;

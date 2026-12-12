@@ -85,7 +85,7 @@ fn bandmate_uses_injected_connector_and_reports_bad_welcome() {
     );
     let error = figurine.run(Role::Bandmate).unwrap_err();
     assert_eq!(error.to_string(), "Invalid player identity");
-    assert_eq!(*sent.lock().unwrap(), b"HELOA\n\x02");
+    assert_eq!(*sent.lock().unwrap(), b"HELOB\n\x02");
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn player_and_buttons_work_over_fragmented_non_tcp_streams() {
     link.controller.change_song("dammit").unwrap();
     assert_eq!(
         *connector.sent.lock().unwrap(),
-        b"HELOA\n\x02PLAY1\nTSONG1\n\x06dammit"
+        b"HELOB\n\x02PLAY1\nTSONG1\n\x06dammit"
     );
 }
 
@@ -135,5 +135,5 @@ fn injected_buttons_can_play_and_repeated_exit_disconnects_only_once() {
     );
     figurine.run(Role::Bandmate).unwrap();
     assert_eq!(disconnects.load(Ordering::Relaxed), 1);
-    assert_eq!(*sent.lock().unwrap(), b"HELOA\n\x02PLAY1\nP");
+    assert_eq!(*sent.lock().unwrap(), b"HELOB\n\x02PLAY1\nP");
 }

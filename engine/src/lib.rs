@@ -21,6 +21,7 @@ pub mod presets;
 pub mod song;
 pub mod synth;
 pub mod synth_event;
+pub mod tempo;
 pub mod transport;
 mod voice;
 pub mod waveform;

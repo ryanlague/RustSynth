@@ -7,10 +7,26 @@ pub(super) struct SessionSong {
     pub(super) score: Song,
     pub(super) bytes: Vec<u8>,
     pub(super) tracks: Vec<Track>,
-    pub(super) loop_length_us: u64,
+    pub(super) tempo: rust_synth_engine::tempo::TempoMap,
 }
 
 impl SessionSong {
+    pub(super) fn loop_length_us(&self) -> u64 {
+        self.tempo.length_samples(self.score.settings, 1_000_000) as u64
+    }
+
+    pub(super) fn offset_us(&self, beat: f64) -> u64 {
+        (self
+            .tempo
+            .sample_at(beat, self.score.settings.bpm, 1_000_000) as u64)
+            .min(self.loop_length_us() - 1)
+    }
+
+    pub(super) fn beat_at(&self, offset_us: u64) -> f64 {
+        self.tempo
+            .beat_at(offset_us as f64 / 1_000_000.0, self.score.settings.bpm)
+    }
+
     pub(super) fn load(name: &str) -> Result<Self> {
         let song = crate::fetch::file_system::get_song(name)
             .map_err(|error| format!("Could not load {name}: {error}"))?;
@@ -18,7 +34,7 @@ impl SessionSong {
         if song_bytes.len() as u64 > config::MAX_PROJECT_FILE_BYTES {
             return Err("Song exceeds the size limit".into());
         }
-        let loop_length_us = song.settings.length_samples(1_000_000) as u64;
+        let tempo = rust_synth_engine::tempo::TempoMap::new(&song.tempo_changes);
         let tracks = song
             .tracks
             .iter()
@@ -42,7 +58,7 @@ impl SessionSong {
             score: song,
             bytes: song_bytes,
             tracks,
-            loop_length_us,
+            tempo,
         })
     }
 }
@@ -52,7 +68,9 @@ impl Conductor {
         if self.next_song.is_some() {
             return Err("A song change is already queued".into());
         }
-        self.next_song = Some(SessionSong::load(name)?);
+        let mut next = SessionSong::load(name)?;
+        next.tempo.set_percent(self.song.tempo.percent());
+        self.next_song = Some(next);
         log::info!("Song change queued: {name}.");
         Ok(())
     }
@@ -73,6 +91,7 @@ impl Conductor {
             let start = self.schedule_playback(Some((name, &previous)), None)?;
             self.playback = Playback::Running {
                 start_us: start,
+                offset_us: 0,
                 last_reported_cycle: 0,
             };
         } else {

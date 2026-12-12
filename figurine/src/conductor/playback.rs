@@ -1,5 +1,5 @@
 use super::{Conductor, HandoffPolicy, Result, session_song::SessionSong};
-use protocol::transport::Action;
+use protocol::transport::{Action, TempoPercent};
 use std::io;
 
 const HANDOFF_TIMEOUT_US: u64 = 5_000_000;
@@ -12,11 +12,25 @@ pub(super) enum Playback {
     },
     Running {
         start_us: u64,
+        offset_us: u64,
         last_reported_cycle: u64,
     },
 }
 
 impl Playback {
+    // A slower tempo can move the implied loop origin before device startup.
+    // Anchor the clock to an actual deadline and a position within the loop.
+    fn position_at(self, time_us: u64, song: &SessionSong) -> u64 {
+        match self {
+            Self::Held { offset_us } => offset_us,
+            Self::Running {
+                start_us,
+                offset_us,
+                ..
+            } => (time_us.saturating_sub(start_us) + offset_us) % song.loop_length_us(),
+        }
+    }
+
     pub(super) fn start_us(self) -> Option<u64> {
         match self {
             Self::Held { .. } => None,
@@ -47,6 +61,7 @@ impl Conductor {
                 )?;
                 self.queue_song(&name)
             }
+            (Action::Tempo(percent), _) => self.set_tempo(percent),
             (Action::Play, Playback::Running { .. }) => Err("Playback is already running".into()),
             (Action::Pause, Playback::Held { .. }) => {
                 Err("Playback is already paused or stopped".into())
@@ -59,19 +74,18 @@ impl Conductor {
             (Action::Play | Action::Toggle, Playback::Held { offset_us }) => {
                 self.needs_assignment = true;
                 self.prepare_until_ready()?;
-                let beat = self.beat_at_offset(offset_us);
+                let beat = self.song.beat_at(offset_us);
                 let start = self.schedule_playback(None, Some(beat))?;
                 self.playback = Playback::Running {
-                    start_us: start - offset_us,
+                    start_us: start,
+                    offset_us,
                     last_reported_cycle: 0,
                 };
                 log::info!("Play scheduled at beat {beat:.3}.");
                 Ok(())
             }
-            (Action::Pause | Action::Toggle | Action::Stop, Playback::Running { start_us, .. }) => {
-                let epoch = self.epoch;
-                self.contact_players("clock sync", |player| player.sync_clock(epoch))?;
-                let time = self.epoch.elapsed().as_micros() as u64 + SCHEDULE_LEAD_US;
+            (Action::Pause | Action::Toggle | Action::Stop, Playback::Running { .. }) => {
+                let time = self.sync_deadline()?;
                 let player_ids: Vec<_> = self
                     .players
                     .iter()
@@ -85,9 +99,9 @@ impl Conductor {
                     Ok(())
                 })?;
                 let notice = if matches!(action, Action::Pause | Action::Toggle) {
-                    let offset_us = (time - start_us) % self.song.loop_length_us;
+                    let offset_us = self.playback.position_at(time, &self.song);
                     self.playback = Playback::Held { offset_us };
-                    let beat = self.beat_at_offset(offset_us);
+                    let beat = self.song.beat_at(offset_us);
                     log::info!("Pause scheduled at beat {beat:.3}.");
                     format!("Playback paused at beat {beat:.3}.")
                 } else {
@@ -106,9 +120,52 @@ impl Conductor {
         }
     }
 
-    fn beat_at_offset(&self, offset_us: u64) -> f64 {
-        offset_us as f64 / self.song.loop_length_us as f64
-            * f64::from(self.song.score.settings.beats)
+    fn set_tempo(&mut self, percent: TempoPercent) -> Result<()> {
+        if self.song.tempo.percent() == percent.value() {
+            return Ok(());
+        }
+        if let Playback::Held { offset_us } = self.playback {
+            let beat = self.song.beat_at(offset_us);
+            self.song.tempo.set_percent(percent.value());
+            self.playback = Playback::Held {
+                offset_us: self.song.offset_us(beat),
+            };
+            log::info!("Tempo set to {}%.", percent.value());
+            return Ok(());
+        }
+
+        self.contact_players("tempo preparation", |player| player.prepare_tracks())?;
+        let time = self.sync_deadline()?;
+        let beat = self
+            .song
+            .beat_at(self.playback.position_at(time, &self.song));
+        self.schedule_part(
+            time,
+            beat,
+            percent,
+            None,
+            Some(format!(
+                "Tempo changed to {}% at beat {beat:.3}.",
+                percent.value()
+            )),
+        )?;
+        self.song.tempo.set_percent(percent.value());
+        self.playback = Playback::Running {
+            start_us: time,
+            offset_us: self.song.offset_us(beat),
+            last_reported_cycle: 0,
+        };
+        log::info!(
+            "Tempo change to {}% scheduled at beat {beat:.3}.",
+            percent.value()
+        );
+        Ok(())
+    }
+
+    fn sync_deadline(&mut self) -> Result<u64> {
+        let epoch = self.epoch;
+        self.contact_players("clock sync", |player| player.sync_clock(epoch))?;
+        Ok(self.epoch.elapsed().as_micros() as u64 + SCHEDULE_LEAD_US)
     }
 
     pub(super) fn schedule_playback(
@@ -116,19 +173,16 @@ impl Conductor {
         song_change: Option<(String, &SessionSong)>,
         start_beat: Option<f64>,
     ) -> Result<u64> {
-        let epoch = self.epoch;
-        self.contact_players("clock sync", |player| player.sync_clock(epoch))?;
-        let earliest = (self.epoch.elapsed().as_micros() as u64) + SCHEDULE_LEAD_US;
+        let earliest = self.sync_deadline()?;
         let (handoff_policy, timing_song, song_name) = match song_change {
             Some((name, outgoing)) => (HandoffPolicy::LoopBoundary, outgoing, Some(name)),
             None => (self.handoff_policy, &self.song, None),
         };
         let (time, beat) = match self.playback.start_us() {
-            Some(start) => handoff_policy.handoff(
-                &timing_song.score,
-                start,
+            Some(_) => handoff_policy.handoff(
+                timing_song,
                 earliest,
-                timing_song.loop_length_us,
+                self.playback.position_at(earliest, timing_song),
             ),
             None => (earliest, start_beat.unwrap_or_default()),
         };
@@ -137,14 +191,35 @@ impl Conductor {
             handoff_policy.label(),
             time.saturating_sub(self.epoch.elapsed().as_micros() as u64) / 1000
         );
-        self.contact_players("scheduling", |player| player.schedule(time, Some(beat)))?;
+        let notice = start_beat.map(|beat| format!("Playback started at beat {beat:.3}."));
+        self.schedule_part(
+            time,
+            beat,
+            TempoPercent::new(self.song.tempo.percent())?,
+            song_name,
+            notice,
+        )?;
+        Ok(time)
+    }
+
+    fn schedule_part(
+        &mut self,
+        time: u64,
+        beat: f64,
+        percent: TempoPercent,
+        song_name: Option<String>,
+        transport_notice: Option<String>,
+    ) -> Result<()> {
+        self.contact_players("scheduling", |player| {
+            player.schedule(time, Some((beat, percent)))
+        })?;
         self.scheduled_handoff = Some(Handoff {
             song_name,
-            transport_notice: start_beat.map(|beat| format!("Playback started at beat {beat:.3}.")),
+            transport_notice,
             time_us: time,
             player_ids: self.players.iter().map(|player| player.id).collect(),
         });
-        Ok(time)
+        Ok(())
     }
 
     pub(super) fn confirm_handoff(&mut self) -> Result<()> {
@@ -192,13 +267,14 @@ impl Conductor {
     pub(super) fn report_loop_restart(&mut self) {
         let Playback::Running {
             start_us,
+            offset_us,
             last_reported_cycle,
         } = &mut self.playback
         else {
             return;
         };
         let now = self.epoch.elapsed().as_micros() as u64;
-        let cycle = now.saturating_sub(*start_us) / self.song.loop_length_us;
+        let cycle = (now.saturating_sub(*start_us) + *offset_us) / self.song.loop_length_us();
         if cycle > *last_reported_cycle {
             *last_reported_cycle = cycle;
             log::debug!("Loop restarted at beat 0 (pass {}).", cycle + 1);

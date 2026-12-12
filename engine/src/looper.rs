@@ -81,6 +81,7 @@ pub struct RecordedEvent {
 }
 
 pub struct Looper {
+    pub(crate) tempo: crate::tempo::TempoMap,
     state: LoopState,
     settings: LoopSettings,
     position_samples: usize,
@@ -96,6 +97,7 @@ pub struct Looper {
 impl Looper {
     pub fn new(settings: LoopSettings, sample_rate: u32) -> Self {
         Self {
+            tempo: Default::default(),
             state: LoopState::Stopped,
             settings,
             position_samples: 0,
@@ -167,13 +169,13 @@ impl Looper {
         }
         self.sample_rate = sample_rate;
         self.settings = settings;
-        self.length_samples = settings.length_samples(sample_rate);
+        self.length_samples = self.tempo.length_samples(settings, sample_rate);
     }
 
     pub fn set_bpm(&mut self, bpm: f64, position: usize, sample_rate: u32) {
         self.settings.bpm = bpm;
         self.sample_rate = sample_rate;
-        self.length_samples = self.settings.length_samples(sample_rate);
+        self.length_samples = self.tempo.length_samples(self.settings, sample_rate);
         self.position_samples = position;
         // Keep the playback cursor and held notes: already played events must not retrigger.
     }
@@ -277,7 +279,11 @@ impl Looper {
     fn sample_to_beats(&self, position: usize) -> f64 {
         // The transport rounds loop length to whole samples. Clamp the last sample
         // just below the end beat if that rounding places it on the boundary.
-        (position as f64 / f64::from(self.sample_rate) * self.settings.bpm / 60.0)
+        self.tempo
+            .beat_at(
+                position as f64 / f64::from(self.sample_rate),
+                self.settings.bpm,
+            )
             .min(f64::from(self.settings.beats).next_down())
             .max(self.events.last().map_or(0.0, |e| e.position_beats))
     }
@@ -289,9 +295,9 @@ impl Looper {
 
         let recorded = self.events.get(self.next_event_idx)?;
 
-        let event_sample = (recorded.position_beats * 60.0 / self.settings.bpm
-            * f64::from(self.sample_rate))
-        .round() as usize;
+        let event_sample =
+            self.tempo
+                .sample_at(recorded.position_beats, self.settings.bpm, self.sample_rate);
         let event_sample = event_sample.min(self.length_samples - 1);
         if event_sample > self.position_samples {
             return None;

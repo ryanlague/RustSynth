@@ -31,7 +31,9 @@ pub const MAX_BPM: f64 = 300.0;
 /// Minimum number of beats in one loop.
 pub const MIN_LOOP_BEATS: u32 = 1;
 /// Maximum number of beats in one loop.
-pub const MAX_LOOP_BEATS: u32 = 64;
+pub const MAX_LOOP_BEATS: u32 = 256;
+/// Maximum number of tempo changes per song, excluding the initial BPM.
+pub const MAX_TEMPO_CHANGES: usize = 32;
 /// Lowest allowed per-synth octave shift; negative values lower the pitch.
 pub const MIN_OCTAVE_SHIFT: i8 = -3;
 /// Highest allowed per-synth octave shift; positive values raise the pitch.

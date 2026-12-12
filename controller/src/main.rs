@@ -27,6 +27,11 @@ enum Command {
     NextSong,
     /// Select the previous song in alphabetical order.
     PreviousSong,
+    /// Scale all written tempos for this session (100 restores the score).
+    Tempo {
+        #[arg(long)]
+        percent: u8,
+    },
     /// Select a saved song on the conductor.
     ChangeSong {
         #[arg(long)]
@@ -44,6 +49,7 @@ fn main() -> Result<()> {
         Command::Toggle => controller.toggle(),
         Command::NextSong => controller.next_song(),
         Command::PreviousSong => controller.previous_song(),
+        Command::Tempo { percent } => controller.tempo(percent),
         Command::ChangeSong { song } => controller.change_song(&song),
     }?;
     println!("Conductor accepted the command.");

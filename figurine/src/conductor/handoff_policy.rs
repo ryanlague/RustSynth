@@ -1,5 +1,6 @@
+use super::session_song::SessionSong;
 use clap::ValueEnum;
-use rust_synth_engine::{looper::LoopNoteEvent, song::Song};
+use rust_synth_engine::looper::LoopNoteEvent;
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub(crate) enum HandoffPolicy {
@@ -16,26 +17,19 @@ impl HandoffPolicy {
     }
 
     /// Return a clock deadline and its musical position in beats.
-    pub(crate) fn handoff(self, song: &Song, first: u64, earliest: u64, length: u64) -> (u64, f64) {
-        let elapsed = earliest - first;
-        let cycle = first + elapsed / length * length;
-        let boundary = first + elapsed.div_ceil(length) * length;
+    pub(super) fn handoff(self, song: &SessionSong, earliest: u64, position: u64) -> (u64, f64) {
+        let length = song.loop_length_us();
+        let deadline = |offset| earliest + (length + offset - position) % length;
+        let boundary = deadline(0);
         if matches!(self, Self::LoopBoundary) {
             return (boundary, 0.0);
         }
-        song.tracks
+        song.score
+            .tracks
             .iter()
             .flat_map(|track| &track.events)
             .filter(|e| matches!(e.event, LoopNoteEvent::On { .. }))
-            .map(|e| {
-                let offset = (e.position_beats / f64::from(song.settings.beats) * length as f64)
-                    .round() as u64;
-                let time = cycle + offset.min(length - 1);
-                (
-                    if time < earliest { time + length } else { time },
-                    e.position_beats,
-                )
-            })
+            .map(|e| (deadline(song.offset_us(e.position_beats)), e.position_beats))
             .min_by_key(|(time, _)| *time)
             .unwrap_or((boundary, 0.0))
     }

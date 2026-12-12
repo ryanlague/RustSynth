@@ -29,7 +29,7 @@ command may take effect later at a scheduled handoff.
 
 ## Join as a player
 
-1. Send `HELOA\n` followed by the character ID as a single byte. The current
+1. Send `HELOB\n` followed by the character ID as a single byte. The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
    7 Oriole, 8 Thrush and 9 Linnet.
 2. Read `WELCOME\n`, then a player ID and a character instance number, both

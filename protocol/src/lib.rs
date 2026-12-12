@@ -16,7 +16,7 @@ impl<T: Read + Write + Send> Connection for T {}
 pub const LOCAL_PLAYER_ID: u8 = 1;
 
 // The greeting uses one hexadecimal digit for the handshake version.
-pub const HELLO: &[u8; 6] = b"HELOA\n";
+pub const HELLO: &[u8; 6] = b"HELOB\n";
 
 fn send_hello(writer: &mut impl Write, character: u8) -> io::Result<()> {
     writer.write_all(HELLO)?;
@@ -59,8 +59,14 @@ pub enum Command {
     ReplaceSong,
     AssignTracks(Vec<u8>),
     ReadClock,
-    Schedule { time_us: u64, beat: f64 },
-    Hold { time_us: u64 },
+    Schedule {
+        time_us: u64,
+        beat: f64,
+        tempo: transport::TempoPercent,
+    },
+    Hold {
+        time_us: u64,
+    },
     ConfirmAssignment,
     EndSession,
 }
@@ -76,6 +82,7 @@ impl Command {
             b'P' => Self::Schedule {
                 time_us: read_time(reader)?,
                 beat: f64::from_bits(read_time(reader)?),
+                tempo: transport::TempoPercent::read(reader)?,
             },
             b'H' => Self::Hold {
                 time_us: read_time(reader)?,
@@ -94,10 +101,15 @@ impl Command {
                 send_tracks(writer, tracks)
             }
             Self::ReadClock => writer.write_all(b"S"),
-            Self::Schedule { time_us, beat } => {
+            Self::Schedule {
+                time_us,
+                beat,
+                tempo,
+            } => {
                 writer.write_all(b"P")?;
                 send_time(writer, *time_us)?;
-                writer.write_all(&beat.to_be_bytes())
+                writer.write_all(&beat.to_be_bytes())?;
+                writer.write_all(&[tempo.value()])
             }
             Self::Hold { time_us } => {
                 writer.write_all(b"H")?;

@@ -11,6 +11,7 @@ pub(super) struct ConnectedPlayer {
     pub name: CharacterName,
     stream: Stream,
     clock_offset_us: i128,
+    tracks: Vec<u8>,
 }
 
 impl ConnectedPlayer {
@@ -31,6 +32,7 @@ impl ConnectedPlayer {
             name,
             stream,
             clock_offset_us: 0,
+            tracks: Vec::new(),
         })
     }
 
@@ -45,7 +47,12 @@ impl ConnectedPlayer {
     }
 
     pub fn assign_tracks(&mut self, tracks: Vec<u8>) -> io::Result<()> {
-        Command::AssignTracks(tracks).write(&mut self.stream)?;
+        self.tracks = tracks;
+        self.prepare_tracks()
+    }
+
+    pub fn prepare_tracks(&mut self) -> io::Result<()> {
+        Command::AssignTracks(self.tracks.clone()).write(&mut self.stream)?;
         protocol::expect_ready(&mut self.stream)
     }
 
@@ -69,11 +76,16 @@ impl ConnectedPlayer {
         Ok(())
     }
 
-    pub fn schedule(&mut self, conductor_time: u64, beat: Option<f64>) -> io::Result<()> {
+    pub fn schedule(
+        &mut self,
+        conductor_time: u64,
+        position: Option<(f64, protocol::transport::TempoPercent)>,
+    ) -> io::Result<()> {
         let local_time = u64::try_from(i128::from(conductor_time) + self.clock_offset_us)
             .map_err(|_| io::Error::other("Scheduled time outside player clock range"))?;
-        let command = match beat {
-            Some(beat) => Command::Schedule {
+        let command = match position {
+            Some((beat, tempo)) => Command::Schedule {
+                tempo,
                 time_us: local_time,
                 beat,
             },

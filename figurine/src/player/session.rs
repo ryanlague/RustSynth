@@ -68,8 +68,13 @@ impl PlayerSession {
                     protocol::send_ready(&mut stream)?;
                 }
                 Command::ReadClock => protocol::send_time(&mut stream, player.now_us())?,
-                Command::Schedule { time_us, beat } => {
+                Command::Schedule {
+                    time_us,
+                    beat,
+                    tempo,
+                } => {
                     let mut engine = pending.take().ok_or("Missing assignment")?;
+                    engine.set_tempo_percent(tempo.value());
                     engine.start_at_beat(beat);
                     player.switch_at(time_us, Some(engine), keep_voices)?;
                     keep_voices = true;
