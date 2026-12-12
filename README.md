@@ -225,6 +225,11 @@ can center the noise near 7.9 kHz. An explicit pitch overrides the preset.
 The March kit maps 36 to kick, 38 to snare, 42 to hi-hat and 55–62 to toms.
 Studio shows the map on the instrument card.
 
+Pitched character presets have a fixed gain adjustment for each sound.
+The engine uses Linnet's piano as the level reference so changing players
+keeps the mix closer to the song's intended balance. These adjustments
+leave the saved track faders and drum kits unchanged.
+
 Linnet plays polyphonically in every pitched role. Other characters use
 polyphonic chordal voices, monophonic bass and monophonic or legato leads.
 Set `"requires_polyphony": true` on a track whose notes must sound together.

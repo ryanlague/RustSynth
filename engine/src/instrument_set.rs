@@ -17,6 +17,9 @@ pub enum PitchedPreset {
     Piano,
 }
 
+/// Waveform, envelope and gain trim in dB relative to the piano reference.
+type PitchedSound = (Waveform, Adsr, f64);
+
 impl PitchedPreset {
     pub fn name(self) -> &'static str {
         match self {
@@ -31,7 +34,7 @@ impl PitchedPreset {
         }
     }
 
-    fn sound(self, kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
+    fn sound(self, kind: InstrumentKind) -> Option<PitchedSound> {
         match self {
             Self::Standard => None,
             Self::Mellow => mellow(kind),
@@ -42,7 +45,7 @@ impl PitchedPreset {
             Self::Marimba => marimba(kind),
             Self::Piano => {
                 let piano = InstrumentKind::Piano.preset().settings;
-                Some((piano.waveform, piano.env))
+                Some((piano.waveform, piano.env, 0.0))
             }
         }
     }
@@ -201,15 +204,16 @@ impl InstrumentSet {
 
     pub fn sound(self, kind: InstrumentKind, role: TrackRole) -> SynthSettings {
         let mut sound = kind.preset().settings;
-        let variation = if let Some(voice) = self.pitched_voice(role) {
+        if let Some(voice) = self.pitched_voice(role) {
             if let Some(mode) = voice.mode {
                 sound.mode = mode;
             }
-            voice.preset.sound(kind)
-        } else {
-            self.drums.sound(kind)
-        };
-        if let Some((waveform, env)) = variation {
+            if let Some((waveform, env, trim_db)) = voice.preset.sound(kind) {
+                sound.waveform = waveform;
+                sound.env = env;
+                sound.amplitude *= 10.0_f64.powf(trim_db / 20.0);
+            }
+        } else if let Some((waveform, env)) = self.drums.sound(kind) {
             sound.waveform = waveform;
             sound.env = env;
         }
@@ -217,78 +221,90 @@ impl InstrumentSet {
     }
 }
 
-fn mellow(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn mellow(kind: InstrumentKind) -> Option<PitchedSound> {
     Some(match kind {
         InstrumentKind::Keys | InstrumentKind::Piano => {
-            (Waveform::Triangle, Adsr::new(0.02, 0.3, 0.55, 0.28))
+            (Waveform::Triangle, Adsr::new(0.02, 0.3, 0.55, 0.28), -4.0)
         }
         InstrumentKind::Pluck | InstrumentKind::Guitar => {
-            (Waveform::Sine, Adsr::new(0.004, 0.24, 0.15, 0.16))
+            (Waveform::Sine, Adsr::new(0.004, 0.24, 0.15, 0.16), -1.0)
         }
-        InstrumentKind::Bass => (Waveform::Triangle, Adsr::new(0.01, 0.2, 0.65, 0.12)),
+        InstrumentKind::Bass => (Waveform::Triangle, Adsr::new(0.01, 0.2, 0.65, 0.12), -4.0),
         InstrumentKind::Lead | InstrumentKind::LeadVoice => {
-            (Waveform::Sine, Adsr::new(0.018, 0.16, 0.72, 0.22))
+            (Waveform::Sine, Adsr::new(0.018, 0.16, 0.72, 0.22), -6.5)
         }
-        InstrumentKind::HarmonyVoice => (Waveform::Sine, Adsr::new(0.045, 0.22, 0.52, 0.26)),
+        InstrumentKind::HarmonyVoice => (Waveform::Sine, Adsr::new(0.045, 0.22, 0.52, 0.26), -5.0),
         InstrumentKind::OohVoice | InstrumentKind::Pad => {
-            (Waveform::Triangle, Adsr::new(0.22, 0.45, 0.60, 0.72))
+            (Waveform::Triangle, Adsr::new(0.22, 0.45, 0.60, 0.72), -5.5)
         }
         _ => return None,
     })
 }
 
-fn chiptune(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn chiptune(kind: InstrumentKind) -> Option<PitchedSound> {
     use InstrumentKind::*;
     Some(match kind {
-        Keys | Piano | Pluck | Guitar => (Waveform::Square, Adsr::new(0.001, 0.09, 0.16, 0.035)),
-        Lead | LeadVoice => (Waveform::Square, Adsr::new(0.002, 0.08, 0.53, 0.055)),
-        Pad | HarmonyVoice | OohVoice => (Waveform::Triangle, Adsr::new(0.016, 0.14, 0.63, 0.09)),
-        Bass => (Waveform::Triangle, Adsr::new(0.001, 0.09, 0.72, 0.04)),
+        Keys | Piano | Pluck | Guitar => {
+            (Waveform::Square, Adsr::new(0.001, 0.09, 0.16, 0.035), -2.0)
+        }
+        Lead | LeadVoice => (Waveform::Square, Adsr::new(0.002, 0.08, 0.53, 0.055), -8.0),
+        Pad | HarmonyVoice | OohVoice => {
+            (Waveform::Triangle, Adsr::new(0.016, 0.14, 0.63, 0.09), -4.0)
+        }
+        Bass => (Waveform::Triangle, Adsr::new(0.001, 0.09, 0.72, 0.04), -4.0),
         _ => return None,
     })
 }
 
-fn music_box(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn music_box(kind: InstrumentKind) -> Option<PitchedSound> {
     use InstrumentKind::*;
     Some(match kind {
-        Keys | Piano | Pluck | Guitar => (Waveform::Sine, Adsr::new(0.001, 0.55, 0.0, 0.25)),
-        Lead | LeadVoice => (Waveform::Triangle, Adsr::new(0.002, 0.7, 0.06, 0.3)),
-        Pad | HarmonyVoice | OohVoice => (Waveform::Sine, Adsr::new(0.006, 0.92, 0.12, 0.42)),
-        Bass => (Waveform::Sine, Adsr::new(0.002, 0.36, 0.1, 0.13)),
+        Keys | Piano | Pluck | Guitar => (Waveform::Sine, Adsr::new(0.001, 0.55, 0.0, 0.25), -3.5),
+        Lead | LeadVoice => (Waveform::Triangle, Adsr::new(0.002, 0.7, 0.06, 0.3), -3.0),
+        Pad | HarmonyVoice | OohVoice => (Waveform::Sine, Adsr::new(0.006, 0.92, 0.12, 0.42), -6.0),
+        Bass => (Waveform::Sine, Adsr::new(0.002, 0.36, 0.1, 0.13), -2.0),
         _ => return None,
     })
 }
 
-fn strings(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn strings(kind: InstrumentKind) -> Option<PitchedSound> {
     use InstrumentKind::*;
     Some(match kind {
-        Keys | Piano | Pluck | Guitar => (Waveform::Triangle, Adsr::new(0.008, 0.32, 0.12, 0.2)),
-        Lead | LeadVoice => (Waveform::Sawtooth, Adsr::new(0.075, 0.22, 0.72, 0.28)),
-        Pad | HarmonyVoice | OohVoice => (Waveform::Sawtooth, Adsr::new(0.18, 0.36, 0.52, 0.52)),
-        Bass => (Waveform::Sawtooth, Adsr::new(0.045, 0.24, 0.64, 0.21)),
+        Keys | Piano | Pluck | Guitar => {
+            (Waveform::Triangle, Adsr::new(0.008, 0.32, 0.12, 0.2), 0.0)
+        }
+        Lead | LeadVoice => (Waveform::Sawtooth, Adsr::new(0.075, 0.22, 0.72, 0.28), -7.0),
+        Pad | HarmonyVoice | OohVoice => {
+            (Waveform::Sawtooth, Adsr::new(0.18, 0.36, 0.52, 0.52), -7.0)
+        }
+        Bass => (Waveform::Sawtooth, Adsr::new(0.045, 0.24, 0.64, 0.21), -5.0),
         _ => return None,
     })
 }
 
-fn reed_organ(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn reed_organ(kind: InstrumentKind) -> Option<PitchedSound> {
     use InstrumentKind::*;
     Some(match kind {
-        Keys | Piano | Lead | LeadVoice => (Waveform::Square, Adsr::new(0.032, 0.12, 0.78, 0.075)),
-        HarmonyVoice | Pad => (Waveform::Triangle, Adsr::new(0.07, 0.16, 0.9, 0.14)),
-        OohVoice => (Waveform::Sine, Adsr::new(0.085, 0.16, 0.87, 0.17)),
-        Pluck | Guitar => (Waveform::Sawtooth, Adsr::new(0.012, 0.14, 0.28, 0.08)),
-        Bass => (Waveform::Sine, Adsr::new(0.024, 0.13, 0.88, 0.085)),
+        Keys | Piano | Lead | LeadVoice => {
+            (Waveform::Square, Adsr::new(0.032, 0.12, 0.78, 0.075), -11.0)
+        }
+        HarmonyVoice | Pad => (Waveform::Triangle, Adsr::new(0.07, 0.16, 0.9, 0.14), -6.5),
+        OohVoice => (Waveform::Sine, Adsr::new(0.085, 0.16, 0.87, 0.17), -8.0),
+        Pluck | Guitar => (Waveform::Sawtooth, Adsr::new(0.012, 0.14, 0.28, 0.08), -1.0),
+        Bass => (Waveform::Sine, Adsr::new(0.024, 0.13, 0.88, 0.085), -7.5),
         _ => return None,
     })
 }
 
-fn marimba(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
+fn marimba(kind: InstrumentKind) -> Option<PitchedSound> {
     use InstrumentKind::*;
     Some(match kind {
-        Keys | Piano | Lead | LeadVoice => (Waveform::Sine, Adsr::new(0.002, 0.27, 0.0, 0.085)),
-        Pluck | Guitar => (Waveform::Triangle, Adsr::new(0.001, 0.15, 0.0, 0.052)),
-        Pad | HarmonyVoice | OohVoice => (Waveform::Sine, Adsr::new(0.005, 0.43, 0.0, 0.13)),
-        Bass => (Waveform::Triangle, Adsr::new(0.003, 0.34, 0.0, 0.105)),
+        Keys | Piano | Lead | LeadVoice => {
+            (Waveform::Sine, Adsr::new(0.002, 0.27, 0.0, 0.085), -0.5)
+        }
+        Pluck | Guitar => (Waveform::Triangle, Adsr::new(0.001, 0.15, 0.0, 0.052), 3.0),
+        Pad | HarmonyVoice | OohVoice => (Waveform::Sine, Adsr::new(0.005, 0.43, 0.0, 0.13), -2.5),
+        Bass => (Waveform::Triangle, Adsr::new(0.003, 0.34, 0.0, 0.105), 0.5),
         _ => return None,
     })
 }
@@ -296,6 +312,52 @@ fn marimba(kind: InstrumentKind) -> Option<(Waveform, Adsr)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Play short and sustained notes, including their release tails. Count some
+    // extra energy above roughly 1.2 kHz so bright harmonics affect the trim.
+    fn reference_energy(preset: PitchedPreset, kind: InstrumentKind) -> f64 {
+        let sound = InstrumentSet::default()
+            .with_pitched_preset(preset)
+            .sound(kind, TrackRole::for_instrument(kind));
+        let rate = 48_000;
+        let mut energy = 0.0;
+        for (pitch, duration_ms) in [(60, 250), (64, 500), (57, 750), (67, 1000)] {
+            let mut synth = crate::synth::Synth::new(1, sound.waveform, sound.mode);
+            synth.set_envelope(sound.env);
+            let octaves = f64::from(pitch - 69) / 12.0 + f64::from(sound.octave_shift);
+            synth.note_on(1, 440.0 * 2.0_f64.powf(octaves), sound.amplitude, 1.0, rate);
+            let mut low = 0.0;
+            let held = duration_ms * rate / 1000;
+            for frame in 0..held + rate * 3 / 4 {
+                if frame == held {
+                    synth.note_off(1, 1.0, rate);
+                }
+                let sample = synth.next_sample(rate);
+                low += 0.15 * (sample - low);
+                energy += sample * sample + 4.0 * (sample - low).powi(2);
+            }
+        }
+        energy
+    }
+
+    #[test]
+    fn pitched_sounds_stay_within_two_db_of_the_piano_reference() {
+        use InstrumentKind::*;
+        for kind in [Keys, Guitar, LeadVoice, HarmonyVoice, Pad, OohVoice, Bass] {
+            let reference = reference_energy(PitchedPreset::Piano, kind);
+            for preset in [
+                PitchedPreset::Mellow,
+                PitchedPreset::Strings,
+                PitchedPreset::Chiptune,
+                PitchedPreset::MusicBox,
+                PitchedPreset::ReedOrgan,
+                PitchedPreset::Marimba,
+            ] {
+                let db = 10.0 * (reference_energy(preset, kind) / reference).log10();
+                assert!(db.abs() <= 2.0, "{preset:?} {kind:?} differs by {db:.1} dB");
+            }
+        }
+    }
 
     #[test]
     fn arrangement_roles_can_share_a_timbre_with_different_voice_modes() {
