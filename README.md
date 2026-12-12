@@ -369,7 +369,7 @@ Give featured parts distinct priorities to specify the order.
 | `dreidel` | 5 | Melody, lower harmony, plucked octave |
 | `frere_jacques` | 4 | Four canon voices in entry order |
 | `fur_elise` | 6 | Melody II, Melody I, harmony |
-| `hey_jude` | 6 | Lead, lower harmony, upper harmony |
+| `hey_jude` | 7 | Lead, lower harmony, upper harmony |
 | `night_drive` | 8 | Lead call, answer, synth bass |
 | `ode_to_joy` | 6 | Ode call, answer, bass |
 | `paper_lanterns` | 8 | Lantern call, answer, soft harmony |
@@ -785,8 +785,9 @@ Both default to zero, accept up to `MAX_AUDIO_DELAY_MS` (500 ms), and save with
 the mixer profile.
 
 Use two buses to the MacBook for immediate live monitoring and delayed recorded
-playback. The `hey_jude` mixer profile keeps tracks 1–2 on its two TV Bluetooth speakers, sends
-tracks 3–6 to **Recorded MacBook**, and live synths to **Live MacBook**. All saved delays currently default to zero.
+playback. The `hey_jude` mixer profile routes tracks 2 and 4 to TV Left,
+3 and 5 to TV Right, and 1, 6 and 7 to **Recorded MacBook**. The drum kit
+plays on track 7. Live synths use **Live MacBook**. All saved delays currently default to zero.
 
 Delay buffers are allocated before rendering, at the engine sample rate, only
 for nonzero delays. Delay or routing edits can clear queued audio briefly;

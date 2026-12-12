@@ -151,7 +151,7 @@ fn every_character_can_sound_the_first_note_of_each_part() {
 #[test]
 fn filtered_hats_are_audible_in_every_arrangement_that_uses_them() {
     use rust_synth_engine::{live_engine::LoopMonitor, looper::LoopNoteEvent};
-    for name in ["night_drive", "dammit", "dreidel"] {
+    for name in ["night_drive", "dammit", "dreidel", "hey_jude"] {
         let mut song = read_song(name);
         let kit = song
             .tracks
