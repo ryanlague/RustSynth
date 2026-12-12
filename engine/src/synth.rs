@@ -23,7 +23,58 @@ struct LiveNote {
     voice_index: usize,
 }
 
+/// One spare oscillator lets a mono note finish without delaying its replacement.
+struct RetriggerFade {
+    outgoing: Voice,
+    remaining: u32,
+    length: u32,
+    last_mix: f64,
+    interrupted: Option<f64>,
+}
+
+impl RetriggerFade {
+    const DURATION_SEC: f64 = 0.004;
+
+    fn new(waveform: Waveform) -> Self {
+        Self {
+            outgoing: Voice::new(0.0, 0.0, waveform),
+            remaining: 0,
+            length: 0,
+            last_mix: 0.0,
+            interrupted: None,
+        }
+    }
+
+    fn begin(&mut self, voice: &mut Voice, sample_rate: u32) {
+        if !voice.has_started() {
+            return;
+        }
+        // A second interruption within 4 ms starts from the last audible mix.
+        // This bounds the cost even when several keys arrive almost together.
+        self.interrupted = (self.remaining > 0).then_some(self.last_mix);
+        if self.interrupted.is_none() {
+            std::mem::swap(voice, &mut self.outgoing);
+            voice.set_waveform(self.outgoing.waveform());
+        }
+        self.length = (f64::from(sample_rate) * Self::DURATION_SEC)
+            .round()
+            .max(1.0) as u32;
+        self.remaining = self.length;
+    }
+
+    fn blend(&mut self, incoming: f64, sample_rate: u32) -> f64 {
+        let weight = f64::from(self.remaining) / f64::from(self.length);
+        self.remaining -= 1;
+        let outgoing = self
+            .interrupted
+            .unwrap_or_else(|| self.outgoing.next_sample(sample_rate));
+        self.last_mix = outgoing * weight + incoming * (1.0 - weight);
+        self.last_mix
+    }
+}
+
 pub struct Synth {
+    fade: RetriggerFade,
     voices: Vec<Voice>,
     next_voice: usize,
     mode: VoiceMode,
@@ -46,6 +97,7 @@ impl Synth {
         }
 
         Self {
+            fade: RetriggerFade::new(waveform),
             voices,
             next_voice: 0,
             mode,
@@ -84,7 +136,7 @@ impl Synth {
     }
 
     pub fn is_active(&self) -> bool {
-        self.voices.iter().any(|voice| voice.active)
+        self.fade.remaining > 0 || self.voices.iter().any(|voice| voice.active)
     }
 
     pub fn envelope(&self) -> Adsr {
@@ -116,6 +168,14 @@ impl Synth {
         }
     }
 
+    fn prepare_voice(&mut self, index: usize, keep_envelope: bool, sample_rate: u32) -> &mut Voice {
+        let voice = &mut self.voices[index];
+        if self.mode != VoiceMode::Polyphonic && !keep_envelope {
+            self.fade.begin(voice, sample_rate);
+        }
+        voice
+    }
+
     pub fn play_note(&mut self, note: &Note, global_amplitude: f64, sample_rate: u32) {
         if !self.validate_audio(note.frequency, sample_rate) {
             return;
@@ -129,7 +189,7 @@ impl Synth {
             VoiceMode::Polyphonic => {}
         }
         let voice_idx = self.allocate_voice();
-        let voice = &mut self.voices[voice_idx];
+        let voice = self.prepare_voice(voice_idx, keep_envelope, sample_rate);
 
         if keep_envelope {
             voice.transition(note, global_amplitude, sample_rate)
@@ -209,8 +269,9 @@ impl Synth {
                 .retain(|held| held.voice_index != voice_index);
         }
 
-        let voice = &mut self.voices[voice_index];
-        voice.set_waveform(sound.map_or(self.waveform, |(waveform, _)| waveform));
+        let waveform = sound.map_or(self.waveform, |(waveform, _)| waveform);
+        let voice = self.prepare_voice(voice_index, keep_envelope, sample_rate);
+        voice.set_waveform(waveform);
 
         if keep_envelope {
             voice.transition_held(&note, global_amplitude, sample_rate);
@@ -247,6 +308,7 @@ impl Synth {
                     if matches!(self.mode, VoiceMode::Legato) {
                         voice.transition_held(&held.note, global_amplitude, sample_rate);
                     } else {
+                        self.fade.begin(voice, sample_rate);
                         voice.start_held(&held.note, global_amplitude);
                     }
                 } else {
@@ -260,10 +322,12 @@ impl Synth {
     pub fn audio_error(&self) -> Option<crate::audio_error::AudioError> {
         self.audio_error
             .or_else(|| self.voices.iter().find_map(|voice| voice.audio_error))
+            .or(self.fade.outgoing.audio_error)
     }
 
     pub fn clear_audio_error(&mut self) {
         self.audio_error = None;
+        self.fade.outgoing.audio_error = None;
         for voice in &mut self.voices {
             voice.audio_error = None;
         }
@@ -321,6 +385,7 @@ impl Synth {
                     self.voices[0].transition(&resumed_note, global_amplitude, sample_rate)
                 }
                 VoiceMode::Monophonic => {
+                    self.fade.begin(&mut self.voices[0], sample_rate);
                     self.voices[0].start(&resumed_note, global_amplitude);
                 }
                 VoiceMode::Polyphonic => {}
@@ -333,9 +398,12 @@ impl Synth {
             self.audio_error = Some(crate::audio_error::AudioError::InvalidSampleRate);
             return 0.0;
         }
-        let mut mixed_sample = 0.0;
-
-        for voice in &mut self.voices {
+        let (first, rest) = self.voices.split_first_mut().expect("at least one voice");
+        let mut mixed_sample = first.next_sample(sample_rate);
+        if self.fade.remaining > 0 {
+            mixed_sample = self.fade.blend(mixed_sample, sample_rate);
+        }
+        for voice in rest {
             mixed_sample += voice.next_sample(sample_rate);
         }
         mixed_sample
@@ -450,11 +518,71 @@ mod tests {
         assert!(!synth.voices[0].active);
     }
 
+    // At 1 kHz the four fade samples have exact quarter-step weights.
+    fn check_handoff(synth: &mut Synth, expected: &mut Voice, note: &Note, samples: usize) {
+        if synth.mode == VoiceMode::Legato {
+            expected.transition_held(note, 0.25, 1_000);
+        } else {
+            let mut old = std::mem::replace(expected, Voice::new(0.0, 0.0, Waveform::Sine));
+            expected.start_held(note, 0.25);
+            for weight in [1.0, 0.75, 0.5, 0.25] {
+                let mixed =
+                    old.next_sample(1_000) * weight + expected.next_sample(1_000) * (1.0 - weight);
+                assert_eq!(synth.next_sample(1_000), mixed);
+            }
+        }
+        let elapsed = if synth.mode == VoiceMode::Legato {
+            0
+        } else {
+            4
+        };
+        for _ in elapsed..samples {
+            assert_eq!(synth.next_sample(1_000), expected.next_sample(1_000));
+        }
+    }
+
+    #[test]
+    fn interrupted_release_fades_at_the_device_sample_rate() {
+        for rate in [44_100, 48_000, 96_000] {
+            for mode in [VoiceMode::Monophonic, VoiceMode::Legato] {
+                let mut synth = Synth::new(1, Waveform::Square, mode);
+                synth.set_envelope(Adsr::new(0.0, 0.0, 1.0, 0.2));
+                synth.note_on(1, 40.0, 1.0, 1.0, rate);
+                synth.next_sample(rate);
+                synth.note_off(1, 1.0, rate);
+                synth.next_sample(rate);
+                synth.note_on(2, 60.0, 0.0, 1.0, rate);
+                let frames = (f64::from(rate) * 0.004).round() as usize;
+                let mut previous = 1.0;
+                for _ in 0..frames {
+                    let level = synth.next_sample(rate).abs();
+                    assert!(level > 0.0 && level <= previous && previous - level < 0.01);
+                    previous = level;
+                }
+                assert_eq!(synth.next_sample(rate), 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn rapid_retriggers_continue_from_the_audible_mix() {
+        let mut synth = Synth::new(1, Waveform::Square, VoiceMode::Monophonic);
+        synth.set_envelope(Adsr::new(0.0, 0.0, 1.0, 0.1));
+        synth.note_on(1, 100.0, 1.0, 1.0, 48_000);
+        synth.next_sample(48_000);
+        synth.note_on(2, 100.0, 0.2, 1.0, 48_000);
+        for _ in 0..96 {
+            synth.next_sample(48_000);
+        }
+        let before = synth.next_sample(48_000);
+        synth.note_on(3, 100.0, 0.4, 1.0, 48_000);
+        assert_eq!(synth.next_sample(48_000), before);
+    }
+
     #[test]
     fn mono_and_legato_return_to_the_previous_held_note() {
         let notes = demo_1();
         for mode in [VoiceMode::Monophonic, VoiceMode::Legato] {
-            let legato = matches!(mode, VoiceMode::Legato);
             let mut synth = Synth::new(2, Waveform::Sine, mode);
             let mut expected = Voice::new(0.0, 0.0, Waveform::Sine);
             synth.note_on(1, notes[0].frequency, notes[0].amplitude, 0.25, 1_000);
@@ -463,23 +591,9 @@ mod tests {
                 assert_eq!(synth.next_sample(1_000), expected.next_sample(1_000));
             }
             synth.note_on(2, notes[1].frequency, notes[1].amplitude, 0.25, 1_000);
-            if legato {
-                expected.transition_held(&notes[1], 0.25, 1_000);
-            } else {
-                expected.start_held(&notes[1], 0.25);
-            }
-            for _ in 0..53 {
-                assert_eq!(synth.next_sample(1_000), expected.next_sample(1_000));
-            }
+            check_handoff(&mut synth, &mut expected, &notes[1], 53);
             synth.note_off(2, 0.25, 1_000);
-            if legato {
-                expected.transition_held(&notes[0], 0.25, 1_000);
-            } else {
-                expected.start_held(&notes[0], 0.25);
-            }
-            for _ in 0..100 {
-                assert_eq!(synth.next_sample(1_000), expected.next_sample(1_000));
-            }
+            check_handoff(&mut synth, &mut expected, &notes[0], 100);
             assert_eq!(synth.live_notes.len(), 1);
             assert_eq!(synth.live_notes[0].id, 1);
         }
@@ -569,7 +683,6 @@ mod tests {
     #[test]
     fn returning_mono_notes_and_connected_legato_keep_their_envelopes() {
         for mode in [VoiceMode::Monophonic, VoiceMode::Legato] {
-            let legato = matches!(mode, VoiceMode::Legato);
             let mut synth = Synth::new(1, Waveform::Sine, mode);
             let mut first = demo_1().remove(0);
             first.env = synth.envelope();
@@ -584,23 +697,9 @@ mod tests {
             second.env = Adsr::new(0.4, 0.2, 0.1, 0.5);
             synth.set_envelope(second.env);
             synth.note_on(2, second.frequency, second.amplitude, 0.25, 1_000);
-            if legato {
-                expected.transition_held(&second, 0.25, 1_000);
-            } else {
-                expected.start_held(&second, 0.25);
-            }
-            for _ in 0..53 {
-                assert_eq!(synth.next_sample(1_000), expected.next_sample(1_000));
-            }
+            check_handoff(&mut synth, &mut expected, &second, 53);
             synth.note_off(2, 0.25, 1_000);
-            if legato {
-                expected.transition_held(&first, 0.25, 1_000);
-            } else {
-                expected.start_held(&first, 0.25);
-            }
-            for _ in 0..100 {
-                assert_eq!(synth.next_sample(1_000), expected.next_sample(1_000));
-            }
+            check_handoff(&mut synth, &mut expected, &first, 100);
         }
     }
 

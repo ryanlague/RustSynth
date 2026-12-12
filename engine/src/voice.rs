@@ -33,6 +33,14 @@ impl Voice {
         }
     }
 
+    pub(crate) fn has_started(&self) -> bool {
+        self.active && self.elapsed_samples > 0
+    }
+
+    pub(crate) fn waveform(&self) -> Waveform {
+        self.waveform
+    }
+
     pub(crate) fn set_waveform(&mut self, waveform: Waveform) {
         if self.waveform != waveform {
             self.noise.reset_filter();
