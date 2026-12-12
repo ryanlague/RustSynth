@@ -225,7 +225,8 @@ can center the noise near 7.9 kHz. An explicit pitch overrides the preset.
 The March kit maps 36 to kick, 38 to snare, 42 to hi-hat and 55–62 to toms.
 Studio shows the map on the instrument card.
 
-Linnet plays polyphonically in every pitched role. Other characters use
+Linnet and Thrush play polyphonically in every pitched role. This lets
+Thrush's mellow lead and bass fade out under the next note. Other characters use
 polyphonic chordal voices, monophonic bass and monophonic or legato leads.
 Set `"requires_polyphony": true` on a track whose notes must sound together.
 It keeps the chosen role and timbre while allowing simultaneous notes.

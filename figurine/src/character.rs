@@ -98,9 +98,9 @@ const BIRDS: [CharacterDefaults; 9] = [
     CharacterDefaults::new(
         "Thrush",
         Family::Strings,
-        PitchedVoice::new(Mellow, Monophonic),
+        PitchedVoice::new(Mellow, Polyphonic),
         PitchedVoice::new(Strings, Polyphonic),
-        PitchedVoice::new(Mellow, Monophonic),
+        PitchedVoice::new(Mellow, Polyphonic),
         DrumKit::Soft,
     ),
     CharacterDefaults::new(
@@ -187,6 +187,38 @@ impl fmt::Display for CharacterName {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thrush_keeps_release_tails_between_quick_notes() {
+        use rust_synth_engine::{
+            instrument_type::TrackRole, presets::InstrumentKind, synth::Synth,
+        };
+
+        let thrush: Character = "Thrush".parse().unwrap();
+        let rate = 48_000;
+        for (kind, role, hz) in [
+            (InstrumentKind::Lead, TrackRole::Lead, 440.0),
+            (InstrumentKind::Bass, TrackRole::Bass, 110.0),
+        ] {
+            let sound = thrush.instruments().sound(kind, role);
+            let mut synth = Synth::new(2, sound.waveform, sound.mode);
+            synth.set_envelope(sound.env);
+            synth.note_on(1, hz, 1.0, 1.0, rate);
+            for _ in 0..rate / 10 {
+                synth.next_sample(rate);
+            }
+            synth.note_off(1, 1.0, rate);
+            for _ in 0..rate / 50 {
+                synth.next_sample(rate);
+            }
+            let before = synth.next_sample(rate);
+            synth.note_on(2, hz * 1.5, 1.0, 1.0, rate);
+            let jump = (synth.next_sample(rate) - before).abs();
+            // Even a full-scale 440 Hz sine moves less than 0.06 per sample here.
+            assert!(before.abs() > 0.1, "expected an audible {role:?} tail");
+            assert!(jump < 0.07, "{role:?} jumped by {jump}");
+        }
+    }
 
     #[test]
     fn rejects_unknown_character_ids() {
