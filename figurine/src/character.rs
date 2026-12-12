@@ -98,9 +98,9 @@ const BIRDS: [CharacterDefaults; 9] = [
     CharacterDefaults::new(
         "Thrush",
         Family::Strings,
-        PitchedVoice::new(Mellow, Polyphonic),
+        PitchedVoice::new(Mellow, Monophonic),
         PitchedVoice::new(Strings, Polyphonic),
-        PitchedVoice::new(Mellow, Polyphonic),
+        PitchedVoice::new(Mellow, Monophonic),
         DrumKit::Soft,
     ),
     CharacterDefaults::new(
@@ -189,7 +189,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn thrush_keeps_release_tails_between_quick_notes() {
+    fn thrush_retriggers_monophonic_lead_and_bass_smoothly() {
         use rust_synth_engine::{
             instrument_type::TrackRole, presets::InstrumentKind, synth::Synth,
         };
@@ -201,7 +201,8 @@ mod tests {
             (InstrumentKind::Bass, TrackRole::Bass, 110.0),
         ] {
             let sound = thrush.instruments().sound(kind, role);
-            let mut synth = Synth::new(2, sound.waveform, sound.mode);
+            assert_eq!(sound.mode, Monophonic);
+            let mut synth = Synth::new(1, sound.waveform, sound.mode);
             synth.set_envelope(sound.env);
             synth.note_on(1, hz, 1.0, 1.0, rate);
             for _ in 0..rate / 10 {
