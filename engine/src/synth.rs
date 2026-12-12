@@ -33,7 +33,7 @@ struct RetriggerFade {
 }
 
 impl RetriggerFade {
-    const DURATION_SEC: f64 = 0.004;
+    const DURATION_SEC: f64 = 0.020;
 
     fn new(waveform: Waveform) -> Self {
         Self {
@@ -49,7 +49,7 @@ impl RetriggerFade {
         if !voice.has_started() {
             return;
         }
-        // A second interruption within 4 ms starts from the last audible mix.
+        // A second interruption during the fade starts from the last audible mix.
         // This bounds the cost even when several keys arrive almost together.
         self.interrupted = (self.remaining > 0).then_some(self.last_mix);
         if self.interrupted.is_none() {
@@ -518,24 +518,27 @@ mod tests {
         assert!(!synth.voices[0].active);
     }
 
-    // At 1 kHz the four fade samples have exact quarter-step weights.
-    fn check_handoff(synth: &mut Synth, expected: &mut Voice, note: &Note, samples: usize) {
+    fn expected_fade_frames(rate: u32) -> u32 {
+        (f64::from(rate) * RetriggerFade::DURATION_SEC)
+            .round()
+            .max(1.0) as u32
+    }
+
+    fn check_handoff(synth: &mut Synth, expected: &mut Voice, note: &Note, samples: u32) {
+        let mut elapsed = 0;
         if synth.mode == VoiceMode::Legato {
             expected.transition_held(note, 0.25, 1_000);
         } else {
             let mut old = std::mem::replace(expected, Voice::new(0.0, 0.0, Waveform::Sine));
             expected.start_held(note, 0.25);
-            for weight in [1.0, 0.75, 0.5, 0.25] {
+            elapsed = expected_fade_frames(1_000);
+            for remaining in (1..=elapsed).rev() {
+                let weight = f64::from(remaining) / f64::from(elapsed);
                 let mixed =
                     old.next_sample(1_000) * weight + expected.next_sample(1_000) * (1.0 - weight);
                 assert_eq!(synth.next_sample(1_000), mixed);
             }
         }
-        let elapsed = if synth.mode == VoiceMode::Legato {
-            0
-        } else {
-            4
-        };
         for _ in elapsed..samples {
             assert_eq!(synth.next_sample(1_000), expected.next_sample(1_000));
         }
@@ -546,18 +549,20 @@ mod tests {
         for rate in [44_100, 48_000, 96_000] {
             for mode in [VoiceMode::Monophonic, VoiceMode::Legato] {
                 let mut synth = Synth::new(1, Waveform::Square, mode);
-                synth.set_envelope(Adsr::new(0.0, 0.0, 1.0, 0.2));
+                let release_sec = 0.2;
+                synth.set_envelope(Adsr::new(0.0, 0.0, 1.0, release_sec));
                 synth.note_on(1, 40.0, 1.0, 1.0, rate);
                 synth.next_sample(rate);
                 synth.note_off(1, 1.0, rate);
                 synth.next_sample(rate);
                 synth.note_on(2, 60.0, 0.0, 1.0, rate);
-                let frames = (f64::from(rate) * 0.004).round() as usize;
-                let mut previous = 1.0;
-                for _ in 0..frames {
+                let frames = expected_fade_frames(rate);
+                for frame in 0..frames {
+                    // The outgoing note was released one sample before the fade.
+                    let release = 1.0 - f64::from(frame + 1) / (release_sec * f64::from(rate));
+                    let weight = 1.0 - f64::from(frame) / f64::from(frames);
                     let level = synth.next_sample(rate).abs();
-                    assert!(level > 0.0 && level <= previous && previous - level < 0.01);
-                    previous = level;
+                    assert!((level - release.max(0.0) * weight).abs() < 1e-12);
                 }
                 assert_eq!(synth.next_sample(rate), 0.0);
             }
@@ -571,7 +576,7 @@ mod tests {
         synth.note_on(1, 100.0, 1.0, 1.0, 48_000);
         synth.next_sample(48_000);
         synth.note_on(2, 100.0, 0.2, 1.0, 48_000);
-        for _ in 0..96 {
+        for _ in 0..expected_fade_frames(48_000) / 2 {
             synth.next_sample(48_000);
         }
         let before = synth.next_sample(48_000);
