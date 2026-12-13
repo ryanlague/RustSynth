@@ -82,10 +82,6 @@ impl Figurine {
         result
     }
 
-    fn shutdown_requested(&self) -> bool {
-        self.shutdown_requested.load(Ordering::Acquire)
-    }
-
     fn start_input(
         &mut self,
         controller: Controller,
@@ -93,6 +89,10 @@ impl Figurine {
     ) -> std::io::Result<()> {
         let exit = self.exit_callback(disconnect);
         self.input.start(controller, exit)
+    }
+
+    fn shutdown_requested(&self) -> bool {
+        self.shutdown_requested.load(Ordering::Acquire)
     }
 
     fn exit_callback(&self, disconnect: Option<DisconnectCallback>) -> ExitCallback {
