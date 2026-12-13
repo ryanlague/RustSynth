@@ -2901,6 +2901,7 @@ dependencies = [
  "eframe",
  "hound",
  "rust_synth_engine",
+ "serde",
  "serde_json",
 ]
 

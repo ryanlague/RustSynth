@@ -153,6 +153,10 @@ impl Designer {
             });
             ui.weak("Save a sound to reuse it in other songs or characters.");
         });
+        self.controls(ui, patch, action);
+        Ok(())
+    }
+    pub fn controls(&mut self, ui: &mut egui::Ui, patch: &mut SynthSettings, action: &mut Action) {
         ui.columns(2, |cols| {
             panel(&mut cols[0], "Oscillator", |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -291,7 +295,6 @@ impl Designer {
                 }
             });
         });
-        Ok(())
     }
 }
 fn energy(settings: SynthSettings, key: u8, duration: f64) -> f64 {

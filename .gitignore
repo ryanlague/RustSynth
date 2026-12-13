@@ -4,3 +4,4 @@
 
 *.json.bak
 *.json.tmp
+/.studio/

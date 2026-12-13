@@ -18,7 +18,7 @@ impl Default for CharacterDesigner {
     }
 }
 
-fn voice(ui: &mut egui::Ui, v: &mut PitchedVoice, patches: &storage::sounds::Patches) {
+pub(super) fn voice(ui: &mut egui::Ui, v: &mut PitchedVoice, patches: &storage::sounds::Patches) {
     let label = v.patch.map_or(v.preset.name(), |s| {
         patches
             .iter()
@@ -81,14 +81,18 @@ impl CharacterDesigner {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
+        edited_kit: Option<&rust_synth_engine::instrument_set::KitFile>,
         patches: &storage::sounds::Patches,
         player: usize,
         action: &mut Action,
     ) {
         let member = &mut self.profile;
-        let before = member.clone();
+        let before = (member.family, member.instruments);
         ui.horizontal_wrapped(|ui| {
             ui.heading(&member.name);
+            if ui.button("Edit song").clicked() {
+                *action = Action::EditSong;
+            }
             if ui.button(format!("Use on Player {player}")).clicked() {
                 *action = Action::ApplyCharacter;
             }
@@ -102,7 +106,7 @@ impl CharacterDesigner {
             });
         });
         let set = &mut member.instruments;
-        panel(ui, "Pitched instruments", |ui| {
+        panel(ui, "Character sounds", |ui| {
             for (title, role, kind, pitch) in [
                 ("Lead", TrackRole::Lead, InstrumentKind::LeadVoice, 69),
                 ("Chords", TrackRole::Chordal, InstrumentKind::Keys, 60),
@@ -120,13 +124,21 @@ impl CharacterDesigner {
                             _ => unreachable!(),
                         };
                         voice(ui, v, patches);
+                        if ui.button(format!("Edit {title}")).clicked() {
+                            *action = Action::EditVoice(role);
+                        }
                     })
                 });
             }
         });
         panel(ui, "Drums", |ui| {
             ui.horizontal_wrapped(|ui| {
-                kit_picker(ui, &mut set.drums);
+                ui.add_enabled_ui(edited_kit.is_none(), |ui| kit_picker(ui, &mut set.drums))
+                    .response
+                    .on_disabled_hover_text("Save or reset your kit edits before switching kits");
+                if ui.button("Edit kit").clicked() {
+                    *action = Action::EditKit;
+                }
                 for (kind, pitch) in [
                     (InstrumentKind::Kick, 36),
                     (InstrumentKind::Snare, 38),
@@ -135,8 +147,14 @@ impl CharacterDesigner {
                 ] {
                     if ui.button(format!("▶ {}", kind.preset().name)).clicked() {
                         *action = Action::Note(
-                            set.sound(kind, TrackRole::Percussion),
-                            set.drums.default_pitch(kind, pitch),
+                            edited_kit.map_or_else(
+                                || set.sound(kind, TrackRole::Percussion),
+                                |k| k.sounds[&kind],
+                            ),
+                            edited_kit.map_or_else(
+                                || set.drums.default_pitch(kind, pitch),
+                                |k| k.pitches.get(&kind).copied().unwrap_or(pitch),
+                            ),
                             1.,
                             0.3,
                         );
@@ -144,7 +162,7 @@ impl CharacterDesigner {
                 }
             });
         });
-        if before != *member && matches!(action, Action::None) {
+        if before != (member.family, member.instruments) && matches!(action, Action::None) {
             *action = Action::Stop;
         }
     }

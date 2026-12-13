@@ -21,7 +21,7 @@ fn range(key: u8, kind: InstrumentKind) -> DrumRange {
     }
 }
 impl Drums {
-    fn add_track(song: &mut Song, map: Vec<DrumRange>) -> Result<u8, String> {
+    pub(super) fn add_track(song: &mut Song, map: Vec<DrumRange>) -> Result<u8, String> {
         let id = (1..=255)
             .find(|id| song.instrument(*id).is_none())
             .ok_or("No free instrument IDs")?;
@@ -126,9 +126,41 @@ impl Drums {
             ui.label("Audition kit");
             kit_picker(ui, audition);
         });
-        ui.weak("Inclusive MIDI ranges trigger a drum. Fixed sets its playback pitch. The kit affects Studio previews. Band players use their own kits.");
+        ui.weak("Inclusive MIDI ranges trigger a drum. Fixed sets its playback pitch. Hit uses this audition kit. Song playback uses the character’s kit.");
+        let set = InstrumentSet {
+            drums: *audition,
+            ..Default::default()
+        };
+        Self::mapping(
+            ui,
+            &mut kit.drum_map,
+            |kind, key| {
+                (
+                    set.sound(kind, TrackRole::Percussion),
+                    audition.default_pitch(kind, key),
+                )
+            },
+            action,
+        )
+    }
+
+    pub fn mapping(
+        ui: &mut egui::Ui,
+        map: &mut Vec<DrumRange>,
+        resolve: impl Fn(InstrumentKind, u8) -> (SynthSettings, u8),
+        action: &mut Action,
+    ) -> Result<(), String> {
+        let hit = |r: DrumRange, key| {
+            let (patch, pitch) = resolve(r.kind, key);
+            Action::Note(
+                patch,
+                r.play_pitch.unwrap_or(pitch),
+                f64::from(r.gain) * Velocity::default().gain(),
+                0.3,
+            )
+        };
         let mut delete = None;
-        let removable = kit.drum_map.len() > 1;
+        let removable = map.len() > 1;
         egui::ScrollArea::horizontal()
             .id_salt("drum-grid")
             .show(ui, |ui| {
@@ -149,7 +181,7 @@ impl Drums {
                             ui.strong(title);
                         }
                         ui.end_row();
-                        for (i, r) in kit.drum_map.iter_mut().enumerate() {
+                        for (i, r) in map.iter_mut().enumerate() {
                             ui.push_id(i, |ui| {
                                 ui.add(egui::DragValue::new(&mut r.first).range(0..=127))
                             });
@@ -169,8 +201,7 @@ impl Drums {
                                 });
                             let mut fixed = r.play_pitch.is_some();
                             if ui.checkbox(&mut fixed, "").changed() {
-                                r.play_pitch =
-                                    fixed.then(|| audition.default_pitch(r.kind, r.first));
+                                r.play_pitch = fixed.then(|| resolve(r.kind, r.first).1);
                             }
                             if let Some(p) = &mut r.play_pitch {
                                 ui.add(egui::DragValue::new(p).range(0..=127));
@@ -179,7 +210,7 @@ impl Drums {
                             }
                             ui.add(egui::Slider::new(&mut r.gain, 0.0..=1.0).max_decimals(2));
                             if ui.button("▶ Hit").clicked() {
-                                *action = hit(*audition, *r, r.first, Velocity::default());
+                                *action = hit(*r, r.first);
                             }
                             if ui
                                 .add_enabled(removable, egui::Button::new("Remove"))
@@ -192,18 +223,18 @@ impl Drums {
                     });
             });
         if let Some(i) = delete {
-            kit.drum_map.remove(i);
+            map.remove(i);
         }
         if ui.button("+ Mapping").clicked() {
             let key = (36..=127)
                 .chain(0..36)
-                .find(|p| !kit.drum_map.iter().any(|r| (r.first..=r.last).contains(p)))
+                .find(|p| !map.iter().any(|r| (r.first..=r.last).contains(p)))
                 .ok_or("All MIDI keys are mapped")?;
-            kit.drum_map.push(range(key, kit.kind));
+            map.push(range(key, InstrumentKind::Kick));
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            for r in &kit.drum_map {
+            for r in map.iter() {
                 for key in r.first..=r.last {
                     if ui
                         .add_sized(
@@ -217,7 +248,7 @@ impl Drums {
                         )
                         .clicked()
                     {
-                        *action = hit(*audition, *r, key, Velocity::default());
+                        *action = hit(*r, key);
                     }
                 }
             }
@@ -225,15 +256,17 @@ impl Drums {
         Ok(())
     }
 }
-pub(super) fn hit(kit: DrumKit, r: DrumRange, pitch: u8, velocity: Velocity) -> Action {
-    let set = InstrumentSet {
-        drums: kit,
-        ..Default::default()
-    };
+pub(super) fn hit(
+    kit: &rust_synth_engine::instrument_set::KitFile,
+    r: DrumRange,
+    pitch: u8,
+    velocity: Velocity,
+) -> Action {
     Action::Note(
-        set.sound(r.kind, TrackRole::Percussion),
+        kit.sounds[&r.kind],
         r.play_pitch
-            .unwrap_or_else(|| kit.default_pitch(r.kind, pitch)),
+            .or_else(|| kit.pitches.get(&r.kind).copied())
+            .unwrap_or(pitch),
         f64::from(r.gain) * velocity.gain(),
         0.3,
     )

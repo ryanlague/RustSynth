@@ -154,7 +154,7 @@ pub(super) fn named_path(dir: &str, id: &str, suffix: &str) -> Result<String, St
         .into_owned())
 }
 
-pub(super) fn write(path: &str, item: &impl Serialize) -> Result<(), String> {
+pub fn write(path: &str, item: &impl Serialize) -> Result<(), String> {
     let data = serde_json::to_vec_pretty(item).map_err(|e| e.to_string())?;
     write_json_file(path, &data)
 }

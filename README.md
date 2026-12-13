@@ -42,10 +42,28 @@ package declares its own dependencies; `Cargo.lock` and `target/` are shared.
 
 ## Editing in Studio
 
-Run `cargo run --release -p studio` from the repository root. Stop Mixer
-playback, open **Song Editor**, click **Load**, choose a project under
-**Browse songs**, and click **Load song**. The **Save** and **Load** buttons
-always use the active tab. Switch to Mixer for mixer profiles.
+Studio opens in **Character Designer**. Run either command from the repository root.
+
+```sh
+cargo run --release -p studio
+cargo run --release -p studio -- --song fur_elise
+```
+
+`--song` takes the same bare song ID as the conductor. Playback starts stopped.
+Load a character, then use **Edit Lead**, **Edit Chords**, **Edit Bass** or
+**Edit kit** to work on one part. Click **Character Designer** to return.
+**Preview song** plays the arrangement with this character. **Use on Player**
+copies the character into the selected band slot for ensemble testing.
+
+**Save** and **Load** target the current tool. A character owns its edited
+pitched sounds and references a named drum kit. Save the kit first, then
+save the character. Use a new name to keep an existing shared kit intact.
+Saving from Sound Designer also makes the current sound reusable on its own.
+
+**Edit song** opens Song Editor. Use **Load** → **Browse songs** to switch
+songs or **New song** → **Start blank song** to start with a piano track.
+Add, duplicate, delete or reassign tracks here. Renaming an instrument affects
+every track that shares it.
 
 - **Song Editor** lets you select a track, set its role and volume, edit the
   tempo map, and quantize notes. Click an empty cell to add a note, drag a
@@ -57,19 +75,27 @@ always use the active tab. Switch to Mixer for mixer profiles.
   127 preserving the original level for existing songs and keyboard recordings.
   **Follow** advances the roll and velocity lane one page at a time during
   playback. Browse manually to turn it off, then click **Follow** to resume.
-  Use **From beat** and **Track** to hear one part in isolation. During
+  Drag a box from empty space or Shift-click notes to select a phrase.
+  Move, resize, delete or duplicate the selection together. Copy notes and
+  click the ruler or set **At** to choose the paste beat. The note clipboard
+  stays in Studio across tracks. **Strength** controls how far quantization
+  moves the selected notes toward the grid. With no selection it affects
+  the whole track.
+  Use **From beat** and **Loop to** for a repeating preview region in
+  zero-based beats. **Track** isolates a part even when muted. During
   **Track** or **Preview song** playback, edit notes, levels and tempo or
   undo and redo changes without stopping. Clicking a key or note plays it
   over the preview. Invalid edits leave the last valid sequence playing.
 - **Sound Designer** lets you adjust the waveform, envelope, filter, gain,
   octave and voice mode while listening. **Sound** plays a single note.
-  Choose a non-kit track beside **Track** to loop its notes through the
-  selected synth, even if that track is muted. **Preview song** uses the
-  original assignments and mixer mute and solo settings. Sound edits and
+  **Track** auditions a part matching the chosen character role. Switch to
+  **Mixer synth** to audition any pitched track with a session synth.
+  **Preview song** respects mute and solo settings. Sound edits and
   undo/redo keep the playhead moving. Choose **Piano** for a fixed reference
   and use **Match piano**
   to adjust its measured level. Save named sounds in `data/sounds/`.
-- **Drum Kit Editor** maps notes or ranges to drum components. Set pitch
+- **Drum Kit Editor** edits individual component sounds and trigger pitches.
+  **Song mappings** maps notes or ranges to drum components. Set pitch
   and gain, then use **Hit** to audition a mapping. Use **+ Drum track** to
   create a kit and draw its rhythm in Song Editor. The song stores the mapping.
   **Save** stores reusable mappings and the audition kit in `data/drum_kits/`.
@@ -89,6 +115,19 @@ Editor previews use the primary output and bypass Mixer bus routing.
 session. **Discard edits** returns to the previous session. **Save** in Song Editor
 writes the song to disk. Choose a new filename in `data/songs/` to keep
 the original. Session synth tweaks are separate from the song.
+
+Use Cmd on macOS or Ctrl elsewhere with **S/O** for save/load, **Z** for
+undo, **Shift+Z** for redo, and **A/C/V/D** for select all, copy, paste and
+duplicate. **Space** toggles preview, **Q** quantizes, **Esc** clears the
+selection, and Delete or Backspace removes selected notes.
+
+Studio keeps separate undo histories for the song, character roles, kit,
+band and mixer sounds. **Song unsaved** means the file differs from the
+draft. **Mixer pending** indicates changes waiting to be applied to the
+live session. Studio periodically backs up editor changes under
+`.studio/recovery.json` and keeps the previous version as `.bak`. On launch,
+choose a recovery option or **Start fresh** to enable new backups. A recovered
+song gets a separate suggested filename.
 
 ## Content library
 

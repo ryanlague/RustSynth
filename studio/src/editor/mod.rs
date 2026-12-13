@@ -1,11 +1,16 @@
 //! Edits stay in a stopped-session draft until the user applies them to Mixer.
 mod band;
 mod character;
+mod controls;
 mod drums;
+mod history;
 mod library;
 mod preview;
+mod recovery;
 mod roll;
 mod sounds;
+mod tracks;
+mod workspace;
 
 use crate::{
     audio_output::AudioOutput,
@@ -17,9 +22,10 @@ use crate::{
     synth_ui::NamedSynth,
 };
 use eframe::egui::{self, Color32};
-pub(crate) use preview::{Preview, PreviewMix};
+pub(crate) use preview::{Preview, PreviewInbox, PreviewMix};
 use rust_synth_engine::{
     instrument_set::{DrumKit, InstrumentSet},
+    instrument_type::TrackRole,
     storage,
 };
 const ACCENT: Color32 = Color32::from_rgb(96, 210, 182);
@@ -65,13 +71,7 @@ pub enum Tab {
     Band,
 }
 impl Tab {
-    pub const ALL: [Self; 5] = [
-        Self::Song,
-        Self::Sound,
-        Self::Drums,
-        Self::Character,
-        Self::Band,
-    ];
+    pub const TOOLS: [Self; 4] = [Self::Sound, Self::Drums, Self::Song, Self::Band];
     pub fn title(self) -> &'static str {
         match self {
             Self::Song => "Song Editor",
@@ -82,6 +82,7 @@ impl Tab {
         }
     }
 }
+#[derive(Clone)]
 enum Action {
     None,
     Stop,
@@ -92,11 +93,13 @@ enum Action {
     DesignNote(u8, f64),
     Band(Option<usize>),
     EditCharacter,
+    EditVoice(TrackRole),
+    EditKit,
+    EditSong,
     ApplyCharacter,
-    CharacterSong,
     Message(String),
 }
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Draft {
     pub song: Song,
     pub patches: Vec<(u8, SynthSettings)>,
@@ -113,8 +116,17 @@ impl Draft {
 #[derive(Default)]
 pub struct Editor {
     pub draft: Option<Draft>,
-    history: Vec<Draft>,
-    redo: Vec<Draft>,
+    changes: history::Changes,
+    recovery: recovery::Recovery,
+    workspace: workspace::Workspace,
+    tracks: tracks::Tracks,
+    loop_end: Option<f64>,
+    playing: Option<Action>,
+    saved_song: Option<Song>,
+    song_unsaved: bool,
+    baseline: Option<Draft>,
+    mixer_defaults: Vec<(u8, InstrumentKind, SynthSettings)>,
+    validation: Option<String>,
     dragging: bool,
     pub dirty: bool,
     track: usize,
@@ -130,7 +142,26 @@ pub struct Editor {
     error: String,
 }
 impl Editor {
+    pub fn open_session(
+        &mut self,
+        song: Song,
+        synths: &[NamedSynth],
+        selected: Option<u8>,
+        tab: Tab,
+    ) {
+        let was_open = self.initialized;
+        let saved = self.saved_song.take();
+        self.open(song, synths, selected);
+        if was_open {
+            self.saved_song = saved;
+            self.song_unsaved = self.draft.as_ref().map(|d| &d.song) != self.saved_song.as_ref();
+        }
+        self.enter(tab);
+    }
     pub fn open(&mut self, song: Song, synths: &[NamedSynth], selected: Option<u8>) {
+        if self.mixer_defaults.is_empty() {
+            self.remember_mixer_defaults(synths);
+        }
         self.track = song
             .tracks
             .iter()
@@ -139,14 +170,17 @@ impl Editor {
         self.designer.focus(&song, selected);
         self.draft = Some(Draft {
             song,
-            kit: DrumKit::default(),
+            kit: self.instruments().drums,
             patches: synths.iter().map(|s| (s.id, s.settings)).collect(),
         });
+        self.tracks = Default::default();
         self.start = 0.;
         self.dirty = false;
         self.dragging = false;
-        self.history.clear();
-        self.redo.clear();
+        self.loop_end = None;
+        self.mark_song_saved();
+        self.validation = None;
+        self.changes.reset_song();
         self.message.clear();
         self.error.clear();
         self.refresh();
@@ -154,6 +188,19 @@ impl Editor {
             Ok(library) => self.designer.library = library,
             Err(e) => self.error = format!("Cannot load sounds · {e}"),
         }
+        self.initialize_character();
+        let kit = self.instruments().drums;
+        let draft = self.draft.as_mut().unwrap();
+        draft.kit = kit;
+        draft.sync_patches();
+        self.baseline = self.draft.clone();
+        self.checkpoint(Tab::Song);
+        self.checkpoint(Tab::Character);
+        if let Err(e) = self.band.refresh() {
+            self.error = format!("Cannot load characters · {e}");
+        }
+    }
+    pub fn initialize_character(&mut self) {
         if !self.initialized {
             self.initialized = true;
             match storage::bands::find(storage::bands::DIRECTORY, "default") {
@@ -165,9 +212,7 @@ impl Editor {
                 Err(e) => self.error = e,
             }
         }
-        if let Err(e) = self.band.refresh() {
-            self.error = format!("Cannot load characters · {e}");
-        }
+        self.workspace.initialize(&self.character.profile);
     }
     fn refresh(&mut self) {
         self.band.reset();
@@ -178,89 +223,84 @@ impl Editor {
             }
         }
     }
-    fn push_history(history: &mut Vec<Draft>, previous: Draft) {
-        if history.len() >= 24 {
-            history.remove(0);
-        }
-        history.push(previous);
-    }
-    fn restore(&mut self, undo: bool) {
-        let (from, to) = if undo {
-            (&mut self.history, &mut self.redo)
-        } else {
-            (&mut self.redo, &mut self.history)
+    pub fn new_song(&mut self, rate: u32) {
+        let song = tracks::blank(rate);
+        let mut draft = Draft {
+            song,
+            patches: vec![],
+            kit: self.character.profile.instruments.drums,
         };
-        if let Some(prev) = from.pop() {
-            to.push(self.draft.replace(prev).unwrap());
-            self.dirty = true;
-            self.refresh();
-        }
+        draft.sync_patches();
+        self.mixer_defaults = draft
+            .song
+            .instruments
+            .iter()
+            .map(|i| (i.id, i.kind, i.kind.preset().settings))
+            .collect();
+        self.designer.focus(&draft.song, None);
+        self.draft = Some(draft);
+        self.saved_song = None;
+        self.track = 0;
+        self.start = 0.;
+        self.loop_end = None;
+        self.tracks = Default::default();
+        self.refresh();
+        self.validation = None;
+        self.record(Tab::Song);
+        self.changed();
     }
+    pub fn instruments(&self) -> InstrumentSet {
+        self.character.profile.instruments
+    }
+    // Capture the character tones before applying any explicit mixer patches.
+    pub fn remember_mixer_defaults(&mut self, synths: &[NamedSynth]) {
+        self.mixer_defaults = synths.iter().map(|s| (s.id, s.kind, s.settings)).collect();
+    }
+    pub fn mixer_overrides(&self) -> Vec<(u8, SynthSettings)> {
+        let Some(draft) = &self.draft else {
+            return vec![];
+        };
+        draft
+            .patches
+            .iter()
+            .copied()
+            .filter(|(id, s)| {
+                let Some(i) = draft.song.instrument(*id) else {
+                    return false;
+                };
+                let initial = self
+                    .mixer_defaults
+                    .iter()
+                    .find(|(slot, kind, _)| slot == id && *kind == i.kind)
+                    .map(|(_, _, settings)| *settings)
+                    .unwrap_or(i.kind.preset().settings);
+                initial != *s
+            })
+            .collect()
+    }
+
     pub fn stop(output: Option<&AudioOutput>) {
         if let Some(out) = output {
             let _ = out.preview(None);
         }
     }
-    pub fn show(&mut self, ui: &mut egui::Ui, tab: Tab, output: Option<&AudioOutput>, rate: u32) {
-        let Some(draft) = &self.draft else {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        tab: Tab,
+        output: Option<&AudioOutput>,
+        rate: u32,
+        restored: bool,
+    ) {
+        if self.draft.is_none() {
             ui.spinner();
             return;
-        };
-        let old_target = self.designer.target;
-        let mut action = Action::None;
-        let mut restore = None;
-        let end = f64::from(draft.song.settings.beats) - 0.001;
-        let playhead = output.and_then(AudioOutput::preview_beat);
-        ui.horizontal_wrapped(|ui| {
-            ui.heading(tab.title());
-            if matches!(tab, Tab::Band | Tab::Character) {
-                return;
-            }
-            if self.dirty {
-                ui.colored_label(GOLD, "Edited");
-            }
-            if ui
-                .add_enabled(!self.history.is_empty(), egui::Button::new("Undo"))
-                .clicked()
-            {
-                restore = Some(true);
-            }
-            if ui
-                .add_enabled(!self.redo.is_empty(), egui::Button::new("Redo"))
-                .clicked()
-            {
-                restore = Some(false);
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label("From beat");
-            ui.add(
-                egui::DragValue::new(&mut self.start)
-                    .speed(0.25)
-                    .range(0.0..=end),
-            );
-            if tab != Tab::Band && ui.button("▶ Preview song").clicked() {
-                action = if tab == Tab::Character {
-                    Action::CharacterSong
-                } else {
-                    Action::Song(false)
-                };
-            }
-            if tab == Tab::Song && ui.button("▶ Track").clicked() {
-                action = Action::Song(true);
-            }
-            if ui.button("■ Stop").clicked() {
-                action = Action::Stop;
-            }
-            if let Some(b) = playhead {
-                ui.colored_label(ACCENT, format!("Beat {b:.2}"));
-            }
-            ui.weak("Preview uses the primary output");
-        });
-        let mut edited = restore.is_some();
-        if let Some(undo) = restore {
-            self.restore(undo);
         }
+        let input = ui.input(|i| !i.events.is_empty() || i.pointer.primary_down());
+        let mut action = Action::None;
+        let playhead = output.and_then(AudioOutput::preview_beat);
+        let old_stack = self.stack(tab);
+        let old_kit = self.instruments().drums;
         if !self.error.is_empty() {
             ui.colored_label(ui.visuals().error_fg_color, &self.error);
         }
@@ -268,56 +308,80 @@ impl Editor {
             ui.weak(&self.message);
         }
         ui.separator();
+        let target = self.designer.target;
         let draft = self.draft.as_mut().unwrap();
-        // Keep a single undo step per gesture. Idle audio repaints need no copy.
-        let previous = (!matches!(tab, Tab::Band | Tab::Character)
-            && ui.input(|i| !i.events.is_empty() || i.pointer.primary_down()))
-        .then(|| draft.clone());
-        let song = &mut draft.song;
+        let old_count = draft.song.tracks.len();
         let result = match tab {
             Tab::Song => {
-                self.roll.tempo(ui, song);
+                self.roll.tempo(ui, &mut draft.song);
                 let old = self.track;
                 ui.horizontal_wrapped(|ui| {
-                    for (idx, t) in song.tracks.iter().enumerate() {
-                        let name = song.instrument(t.instrument_id).map_or("?", |i| i.label());
+                    for (idx, t) in draft.song.tracks.iter().enumerate() {
+                        let name = draft
+                            .song
+                            .instrument(t.instrument_id)
+                            .map_or("?", |i| i.label());
                         ui.selectable_value(&mut self.track, idx, format!("{} · {name}", t.id));
                     }
                 });
-                if song.tracks.is_empty() {
-                    ui.weak("Add tracks in Mixer to start writing.");
-                    Ok(())
-                } else {
-                    if old != self.track {
-                        self.roll.focus(&song.tracks[self.track]);
-                        self.designer.focus(song, Some(song.tracks[self.track].id));
-                    }
-                    self.roll.show(ui, song, self.track, playhead, &mut action)
-                }
+                self.tracks
+                    .show(
+                        ui,
+                        &mut draft.song,
+                        &mut self.track,
+                        self.character.profile.instruments.drums,
+                    )
+                    .and_then(|structure| {
+                        if structure {
+                            draft.sync_patches();
+                            Self::stop(output);
+                        }
+                        let song = &mut draft.song;
+                        if song.tracks.is_empty() {
+                            ui.weak("Choose an instrument and add a track.");
+                            return Ok(());
+                        }
+                        if old != self.track || structure {
+                            self.roll.focus(&song.tracks[self.track]);
+                            self.designer.focus(song, Some(song.tracks[self.track].id));
+                        }
+
+                        let role = song.tracks[self.track].role;
+                        let result = self.roll.show(ui, song, self.track, playhead, &mut action);
+                        if role != song.tracks[self.track].role {
+                            Self::stop(output);
+                        }
+                        result
+                    })
             }
             Tab::Drums => {
-                let result = self.drums.show(ui, song, &mut draft.kit, &mut action);
-                for i in &song.instruments {
-                    if !draft.patches.iter().any(|(id, _)| *id == i.id) {
-                        draft.patches.push((i.id, i.kind.preset().settings));
-                    }
-                }
-                if previous
-                    .as_ref()
-                    .is_some_and(|p| song.tracks.len() != p.song.tracks.len())
-                {
-                    self.track = song.tracks.len() - 1;
-                    self.roll.focus(&song.tracks[self.track]);
-                }
-                result
+                self.workspace
+                    .drums(ui, &mut self.designer, &mut self.drums, draft, &mut action)
             }
-            Tab::Sound => self
-                .designer
-                .show(ui, song, &mut draft.patches, &mut action),
-            Tab::Band => self.band.show(ui, song, &mut action),
+            Tab::Sound => self.workspace.sound(
+                ui,
+                &mut self.character.profile,
+                &mut self.designer,
+                draft,
+                &mut action,
+            ),
+            Tab::Band => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(&self.character.profile.name);
+                    if ui
+                        .button(format!("Use on Player {}", self.band.player_number()))
+                        .clicked()
+                    {
+                        action = Action::ApplyCharacter;
+                    }
+                    ui.weak("Select a player below to replace its character.");
+                });
+                self.band.show(ui, &draft.song, &mut action)
+            }
             Tab::Character => {
                 self.character.show(
                     ui,
+                    self.workspace.edited_kit(),
                     &self.designer.library,
                     self.band.player_number(),
                     &mut action,
@@ -325,151 +389,65 @@ impl Editor {
                 Ok(())
             }
         };
-        if let Some(previous) = previous
-            && *draft != previous
-        {
-            if !self.dragging {
-                Self::push_history(&mut self.history, previous);
+        let added = tab == Tab::Drums && draft.song.tracks.len() > old_count;
+        if added {
+            draft.sync_patches();
+            self.track = draft.song.tracks.len() - 1;
+            self.roll.focus(&draft.song.tracks[self.track]);
+            if !self.workspace.song_mapping {
+                self.record(Tab::Song);
             }
-            self.dragging = true;
-            self.dirty = true;
-            self.redo.clear();
-            self.band.reset();
-            self.error.clear();
-            self.message.clear();
-            edited = true;
         }
-        if !ui.input(|i| i.pointer.primary_down()) {
-            self.dragging = false;
+        if old_kit != self.instruments().drums && self.workspace.kit == self.workspace.saved_kit {
+            self.workspace.set_kit(self.instruments().drums);
         }
+        if old_stack != self.stack(tab) {
+            self.checkpoint(tab);
+            Self::stop(output);
+        }
+        let edited = restored || (input && self.record(tab));
+        self.dragging = (self.dragging || edited) && ui.input(|i| i.pointer.primary_down());
+        let draft = self.draft.as_ref().unwrap();
         if tab == Tab::Sound
-            && (edited || old_target != self.designer.target)
+            && (edited || target != self.designer.target)
             && let Some(out) = output
-            && let Some(sound) = draft.settings(self.designer.target)
+            && let Ok(sound) = self.audition_sound(draft)
         {
-            out.update_sounds(&draft.patches, sound);
+            if self.workspace.session_sound {
+                out.update_sounds(&draft.patches, sound);
+            } else {
+                let patches: Vec<_> = draft
+                    .song
+                    .tracks
+                    .iter()
+                    .filter_map(|t| {
+                        let i = draft.song.instrument(t.instrument_id)?;
+                        (t.resolved_role(i.kind) == self.workspace.role).then_some((i.id, sound))
+                    })
+                    .collect();
+                out.update_sounds(&patches, sound);
+            }
         }
         if edited && !matches!(tab, Tab::Song | Tab::Sound) {
             Self::stop(output);
         }
-        let validation = if edited
-            && tab == Tab::Song
-            && let Some(out) = output
-        {
-            crate::live_engine::SequenceEdit::new(&draft.song).map(|edit| out.update_preview(&edit))
-        } else {
-            draft.song.validate()
-        };
-        if let Err(e) = validation {
+        if edited || added {
+            self.validation = if tab == Tab::Song
+                && playhead.is_some()
+                && let Some(out) = output
+            {
+                crate::live_engine::SequenceEdit::new(&draft.song)
+                    .map(|edit| out.update_preview(edit))
+                    .err()
+            } else {
+                draft.song.validate().err()
+            };
+        }
+        if let Some(e) = &self.validation {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
         if let Err(e) = result.and_then(|_| self.act(action, output, rate)) {
             self.error = e;
         }
-    }
-    fn act(
-        &mut self,
-        action: Action,
-        output: Option<&AudioOutput>,
-        rate: u32,
-    ) -> Result<(), String> {
-        let draft = self.draft.as_ref().unwrap();
-        let song = &draft.song;
-        let action = if let Action::Key(id, pitch, velocity) = action {
-            let slot = song.instrument(id).ok_or("Missing instrument")?;
-            if let Some(r) = slot
-                .drum_map
-                .iter()
-                .find(|r| (r.first..=r.last).contains(&pitch))
-            {
-                drums::hit(draft.kit, *r, pitch, velocity)
-            } else {
-                Action::Note(
-                    draft.settings(id).ok_or("Missing synth")?,
-                    pitch,
-                    velocity.gain(),
-                    0.35,
-                )
-            }
-        } else {
-            action
-        };
-        let sound = match action {
-            Action::None => return Ok(()),
-            Action::Stop => {
-                Self::stop(output);
-                return Ok(());
-            }
-            Action::Message(message) => {
-                self.message = message;
-                self.error.clear();
-                return Ok(());
-            }
-            Action::Note(settings, pitch, gain, duration) => {
-                Preview::note(settings, pitch, gain, duration, rate)
-            }
-            Action::DesignTrack(id) => {
-                let settings = draft
-                    .settings(self.designer.target)
-                    .ok_or("Missing synth")?;
-                Preview::design_track(song, id, settings, rate, self.start)?
-            }
-            Action::DesignNote(pitch, duration) => {
-                let settings = draft
-                    .settings(self.designer.target)
-                    .ok_or("Missing synth")?;
-                Preview::design_note(settings, pitch, duration, rate)
-            }
-            Action::Song(solo) => {
-                let ids = if solo {
-                    vec![song.tracks.get(self.track).ok_or("Select a track")?.id]
-                } else {
-                    song.tracks.iter().map(|t| t.id).collect()
-                };
-                Preview::song(
-                    song,
-                    rate,
-                    self.start,
-                    &[(
-                        ids,
-                        InstrumentSet {
-                            drums: draft.kit,
-                            ..Default::default()
-                        },
-                    )],
-                    &draft.patches,
-                )?
-            }
-            Action::EditCharacter => {
-                Self::stop(output);
-                self.character.profile = self.band.selected().clone();
-                self.navigate = Some(Tab::Character);
-                return Ok(());
-            }
-            Action::ApplyCharacter => {
-                Self::stop(output);
-                self.band.apply(self.character.profile.clone());
-                self.navigate = Some(Tab::Band);
-                return Ok(());
-            }
-            Action::CharacterSong => {
-                let ids = song.tracks.iter().map(|t| t.id).collect();
-                Preview::song(
-                    song,
-                    rate,
-                    self.start,
-                    &[(ids, self.character.profile.instruments)],
-                    &[],
-                )?
-            }
-            Action::Band(solo) => {
-                Preview::song(song, rate, self.start, &self.band.players(solo), &[])?
-            }
-            Action::Key(..) => unreachable!(),
-        };
-        self.error.clear();
-        output
-            .ok_or("Audio output unavailable")?
-            .preview(Some(sound))
     }
 }

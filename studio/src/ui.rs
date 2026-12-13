@@ -180,6 +180,7 @@ struct SynthApp {
     selected_synth: u8,
     selected_track: Option<u8>,
     mixer_path: String,
+    confirm_new: bool,
     project_path: String,
     project_message: String,
     project_error: bool,
@@ -235,6 +236,7 @@ impl SynthApp {
             selected_synth: 1,
             selected_track: None,
             mixer_path: format!("{}/default.json", mixers::DIRECTORY),
+            confirm_new: false,
             project_path: songs::default_path("recording"),
             project_message: String::new(),
             project_error: false,
@@ -262,7 +264,10 @@ impl SynthApp {
                 self.pending_edit = None;
                 match reply {
                     Ok(song) => {
-                        self.editor.open(*song, &self.synths, self.selected_track);
+                        if let Page::Edit(tab) = self.page {
+                            self.editor
+                                .open_session(*song, &self.synths, self.selected_track, tab);
+                        }
                         self.project_message.clear();
                     }
                     Err(e) => {
@@ -336,24 +341,35 @@ impl SynthApp {
         Ok(receiver)
     }
 
+    fn start(&mut self, startup: Option<(String, crate::song::Song)>) -> Result<(), String> {
+        self.loop_status = self.loop_monitor.read();
+        if let Some((path, song)) = startup {
+            self.editor.initialize_character();
+            self.install_project(song.clone(), None)?;
+            self.editor.open(song, &self.synths, None);
+            self.project_path = path;
+        }
+        self.open_tab(Tab::Character)
+    }
     fn open_tab(&mut self, tab: Tab) -> Result<(), String> {
         self.release_all();
         Editor::stop(self.audio_output.as_ref());
         if self.editor.draft.is_none() {
             self.pending_edit = Some(self.snapshot()?);
         }
+        self.editor.enter(tab);
         self.page = Page::Edit(tab);
         Ok(())
     }
     fn return_to_mixer(&mut self, apply: bool) -> Result<(), String> {
         Editor::stop(self.audio_output.as_ref());
-        if apply
-            && self.editor.dirty
-            && let Some(draft) = self.editor.draft.as_ref()
-        {
+        if apply && let Some(draft) = self.editor.draft.as_ref() {
             let song = draft.song.clone();
-            let patches = draft.patches.clone();
+            let patches = self.editor.mixer_overrides();
             self.install_project(song, Some(&patches))?;
+        }
+        if apply {
+            self.editor.flush_recovery();
         }
         self.editor.draft = None;
         self.editor.dirty = false;
@@ -394,8 +410,13 @@ impl SynthApp {
             mixer_config.validate(channels)?;
             None
         };
-        let mut replacement =
-            project.prepare(self.loop_status.sample_rate, self.loop_monitor.clone());
+        let set = self.editor.instruments();
+        let mut replacement = project.prepare_for_player(
+            None,
+            self.loop_status.sample_rate,
+            self.loop_monitor.clone(),
+            set,
+        )?;
         for &(id, settings) in patches.unwrap_or_default() {
             replacement.handle(SynthEvent::EditSynth { id, settings });
         }
@@ -421,8 +442,16 @@ impl SynthApp {
         self.synths = project
             .instruments
             .into_iter()
-            .map(NamedSynth::from)
+            .map(|i| {
+                let mut s = NamedSynth::from(i);
+                s.settings = set.sound(
+                    s.kind,
+                    rust_synth_engine::instrument_type::TrackRole::for_instrument(s.kind),
+                );
+                s
+            })
             .collect();
+        self.editor.remember_mixer_defaults(&self.synths);
         for &(id, settings) in patches.unwrap_or_default() {
             if let Some(synth) = self.synths.iter_mut().find(|s| s.id == id) {
                 synth.settings = settings;
@@ -1019,6 +1048,20 @@ impl SynthApp {
             || egui::Popup::is_any_open(ctx);
         self.loop_status = self.loop_monitor.read();
 
+        if !popup_was_open
+            && !self.show_how_to
+            && !project_was_open
+            && !ctx.wants_keyboard_input()
+            && self.page != Page::Audio
+            && self.pending_edit.is_none()
+            && self.pending_load.is_none()
+        {
+            for (key, op) in [(Key::S, Operation::Save), (Key::O, Operation::Load)] {
+                if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key)) {
+                    self.open_files(op);
+                }
+            }
+        }
         self.scope.snapshot(&mut self.scope_samples);
         ctx.request_repaint_after(std::time::Duration::from_millis(
             config::UI_REPAINT_INTERVAL_MS,
@@ -1076,15 +1119,53 @@ impl SynthApp {
                 let mut result = Ok(());
                 ui.add_enabled_ui(!busy, |ui| {
                     ui.horizontal_wrapped(|ui| {
+                        let home = self.page == Page::Edit(Tab::Character);
                         if ui
-                            .selectable_label(self.page == Page::Main, "Mixer")
-                            .on_hover_text("Return to Mixer and apply draft edits")
+                            .add_enabled(
+                                stopped,
+                                egui::Button::selectable(
+                                    home,
+                                    egui::RichText::new("Character Designer")
+                                        .strong()
+                                        .color(egui::Color32::from_rgb(96, 210, 182)),
+                                ),
+                            )
+                            .on_disabled_hover_text("Stop the mixer to edit")
                             .clicked()
-                            && self.page != Page::Main
+                            && !home
                         {
-                            result = self.return_to_mixer(true);
+                            result = self.open_tab(Tab::Character);
                         }
-                        for tab in Tab::ALL {
+                        ui.strong(self.editor.character_name());
+                        if home {
+                            ui.separator();
+                            ui.weak("Song");
+                            ui.label(
+                                std::path::Path::new(&self.project_path)
+                                    .file_stem()
+                                    .unwrap_or_default()
+                                    .to_string_lossy(),
+                            );
+                        }
+                        if let Page::Edit(tab) = self.page
+                            && !home
+                        {
+                            ui.weak("›");
+                            ui.strong(tab.title());
+                            if self.editor.character_changed()
+                                && ui.small_button("Save character…").clicked()
+                            {
+                                self.open_page_files(Operation::Save, Page::Edit(Tab::Character));
+                            }
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.weak("Instruments");
+                        for tab in Tab::TOOLS {
+                            if tab == Tab::Song {
+                                ui.separator();
+                                ui.weak("Audition");
+                            }
                             let selected = self.page == Page::Edit(tab);
                             if ui
                                 .add_enabled(
@@ -1098,9 +1179,17 @@ impl SynthApp {
                                 result = self.open_tab(tab);
                             }
                         }
+                        if ui
+                            .selectable_label(self.page == Page::Main, "Mixer")
+                            .on_hover_text("Play this character in the mixer")
+                            .clicked()
+                            && self.page != Page::Main
+                        {
+                            result = self.return_to_mixer(true);
+                        }
                     });
                     if self.editor.draft.is_some()
-                        && !matches!(self.page, Page::Edit(Tab::Character | Tab::Band))
+                        && matches!(self.page,Page::Edit(tab) if self.editor.edits_session(tab))
                     {
                         ui.horizontal_wrapped(|ui| {
                             if ui.button("Apply to mixer").clicked() {
@@ -1112,8 +1201,30 @@ impl SynthApp {
                             {
                                 result = self.return_to_mixer(false);
                             }
-                            if self.page != Page::Edit(Tab::Song) {
-                                ui.weak("Save the song from Song Editor.");
+                            if self.page == Page::Edit(Tab::Song) {
+                                if ui.button("New song").clicked() {
+                                    self.confirm_new = true;
+                                }
+                                if self.confirm_new {
+                                    if ui.button("Start blank song").clicked() {
+                                        Editor::stop(self.audio_output.as_ref());
+                                        self.editor.new_song(self.loop_status.sample_rate);
+                                        self.project_path = songs::default_path("untitled");
+                                        self.confirm_new = false;
+                                    }
+                                    if ui.button("Cancel").clicked() {
+                                        self.confirm_new = false;
+                                    }
+                                } else {
+                                    ui.weak(
+                                        std::path::Path::new(&self.project_path)
+                                            .file_stem()
+                                            .unwrap_or_default()
+                                            .to_string_lossy(),
+                                    );
+                                }
+                            } else {
+                                ui.weak("Session edits only");
                             }
                         });
                     }
@@ -1163,6 +1274,9 @@ impl SynthApp {
             });
         }
         egui::CentralPanel::default().show(ctx, |ui| {
+            if self.pending_load.is_some() {ui.disable();}
+            let restored = if let Page::Edit(tab) = self.page {self.editor.header(ui,tab,self.audio_output.as_ref(),self.loop_status.sample_rate)}else{false};
+            if self.editor.take_recovered(){self.project_path=songs::default_path("recovered");}
             egui::ScrollArea::vertical()
                 .id_salt(match self.page { Page::Audio => "audio_page", Page::Main=>"main_controls",Page::Edit(t)=>t.title() })
                 .show(ui, |ui| {
@@ -1170,8 +1284,8 @@ impl SynthApp {
                         ui.disable();
                     }
                     if let Page::Edit(tab)=self.page {
-                        self.editor.show(ui,tab,self.audio_output.as_ref(),self.loop_status.sample_rate);
-                        if let Some(next)=self.editor.navigate.take(){self.page=Page::Edit(next);}
+                        self.editor.show(ui,tab,self.audio_output.as_ref(),self.loop_status.sample_rate, restored);
+                        if let Some(next)=self.editor.navigate.take(){self.editor.enter(next);self.page=Page::Edit(next);}
                         if matches!(tab,Tab::Sound|Tab::Drums|Tab::Character|Tab::Band) {
                             ui.separator();
                             ui.weak("Live preview");
@@ -1368,6 +1482,7 @@ impl SynthApp {
         }
         if closing || close {
             self.release_all();
+            self.editor.flush_recovery();
             self.send_event(SynthEvent::Shutdown);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -1392,6 +1507,7 @@ pub(crate) fn run(
     scope: Oscilloscope,
     env: Adsr,
     audio: (LoopMonitor, crate::audio_output::AudioOutput),
+    startup: Option<(String, crate::song::Song)>,
 ) {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -1407,6 +1523,11 @@ pub(crate) fn run(
             let mut app = SynthApp::new(sender, waveform, voice_mode, scope, env);
             app.loop_monitor = audio.0;
             app.audio_output = Some(audio.1);
+            app.editor.enable_recovery();
+            if let Err(error) = app.start(startup) {
+                app.project_error = true;
+                app.project_message = error;
+            }
             Ok(Box::new(app))
         }),
     )
@@ -1418,6 +1539,54 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
 
+    #[test]
+    fn startup_opens_the_named_song_on_the_character_and_drills_into_its_sounds() {
+        let (sender, rx) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(44100),
+            Adsr::default(),
+        );
+        let song = songs::get("fur_elise").unwrap();
+        let path = songs::default_path("fur_elise");
+        app.start(Some((path.clone(), song.clone()))).unwrap();
+        let mut engine = crate::live_engine::LiveEngine::new(
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            44100,
+            app.loop_monitor.clone(),
+        );
+        for command in rx.try_iter() {
+            engine.handle(command);
+        }
+        engine.publish_status();
+        app.poll_project();
+        assert_eq!(app.project_path, path);
+        assert!(app.page == Page::Edit(Tab::Character));
+        assert!(app.loop_monitor.read().state == LoopState::Stopped);
+        let ctx = egui::Context::default();
+        let press = |app: &mut SynthApp, label: &str| {
+            draw(app, &ctx, vec![]);
+            let frame = draw(app, &ctx, vec![]);
+            click(app, &ctx, text_position(&frame, label));
+        };
+        press(&mut app, "Edit Bass");
+        assert!(app.page == Page::Edit(Tab::Sound));
+        let original = app.editor.instruments();
+        press(&mut app, "Low-pass");
+        assert_ne!(app.editor.instruments().bass, original.bass);
+        assert_eq!(app.editor.instruments().lead, original.lead);
+        press(&mut app, "Character Designer");
+        press(&mut app, "Edit kit");
+        assert!(app.page == Page::Edit(Tab::Drums));
+        press(&mut app, "Character Designer");
+        press(&mut app, "Edit song");
+        assert!(app.page == Page::Edit(Tab::Song));
+        assert!(app.editor.draft.as_ref().unwrap().song == song);
+        assert!(!app.editor.song_changed());
+    }
     #[test]
     fn audio_page_opens_from_menu_blocks_notes_and_returns_by_back_or_escape() {
         let (sender, receiver) = mpsc::channel();
@@ -1833,6 +2002,7 @@ mod tests {
         press(&mut app, "Drum Kit Editor");
         press(&mut app, "+ Drum track");
         press(&mut app, "Sound Designer");
+        press(&mut app, "Mixer synth");
         press(&mut app, "▶ Track");
         // The headless app has no device, but the track prepared successfully.
         text_position(&draw(&mut app, &ctx, vec![]), "Audio output unavailable");
@@ -1886,6 +2056,12 @@ mod tests {
         song.validate().unwrap();
         assert_eq!(song.tracks[0].events.len(), 2);
         assert_eq!(song.instruments[1].drum_map.len(), 4);
+        app.open_tab(Tab::Character).unwrap();
+        pump(&mut engine);
+        app.poll_project();
+        let overrides = app.editor.mixer_overrides();
+        assert!(overrides.contains(&(app.synths[0].id, app.synths[0].settings)));
+        assert!(!app.editor.song_changed());
     }
     #[test]
     fn studio_preserves_assignment_priorities_when_resaving_a_song() {

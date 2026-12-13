@@ -31,6 +31,7 @@ struct Device {
     device: cpal::Device,
 }
 struct Renderer {
+    inbox: Arc<Mutex<crate::editor::PreviewInbox>>,
     preview: crate::editor::PreviewMix,
     engine: LiveEngine,
     receiver: Receiver<SynthEvent>,
@@ -282,6 +283,7 @@ pub(crate) struct AudioOutput {
     reconnect_pending: bool,
     buffers: Vec<(String, Arc<crate::output_buffer::OutputBuffer>)>,
     active: Arc<AtomicBool>,
+    inbox: Arc<Mutex<crate::editor::PreviewInbox>>,
     renderer: Arc<Mutex<Renderer>>,
     stream_error: Arc<Mutex<Option<String>>>,
     error: Option<String>,
@@ -300,25 +302,20 @@ impl AudioOutput {
         if sound.is_some() && !self.active.load(Ordering::Acquire) {
             return Err("Choose an active device in Audio settings before previewing".into());
         }
-        let old = self.renderer.lock().unwrap().preview.replace(sound);
-        drop(old);
+        self.inbox.lock().unwrap().replace(sound);
         Ok(())
     }
 
     pub fn update_sounds(&self, patches: &[(u8, SynthSettings)], selected: SynthSettings) {
-        self.renderer
-            .lock()
-            .unwrap()
-            .preview
-            .update_sounds(patches, selected);
+        self.inbox.lock().unwrap().sounds(patches, selected);
     }
 
-    pub fn update_preview(&self, edit: &crate::live_engine::SequenceEdit<'_>) {
-        self.renderer.lock().unwrap().preview.update(edit);
+    pub fn update_preview(&self, edit: crate::live_engine::SequenceEdit) {
+        self.inbox.lock().unwrap().sequence(edit);
     }
 
     pub fn preview_beat(&self) -> Option<f64> {
-        self.renderer.try_lock().ok()?.preview.beat()
+        self.inbox.lock().unwrap().beat
     }
 
     pub fn default_sample_rate() -> u32 {
@@ -334,7 +331,9 @@ impl AudioOutput {
             .default_output_device()
             .and_then(|d| d.id().ok())
             .map(|id| id.to_string());
+        let inbox = Arc::new(Mutex::new(crate::editor::PreviewInbox::default()));
         let mut output = Self {
+            inbox: inbox.clone(),
             devices: Vec::new(),
             selected: None,
             name: "No output selected".into(),
@@ -344,6 +343,7 @@ impl AudioOutput {
             buffers: Vec::new(),
             active: Arc::new(AtomicBool::new(false)),
             renderer: Arc::new(Mutex::new(Renderer {
+                inbox,
                 preview: Default::default(),
                 engine,
                 receiver,
@@ -929,7 +929,11 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
                         receiver,
                         scope,
                         preview,
+                        inbox,
                     } = &mut *state;
+                    if let Ok(mut pending) = inbox.try_lock() {
+                        pending.apply(preview);
+                    }
                     for event in receiver.try_iter() {
                         engine.handle(event);
                     }

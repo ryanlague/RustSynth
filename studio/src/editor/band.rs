@@ -8,7 +8,7 @@ use storage::{
 pub(super) struct Band {
     pub name: String,
     catalog: Vec<Profile>,
-    members: Vec<Profile>,
+    pub(super) members: Vec<Profile>,
     parts: Vec<Assignment>,
     selected: usize,
 }

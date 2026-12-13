@@ -1,0 +1,258 @@
+//! Fixed editor controls and preview actions shared across character tools.
+use super::*;
+impl Editor {
+    pub fn header(
+        &mut self,
+        ui: &mut egui::Ui,
+        tab: Tab,
+        output: Option<&AudioOutput>,
+        rate: u32,
+    ) -> bool {
+        if self.draft.is_none() {
+            return false;
+        }
+        self.recovery_ui(ui, output, tab);
+        let shortcuts = ui.is_enabled()
+            && !ui.ctx().wants_keyboard_input()
+            && !egui::Popup::is_any_open(ui.ctx())
+            && ui.ctx().memory(|m| m.top_modal_layer().is_none());
+        let mut action = Action::None;
+        let mut restore = None;
+        let playhead = output.and_then(AudioOutput::preview_beat);
+        let (undo, redo) = self.available(tab);
+        if shortcuts {
+            ui.input_mut(|i| {
+                use egui::{Key, Modifiers};
+                if i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+                    || i.consume_key(Modifiers::COMMAND, Key::Y)
+                {
+                    restore = redo.then_some(false);
+                } else if i.consume_key(Modifiers::COMMAND, Key::Z) {
+                    restore = undo.then_some(true);
+                }
+                if i.consume_key(Modifiers::NONE, Key::Space) {
+                    action = if playhead.is_some() {
+                        Action::Stop
+                    } else if tab == Tab::Band {
+                        Action::Band(None)
+                    } else {
+                        Action::Song(false)
+                    };
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.heading(tab.title());
+            if self.character_changed() {
+                ui.colored_label(GOLD, "Character unsaved");
+            }
+            if self.song_changed() {
+                ui.colored_label(GOLD, "Song unsaved");
+            }
+            if self.workspace.kit != self.workspace.saved_kit {
+                ui.colored_label(GOLD, "Kit unsaved");
+            }
+            if self.dirty {
+                ui.weak("Mixer pending");
+            }
+            if ui.add_enabled(undo, egui::Button::new("Undo")).clicked() {
+                restore = Some(true);
+            }
+            if ui.add_enabled(redo, egui::Button::new("Redo")).clicked() {
+                restore = Some(false);
+            }
+            if self.autosaved() {
+                ui.weak("Draft backed up");
+            }
+        });
+        if let Some(undo) = restore {
+            self.restore(tab, undo);
+        }
+        self.roll.shortcuts = shortcuts;
+        let length = f64::from(self.draft.as_ref().unwrap().song.settings.beats);
+        let old_loop = (self.start, self.loop_end);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("From beat");
+            ui.add(
+                egui::DragValue::new(&mut self.start)
+                    .speed(0.25)
+                    .range(0.0..=length - 0.01),
+            );
+            let mut looping = self.loop_end.is_some();
+            if ui.checkbox(&mut looping, "Loop to").changed() {
+                self.loop_end = looping.then_some((self.start + 4.).min(length));
+            }
+            if let Some(end) = &mut self.loop_end {
+                ui.add(
+                    egui::DragValue::new(end)
+                        .speed(0.25)
+                        .range((self.start + 0.01).min(length)..=length),
+                );
+            }
+            if tab != Tab::Band && ui.button("▶ Preview song").clicked() {
+                action = Action::Song(false);
+            }
+            if tab == Tab::Song && ui.button("▶ Track").clicked() {
+                action = Action::Song(true);
+            }
+            if ui.button("■ Stop").clicked() {
+                action = Action::Stop;
+            }
+            if let Some(b) = playhead {
+                ui.colored_label(ACCENT, format!("Beat {b:.2}"));
+            }
+            ui.weak("Space · play / stop");
+        });
+        if old_loop != (self.start, self.loop_end)
+            && playhead.is_some()
+            && matches!(action, Action::None)
+        {
+            action = self.playing.clone().unwrap_or(Action::Song(false));
+        }
+
+        if let Err(err) = self.act(action, output, rate) {
+            self.error = err;
+        }
+        restore.is_some()
+    }
+
+    pub(super) fn act(
+        &mut self,
+        action: Action,
+        output: Option<&AudioOutput>,
+        rate: u32,
+    ) -> Result<(), String> {
+        let draft = self.draft.as_ref().unwrap();
+        let song = &draft.song;
+        let action = if let Action::Key(id, pitch, velocity) = action {
+            let slot = song.instrument(id).ok_or("Missing instrument")?;
+            if let Some(r) = slot
+                .drum_map
+                .iter()
+                .find(|r| (r.first..=r.last).contains(&pitch))
+            {
+                drums::hit(
+                    self.workspace.kit.as_ref().ok_or("Missing character kit")?,
+                    *r,
+                    pitch,
+                    velocity,
+                )
+            } else {
+                Action::Note(
+                    self.character
+                        .profile
+                        .instruments
+                        .sound(slot.kind, song.tracks[self.track].resolved_role(slot.kind)),
+                    pitch,
+                    velocity.gain(),
+                    0.35,
+                )
+            }
+        } else {
+            action
+        };
+        let playback = matches!(
+            action,
+            Action::Song(_) | Action::Band(_) | Action::DesignTrack(_)
+        )
+        .then(|| action.clone());
+        let mut sound = match action {
+            Action::None => return Ok(()),
+            Action::Stop => {
+                Self::stop(output);
+                return Ok(());
+            }
+            Action::Message(message) => {
+                self.message = message;
+                self.error.clear();
+                return Ok(());
+            }
+            Action::Note(settings, pitch, gain, duration) => {
+                Preview::note(settings, pitch, gain, duration, rate)
+            }
+            Action::DesignTrack(id) => {
+                let settings = self.audition_sound(draft)?;
+                Preview::design_track(song, id, settings, rate, self.start)?
+            }
+            Action::DesignNote(pitch, duration) => {
+                let settings = self.audition_sound(draft)?;
+                Preview::design_note(settings, pitch, duration, rate)
+            }
+            Action::Song(solo) => {
+                let set = self.character.profile.instruments;
+                let single;
+                let source = if solo {
+                    single = preview::solo_song(
+                        song,
+                        song.tracks.get(self.track).ok_or("Select a track")?.id,
+                    )?;
+                    &single
+                } else {
+                    song
+                };
+                let ids = source.tracks.iter().map(|t| t.id).collect();
+                let patches = if self.workspace.session_sound {
+                    self.mixer_overrides()
+                } else {
+                    vec![]
+                };
+                Preview::arrangement(
+                    source,
+                    rate,
+                    self.start,
+                    &[(ids, set)],
+                    &patches,
+                    self.workspace.edited_kit(),
+                )?
+            }
+            Action::EditVoice(role) => {
+                Self::stop(output);
+                self.workspace.role = role;
+                self.workspace.session_sound = false;
+                self.navigate = Some(Tab::Sound);
+                return Ok(());
+            }
+            Action::EditSong => {
+                Self::stop(output);
+                self.navigate = Some(Tab::Song);
+                return Ok(());
+            }
+            Action::EditKit => {
+                Self::stop(output);
+                self.workspace.song_mapping = false;
+                self.navigate = Some(Tab::Drums);
+                return Ok(());
+            }
+            Action::EditCharacter => {
+                Self::stop(output);
+                self.character.profile = self.band.selected().clone();
+                self.workspace.saved = Some(self.character.profile.clone());
+                self.workspace
+                    .set_kit(self.character.profile.instruments.drums);
+                self.navigate = Some(Tab::Character);
+                return Ok(());
+            }
+            Action::ApplyCharacter => {
+                Self::stop(output);
+                self.checkpoint(Tab::Band);
+                self.band.apply(self.character.profile.clone());
+                self.record(Tab::Band);
+                self.navigate = Some(Tab::Band);
+                return Ok(());
+            }
+            Action::Band(solo) => {
+                Preview::song(song, rate, self.start, &self.band.players(solo), &[])?
+            }
+            Action::Key(..) => unreachable!(),
+        };
+        self.error.clear();
+        sound.set_region(self.loop_end.map(|end| (self.start, end)));
+        output
+            .ok_or("Audio output unavailable")?
+            .preview(Some(sound))?;
+        if playback.is_some() {
+            self.playing = playback;
+        }
+        Ok(())
+    }
+}

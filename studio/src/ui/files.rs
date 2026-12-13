@@ -110,10 +110,14 @@ impl FileDialog {
         } else {
             ui.weak(match self.page {
                 Page::Main => "Replace mixer routing and levels. The song stays open.",
-                Page::Edit(Tab::Song) => "Loading replaces the current session and discards unsaved edits.",
-                Page::Edit(Tab::Sound) => "Apply to the selected session synth.",
-                Page::Edit(Tab::Drums) => "Replace the selected mapping and audition kit, or create a drum track if needed.",
-                Page::Edit(Tab::Character) => "Replace the character draft. The band stays unchanged.",
+                Page::Edit(Tab::Song) => {
+                    "Loading replaces the current session and discards unsaved edits."
+                }
+                Page::Edit(Tab::Sound) => "Apply to the selected sound target.",
+                Page::Edit(Tab::Drums) => "Load the selected drum kit into the current editor.",
+                Page::Edit(Tab::Character) => {
+                    "Replace the character draft. The band stays unchanged."
+                }
                 Page::Edit(Tab::Band) => "Replace the lineup and redistribute the current song.",
                 Page::Audio => unreachable!(),
             });
@@ -134,10 +138,13 @@ impl FileDialog {
 
 impl SynthApp {
     pub(super) fn open_files(&mut self, operation: Operation) {
+        self.open_page_files(operation, self.page);
+    }
+    pub(super) fn open_page_files(&mut self, operation: Operation, page: Page) {
         self.release_all();
         self.project_message.clear();
         self.project_error = false;
-        let items = match self.page {
+        let items = match page {
             Page::Audio => return,
             Page::Edit(tab) if tab != Tab::Song => self.editor.library_items(tab),
             page => {
@@ -156,12 +163,12 @@ impl SynthApp {
         };
         match items {
             Ok((choices, mut value)) => {
-                if operation == Operation::Load && self.page.files().is_none() {
+                if operation == Operation::Load && page.files().is_none() {
                     value.clear();
                 }
                 self.file_dialog = Some(FileDialog {
                     operation,
-                    page: self.page,
+                    page,
                     choices,
                     value,
                 });
@@ -181,6 +188,7 @@ impl SynthApp {
             (Page::Edit(Tab::Song), Operation::Save) => {
                 let draft = self.editor.draft.as_ref().ok_or("No song open")?;
                 songs::write(value, &draft.song)?;
+                self.editor.mark_song_saved();
             }
             (Page::Edit(Tab::Song), Operation::Load) => self.load_project(value)?,
             (Page::Edit(tab), Operation::Save) => self.editor.save_item(tab, value)?,

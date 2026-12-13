@@ -1,5 +1,9 @@
 use crate::{config, constants};
-use crate::{instrument::DrumRange, instrument_set::InstrumentSet, instrument_type::TrackRole};
+use crate::{
+    instrument::DrumRange,
+    instrument_set::{InstrumentSet, KitFile},
+    instrument_type::TrackRole,
+};
 use std::sync::{Arc, Mutex};
 
 use crate::{
@@ -89,18 +93,18 @@ impl Instrument {
             next: None,
         })
     }
-    fn set_drum_map(&mut self, ranges: &[DrumRange], instruments: InstrumentSet) {
+    fn set_drum_map(&mut self, ranges: &[DrumRange], kit: &KitFile) {
         if ranges.is_empty() {
             return;
         }
         let mut map = Box::new([None; constants::MIDI_MAX_PITCH as usize + 1]);
         for range in ranges {
-            let settings = instruments.sound(range.kind, TrackRole::Percussion);
+            let settings = kit.sounds[&range.kind];
             for pitch in range.first..=range.last {
                 map[usize::from(pitch)] = Some(NoteSound {
                     pitch: range
                         .play_pitch
-                        .unwrap_or_else(|| instruments.drums.default_pitch(range.kind, pitch)),
+                        .unwrap_or_else(|| kit.pitches.get(&range.kind).copied().unwrap_or(pitch)),
                     octave_shift: settings.octave_shift,
                     component: Some(settings),
                     gain: f64::from(range.gain),
@@ -509,17 +513,17 @@ impl LoopTrack {
     }
 }
 
-/// Prepare edits before taking the audio renderer lock.
-pub struct SequenceEdit<'a> {
-    song: &'a crate::song::Song,
+/// Validated snapshot that can cross from Studio to the audio callback.
+pub struct SequenceEdit {
+    song: crate::song::Song,
     tempo: crate::tempo::TempoMap,
 }
 
-impl<'a> SequenceEdit<'a> {
-    pub fn new(song: &'a crate::song::Song) -> Result<Self, String> {
+impl SequenceEdit {
+    pub fn new(song: &crate::song::Song) -> Result<Self, String> {
         song.validate()?;
         Ok(Self {
-            song,
+            song: song.clone(),
             tempo: crate::tempo::TempoMap::new(&song.tempo_changes),
         })
     }
@@ -642,12 +646,18 @@ impl LiveEngine {
         if let Some(registry) = &engine.monitor.scopes {
             registry.lock().unwrap().clear();
         }
+        let mut kit = None;
         for saved in &project.instruments {
             let mut instrument = Instrument::new(
                 saved.id,
                 instruments.sound(saved.kind, TrackRole::for_instrument(saved.kind)),
             );
-            instrument.set_drum_map(&saved.drum_map, instruments);
+            if !saved.drum_map.is_empty() {
+                instrument.set_drum_map(
+                    &saved.drum_map,
+                    kit.get_or_insert_with(|| instruments.drums.definition()),
+                );
+            }
             engine.monitor.attach_scope(&mut instrument, rate);
             instrument.next = engine.instruments.take();
             engine.instruments = Some(instrument);
@@ -1333,6 +1343,55 @@ impl LiveEngine {
         }
     }
 
+    /// Resolve a preview region once per edit, including written tempo changes.
+    pub fn preview_samples(&self, start: f64, end: f64) -> std::ops::Range<usize> {
+        let clock = &self.transport;
+        let sample = |beat| {
+            clock
+                .tempo
+                .sample_at(beat, clock.settings.bpm, self.sample_rate)
+        };
+        let start = sample(start).min(clock.length - 1);
+        start..sample(end).clamp(start + 1, clock.length)
+    }
+
+    pub fn preview_position(&self) -> usize {
+        self.transport.position
+    }
+
+    pub fn seek_preview(&mut self, position: usize) {
+        self.transport.position = position.min(self.transport.length - 1);
+        self.metronome.seek(&self.transport);
+        let mut cursor = self.tracks.as_deref_mut();
+        while let Some(track) = cursor {
+            track.playback.all_notes_off(self.sample_rate);
+            track.looper.seek_playback(&self.transport);
+            if let Some(instrument) = Instrument::find(self.instruments.as_deref(), track.synth_id)
+            {
+                track.sync_voices(instrument, &[], self.sample_rate);
+            }
+            cursor = track.next.as_deref_mut();
+        }
+    }
+
+    /// Audition unsaved components without changing the shared kit library.
+    pub fn apply_preview_kit(
+        &mut self,
+        song: &crate::song::Song,
+        kit: &KitFile,
+    ) -> Result<(), String> {
+        kit.validate()?;
+        for slot in &song.instruments {
+            if !slot.drum_map.is_empty()
+                && let Some(instrument) = self.instrument_mut(slot.id)
+            {
+                slot.validate_drum_map()?;
+                instrument.set_drum_map(&slot.drum_map, kit);
+            }
+        }
+        Ok(())
+    }
+
     /// Change a Studio patch in place, retaining the running transport.
     pub fn update_preview_sound(&mut self, id: u8, settings: SynthSettings) {
         let Some(old) = self.instrument(id) else {
@@ -1371,8 +1430,8 @@ impl LiveEngine {
     }
 
     /// Apply a validated editor sequence to an already playing preview, keeping its track selection.
-    pub fn update_sequence(&mut self, edit: &SequenceEdit<'_>) {
-        let song = edit.song;
+    pub fn update_sequence(&mut self, edit: &SequenceEdit) {
+        let song = &edit.song;
         let tempo = &edit.tempo;
         let rate = self.sample_rate;
         let timing_changed = self.transport.settings != song.settings

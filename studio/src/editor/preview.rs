@@ -8,6 +8,12 @@ use crate::{
 };
 use rust_synth_engine::instrument_set::InstrumentSet;
 
+pub(crate) struct Region {
+    start: f64,
+    end: f64,
+    samples: std::ops::Range<usize>,
+}
+
 pub(crate) enum Preview {
     Note {
         synth: Box<Synth>,
@@ -18,9 +24,18 @@ pub(crate) enum Preview {
     Song {
         players: Vec<LiveEngine>,
         design_source: Option<u8>,
+        region: Option<Region>,
     },
 }
 
+pub(super) fn solo_song(song: &Song, id: u8) -> Result<Song, String> {
+    let mut solo = song.clone();
+    solo.tracks.retain(|t| t.id == id);
+    let track = solo.tracks.first_mut().ok_or("Select a track")?;
+    track.muted = false;
+    track.solo = false;
+    Ok(solo)
+}
 impl Preview {
     pub fn note(sound: SynthSettings, pitch: u8, gain: f64, duration: f64, rate: u32) -> Self {
         let hz = Self::frequency(sound, pitch);
@@ -78,9 +93,7 @@ impl Preview {
             return Err(format!("Track {id} has no notes yet"));
         }
         // The preview owns its routing. Explicit solo auditions work even on muted tracks.
-        let mut solo = song.clone();
-        solo.tracks.retain(|t| t.id == id);
-        solo.tracks[0].muted = false;
+        let solo = solo_song(song, id)?;
         let mut preview = Self::song(
             &solo,
             rate,
@@ -100,6 +113,16 @@ impl Preview {
         beat: f64,
         parts: &[(Vec<u8>, InstrumentSet)],
         patches: &[(u8, SynthSettings)],
+    ) -> Result<Self, String> {
+        Self::arrangement(song, rate, beat, parts, patches, None)
+    }
+    pub(super) fn arrangement(
+        song: &Song,
+        rate: u32,
+        beat: f64,
+        parts: &[(Vec<u8>, InstrumentSet)],
+        patches: &[(u8, SynthSettings)],
+        kit: Option<&rust_synth_engine::instrument_set::KitFile>,
     ) -> Result<Self, String> {
         song.validate()?;
         if parts.is_empty() {
@@ -127,6 +150,9 @@ impl Preview {
             for &(id, settings) in patches {
                 engine.handle(SynthEvent::EditSynth { id, settings });
             }
+            if let Some(kit) = kit {
+                engine.apply_preview_kit(song, kit)?;
+            }
             engine.start_at_beat(beat);
             players.push(*engine);
         }
@@ -136,7 +162,21 @@ impl Preview {
         Ok(Self::Song {
             players,
             design_source: None,
+            region: None,
         })
+    }
+
+    pub fn set_region(&mut self, range: Option<(f64, f64)>) {
+        if let Self::Song {
+            players, region, ..
+        } = self
+        {
+            *region = range.map(|(start, end)| Region {
+                start,
+                end,
+                samples: players[0].preview_samples(start, end),
+            });
+        }
     }
 
     pub fn beat(&self) -> Option<f64> {
@@ -151,9 +191,16 @@ impl Preview {
             Self::Note {
                 synth, gain, rate, ..
             } => (synth.next_sample(*rate) * *gain) as f32,
-            Self::Song { players, .. } => players
+            Self::Song {
+                players, region, ..
+            } => players
                 .iter_mut()
                 .map(|engine| {
+                    if let Some(r) = region.as_ref()
+                        && !r.samples.contains(&engine.preview_position())
+                    {
+                        engine.seek_preview(r.samples.start);
+                    }
                     let mut stereo = [0.0; 2];
                     engine.next_frame(&mut stereo);
                     stereo[0]
@@ -193,6 +240,7 @@ impl PreviewMix {
         if let Some(Preview::Song {
             players,
             design_source,
+            ..
         }) = &mut self.song
         {
             for engine in players {
@@ -219,10 +267,16 @@ impl PreviewMix {
             synth.retune_preview_note(Preview::frequency(selected, *pitch), *rate);
         }
     }
-    pub fn update(&mut self, edit: &SequenceEdit<'_>) {
-        if let Some(Preview::Song { players, .. }) = &mut self.song {
-            for engine in players {
+    pub fn update(&mut self, edit: &SequenceEdit) {
+        if let Some(Preview::Song {
+            players, region, ..
+        }) = &mut self.song
+        {
+            for engine in players.iter_mut() {
                 engine.update_sequence(edit);
+            }
+            if let Some(r) = region {
+                r.samples = players[0].preview_samples(r.start, r.end);
             }
         }
     }
@@ -237,6 +291,63 @@ impl PreviewMix {
             (Some(a), Some(b)) => Some(a + b),
             _ => song.or(note),
         }
+    }
+}
+
+// The UI replaces pending edits. Audio takes only the latest changes at a buffer boundary.
+// Swapped-out engines and edits stay here until the UI can dispose of them.
+#[derive(Default)]
+pub(crate) struct PreviewInbox {
+    pub beat: Option<f64>,
+    replacement: Option<Option<Preview>>,
+    note: Option<Preview>,
+    edit: Option<SequenceEdit>,
+    patches: Option<(Vec<(u8, SynthSettings)>, SynthSettings)>,
+    retired: PreviewMix,
+    done_edit: Option<SequenceEdit>,
+    done_patches: Option<Vec<(u8, SynthSettings)>>,
+}
+impl PreviewInbox {
+    pub fn replace(&mut self, sound: Option<Preview>) {
+        if matches!(sound, Some(Preview::Note { .. })) {
+            self.retired.audition = None;
+            self.note = sound;
+        } else {
+            self.retired = PreviewMix::default();
+            self.beat = sound.as_ref().and_then(Preview::beat);
+            self.note = None;
+            self.edit = None;
+            self.patches = None;
+            self.replacement = Some(sound);
+        }
+    }
+    pub fn sounds(&mut self, patches: &[(u8, SynthSettings)], selected: SynthSettings) {
+        self.done_patches = None;
+        self.patches = Some((patches.to_vec(), selected));
+    }
+    pub fn sequence(&mut self, edit: SequenceEdit) {
+        self.done_edit = None;
+        self.edit = Some(edit);
+    }
+    pub fn apply(&mut self, mix: &mut PreviewMix) {
+        if let Some(sound) = self.replacement.take() {
+            self.retired = mix.replace(sound);
+        }
+        if let Some(note) = self.note.take() {
+            let old = mix.replace(Some(note));
+            if old.audition.is_some() {
+                self.retired.audition = old.audition;
+            }
+        }
+        if let Some(edit) = self.edit.take() {
+            mix.update(&edit);
+            self.done_edit = Some(edit);
+        }
+        if let Some((patches, selected)) = self.patches.take() {
+            mix.update_sounds(&patches, selected);
+            self.done_patches = Some(patches);
+        }
+        self.beat = mix.beat();
     }
 }
 
@@ -275,6 +386,44 @@ mod tests {
         mix
     }
 
+    #[test]
+    fn explicit_solo_and_region_loop_leave_mixer_state_unchanged() {
+        let mut source = song();
+        source.tracks[0].muted = true;
+        source.tracks[1].solo = true;
+        let solo = solo_song(&source, source.tracks[0].id).unwrap();
+        let mut mix = start(&solo);
+        mix.song.as_mut().unwrap().set_region(Some((0.25, 0.5)));
+        let mut peak = 0_f32;
+        for _ in 0..1000 {
+            peak = peak.max(mix.next().unwrap().abs());
+        }
+        assert!(peak > 0.);
+        assert!((mix.beat().unwrap() - 0.5).abs() < 0.0001);
+        mix.next();
+        assert!((mix.beat().unwrap() - 0.25025).abs() < 0.0001);
+        assert!(source.tracks[0].muted && source.tracks[1].solo);
+    }
+    #[test]
+    fn preview_inbox_applies_latest_edit_and_cancels_pending_audio_on_stop() {
+        let mut song = song();
+        let mut inbox = PreviewInbox::default();
+        let mut mix = PreviewMix::default();
+        inbox.replace(start(&song).song);
+        for bpm in [90., 60.] {
+            song.settings.bpm = bpm;
+            inbox.sequence(SequenceEdit::new(&song).unwrap());
+        }
+        inbox.apply(&mut mix);
+        for _ in 0..800 {
+            mix.next();
+        }
+        assert!((mix.beat().unwrap() - 0.1).abs() < 0.0001);
+        inbox.replace(start(&song).song);
+        inbox.replace(None);
+        inbox.apply(&mut mix);
+        assert!(mix.next().is_none());
+    }
     #[test]
     fn designer_auditions_muted_tracks_without_rerouting_or_restarting() {
         use crate::{envelope::Adsr, synth::VoiceMode, waveform::Waveform};

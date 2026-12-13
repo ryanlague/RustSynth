@@ -1,4 +1,5 @@
 //! Piano roll with beat-based editing. IDs pair presses and releases, independent of pitch.
+mod selection;
 use super::*;
 use crate::looper::{
     LoopNoteEvent::{Off, On},
@@ -122,8 +123,10 @@ struct GridView<'a> {
 }
 #[derive(Default)]
 pub(super) struct Roll {
+    pub(super) shortcuts: bool,
     selected: Option<usize>,
-    drag: Option<(Note, bool)>,
+    group: selection::Selection,
+    drag: Option<(Vec<Note>, bool)>,
     grid: usize,
     origin: u32,
     manual_scroll: bool,
@@ -134,7 +137,7 @@ pub(super) struct Roll {
 impl Roll {
     fn follow_playhead(&mut self, playhead: Option<f64>, beats: u32) {
         self.origin = self.origin.min(beats - 1);
-        if self.manual_scroll || self.drag.is_some() {
+        if self.manual_scroll || self.drag.is_some() || self.group.rectangle.is_some() {
             return;
         }
         if let Some(beat) = playhead {
@@ -151,8 +154,7 @@ impl Roll {
         }
         self.low = first.map_or(48, |n| n.pitch.saturating_sub(10).min(104));
         self.origin = first.map_or(0, |n| n.start as u32 / 4 * 4);
-        self.selected = None;
-        self.drag = None;
+        self.clear_selection();
         if self.span == 0 {
             self.span = 8;
         }
@@ -168,15 +170,17 @@ impl Roll {
         let beats = song.settings.beats;
         let last = f64::from(beats) - 0.001;
         let slot = song
-            .instrument(song.tracks[idx].instrument_id)
+            .instruments
+            .iter()
+            .find(|i| i.id == song.tracks[idx].instrument_id)
             .ok_or("Select a valid instrument")?;
         let role = TrackRole::for_instrument(slot.kind);
-        let map = slot.drum_map.clone();
+        let map = &slot.drum_map;
         let track = &mut song.tracks[idx];
         let mut ns = notes(track);
         let mut changed = false;
-        if self.selected.is_some_and(|i| i >= ns.len()) {
-            self.selected = None;
+        if self.group.indices.iter().any(|&i| i >= ns.len()) {
+            self.clear_selection();
         }
         ui.horizontal_wrapped(|ui| {
             ui.label("Role");
@@ -210,21 +214,10 @@ impl Roll {
             for (i, (label, _)) in grids.iter().enumerate() {
                 ui.selectable_value(&mut self.grid, i, *label);
             }
-            if ui
-                .button("Quantize track")
-                .on_hover_text("Snap starts and ends to the grid")
-                .clicked()
-            {
-                let g = grids[self.grid].1;
-                for n in &mut ns {
-                    n.start = snap(n.start, g).min((f64::from(beats) - g).max(0.));
-                    n.end = snap(n.end, g).max(n.start + g).min(last);
-                }
-                changed = true;
-            }
             ui.weak(format!("{} notes", ns.len()));
         });
         let g = grids[self.grid].1;
+        changed |= self.tools(ui, &mut ns, g, last)?;
         self.follow_playhead(playhead, beats);
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -261,17 +254,19 @@ impl Roll {
         let left = f64::from(self.origin);
         let span = self.span.max(1).min(beats - self.origin);
         let view = GridView {
-            map: &map,
+            map,
             playhead,
             span,
             left,
             g,
             last,
         };
-        let (grid_changed, mut audition, mut remove) = self.grid_ui(ui, &mut ns, view);
+        let (grid_changed, mut audition, remove) = self.grid_ui(ui, &mut ns, view);
         changed |= grid_changed;
-        ui.weak("Click a cell to add · drag to move · drag the right edge to resize · right-click to delete");
-        if let Some(i) = self.selected {
+        ui.weak("Click to add · drag empty space to select · Shift-click to toggle · drag edge to resize · click ruler to set paste beat");
+        if let Some(i) = self.selected
+            && self.group.indices.len() == 1
+        {
             let n = &mut ns[i];
             ui.horizontal_wrapped(|ui| {
                 ui.strong(pitch_name(n.pitch));
@@ -317,20 +312,39 @@ impl Roll {
                 if ui.button("Hear").clicked() {
                     audition = Some((n.pitch, n.velocity));
                 }
-                remove |= ui.button("Delete").clicked();
+                if ui.small_button("Clear selection").clicked() {
+                    self.clear_selection();
+                }
             });
-            if remove {
-                ns.remove(i);
-                self.selected = None;
-                changed = true;
-            }
+        }
+        if remove {
+            self.delete_selection(&mut ns);
+            changed = true;
         }
         if changed {
-            let selected = self.selected;
-            commit(track, &mut ns, beats)?;
-            if let Some(i) = selected {
-                self.selected = notes(track).iter().position(|n| *n == ns[i]);
+            if !map.is_empty()
+                && ns
+                    .iter()
+                    .any(|n| !map.iter().any(|r| (r.first..=r.last).contains(&n.pitch)))
+            {
+                self.clear_selection();
+                return Err("This drum kit does not map one of the selected pitches".into());
             }
+            if let Err(error) = commit(track, &mut ns, beats) {
+                self.clear_selection();
+                return Err(error);
+            }
+            // Commit orders note-ons by start time. Keep the same selection even across crossings.
+            let mut order: Vec<_> = (0..ns.len()).collect();
+            order.sort_by(|&a, &b| ns[a].start.total_cmp(&ns[b].start));
+            let mut remap = vec![0; ns.len()];
+            for (new, old) in order.into_iter().enumerate() {
+                remap[old] = new;
+            }
+            for i in &mut self.group.indices {
+                *i = remap[*i];
+            }
+            self.selected = self.group.indices.last().copied();
         }
         if let Some((pitch, velocity)) = audition {
             *action = Action::Key(track.instrument_id, pitch, velocity);
@@ -440,6 +454,12 @@ impl Roll {
                 let hover = response.hover_pos();
                 let mut hovered_note = None;
                 let mut hit = None;
+                let mut boxed = Vec::new();
+                let area = self
+                    .group
+                    .rectangle
+                    .zip(pos)
+                    .map(|(start, end)| Rect::from_two_pos(start, end));
                 for (i, n) in ns.iter().enumerate() {
                     if n.end <= left || n.start >= left + f64::from(span) {
                         continue;
@@ -453,7 +473,10 @@ impl Roll {
                         pos2(start + 0.5, y(r) + 1.),
                         pos2(end - 0.5, y(r + 1) - 2.),
                     );
-                    paint_velocity(&p, block, n.velocity, self.selected == Some(i));
+                    if area.is_some_and(|a| a.intersects(block)) {
+                        boxed.push(i);
+                    }
+                    paint_velocity(&p, block, n.velocity, self.group.indices.contains(&i));
                     if hover.is_some_and(|pt| block.contains(pt)) {
                         hovered_note = Some(n);
                     }
@@ -490,14 +513,26 @@ impl Roll {
                         }
                     }
                 }
-                if response.drag_started()
-                    && let Some((i, resize)) = hit
-                {
-                    self.selected = Some(i);
-                    self.drag = Some((ns[i], resize));
+                if response.drag_started() {
+                    if let Some((i, resize)) = hit {
+                        if !self.group.indices.contains(&i) {
+                            self.select(i, false);
+                        }
+                        self.drag =
+                            Some((self.group.indices.iter().map(|&i| ns[i]).collect(), resize));
+                    } else if let Some(point) = hit_pos.filter(|p| p.x >= x0 && p.y >= y0) {
+                        self.clear_selection();
+                        self.group.rectangle = Some(point);
+                    }
+                }
+                if let Some(a) = area {
+                    p.rect_filled(a, 1., Color32::from_rgba_unmultiplied(96, 210, 182, 40));
+                    p.rect_stroke(a, 1., (1., ACCENT), egui::StrokeKind::Inside);
+                    self.group.indices = boxed;
+                    self.selected = self.group.indices.last().copied();
                 }
                 if response.dragged()
-                    && let (Some(i), Some((old, resize))) = (self.selected, self.drag)
+                    && let Some((original, resize)) = &self.drag
                 {
                     let delta = ui
                         .input(|s| {
@@ -508,30 +543,34 @@ impl Roll {
                         })
                         .unwrap_or_default();
                     let shift = snap(f64::from(delta.x / bw), g);
-                    let n = &mut ns[i];
-                    *n = old;
-                    if resize {
-                        n.end = (old.end + shift).max(n.start + 0.001).min(last);
+                    let dy = (delta.y / row).round() as i32;
+                    if map.is_empty() {
+                        let pitches: Vec<_> = (0..=127).rev().collect();
+                        self.drag_notes(ns, original, *resize, (shift, dy), &pitches, last);
                     } else {
-                        move_to(n, old.start + shift, last);
-                        if let Some(r) = keys.iter().position(|k| *k == old.pitch) {
-                            let r = (r as i32 + (delta.y / row).round() as i32)
-                                .clamp(0, keys.len() as i32 - 1);
-                            n.pitch = keys[r as usize];
-                        }
+                        self.drag_notes(ns, original, *resize, (shift, dy), &keys, last);
                     }
                     changed = true;
                 }
                 if response.drag_stopped() {
                     self.drag = None;
+                    self.group.rectangle = None;
                 }
+                p.vline(x(self.group.insert), rect.top()..=y0, (2., GOLD));
                 if response.clicked() || response.secondary_clicked() {
                     if let Some((i, _)) = hit {
-                        self.selected = Some(i);
                         remove = response.secondary_clicked();
+                        if !remove || !self.group.indices.contains(&i) {
+                            self.select(
+                                i,
+                                !remove && ui.input(|s| s.modifiers.shift || s.modifiers.command),
+                            );
+                        }
                         if !remove {
                             audition = Some((ns[i].pitch, ns[i].velocity));
                         }
+                    } else if let Some(pt) = pos.filter(|p| p.y < y0 && p.x >= x0) {
+                        self.group.insert = snap(left + f64::from((pt.x - x0) / bw), g).min(last);
                     } else if let Some(pos) = pos.filter(|p| p.y >= y0)
                         && let Some(&pitch) = keys.get(((pos.y - y0) / row) as usize)
                     {
@@ -539,7 +578,7 @@ impl Roll {
                         if pos.x >= x0 && response.clicked() {
                             let start = left + (f64::from((pos.x - x0) / bw) / g).floor() * g;
                             if start < last {
-                                self.selected = Some(ns.len());
+                                self.select(ns.len(), false);
                                 ns.push(Note {
                                     id: pitch,
                                     pitch,
@@ -628,7 +667,7 @@ impl Roll {
                     if (response.clicked() || response.dragged())
                         && let Some(pos) = response.interact_pointer_pos()
                     {
-                        self.selected = Some(index);
+                        self.select(index, false);
                         let fraction = ((area.bottom() - pos.y) / area.height()).clamp(0., 1.);
                         let value = (fraction * f32::from(Velocity::MAX)).round() as u8;
                         n.velocity = Velocity::new(value.max(1)).unwrap();
@@ -636,7 +675,7 @@ impl Roll {
                     }
                     let mut bar = area.shrink2(vec2(1.0_f32.min(width * 0.15), 0.));
                     bar.set_top(area.bottom() - (area.height() * n.velocity.gain() as f32).max(2.));
-                    paint_velocity(&p, bar, n.velocity, self.selected == Some(index));
+                    paint_velocity(&p, bar, n.velocity, self.group.indices.contains(&index));
                     response.on_hover_text(format!(
                         "{} · Velocity {}",
                         pitch_name(n.pitch),

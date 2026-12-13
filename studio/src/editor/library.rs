@@ -7,7 +7,7 @@ impl Editor {
         let (names, selected) = match tab {
             Tab::Sound => {
                 self.designer.library = storage::sounds::patches(storage::sounds::DIRECTORY)?;
-                let sound = draft.settings(self.designer.target);
+                let sound = self.audition_sound(draft).ok();
                 let name = self
                     .designer
                     .library
@@ -16,6 +16,16 @@ impl Editor {
                     .map(|(n, _)| n.clone());
                 (self.designer.library.keys().cloned().collect(), name)
             }
+            Tab::Drums if !self.workspace.song_mapping => (
+                storage::drum_kits::saved_names()?,
+                self.workspace.kit.as_ref().map(|k| {
+                    if self.workspace.edited_kit().is_some() {
+                        format!("{} kit", self.character_name())
+                    } else {
+                        k.name.clone()
+                    }
+                }),
+            ),
             Tab::Drums => (
                 storage::drum_kits::saved_names()?,
                 self.drums.current(&draft.song).map(|i| i.name.clone()),
@@ -34,17 +44,30 @@ impl Editor {
         let draft = self.draft.as_ref().ok_or("No active editor")?;
         match tab {
             Tab::Sound => {
-                let patch = draft
-                    .settings(self.designer.target)
-                    .ok_or("Select a synth")?;
+                let patch = self.audition_sound(draft)?;
                 self.designer.library =
                     storage::sounds::save(storage::sounds::DIRECTORY, name, patch)?;
+            }
+            Tab::Drums if !self.workspace.song_mapping => {
+                let mut file = self.workspace.kit.clone().ok_or("No drum kit")?;
+                file.name = name.into();
+                storage::drum_kits::save(storage::drum_kits::DIRECTORY, &file)?;
+                let kit = DrumKit::register(file)?;
+                self.character.profile.instruments.drums = kit;
+                self.workspace.set_kit(kit);
+                self.recovery.schedule();
             }
             Tab::Drums => self
                 .drums
                 .save(draft, storage::drum_kits::DIRECTORY, name)?,
             Tab::Character => {
+                if self.workspace.edited_kit().is_some() {
+                    return Err(
+                        "Save or reset the edited drum kit before saving this character.".into(),
+                    );
+                }
                 self.character.save(storage::characters::DIRECTORY, name)?;
+                self.workspace.saved = Some(self.character.profile.clone());
                 self.band.refresh()?;
             }
             Tab::Band => self.band.save(storage::bands::DIRECTORY, name)?,
@@ -61,8 +84,21 @@ impl Editor {
         output: Option<&AudioOutput>,
     ) -> Result<(), String> {
         let draft = self.draft.as_mut().ok_or("No active editor")?;
-        let previous = draft.clone();
+
         match tab {
+            Tab::Sound if !self.workspace.session_sound => {
+                let patch = *self.designer.library.get(name).ok_or("Select a sound")?;
+                self.workspace
+                    .voice(&mut self.character.profile.instruments)
+                    .patch = Some(patch);
+                Self::stop(output);
+            }
+            Tab::Drums if !self.workspace.song_mapping => {
+                let kit = DrumKit::register(storage::drum_kits::get(name)?)?;
+                self.workspace.set_kit(kit);
+                self.character.profile.instruments.drums = kit;
+                Self::stop(output);
+            }
             Tab::Sound => {
                 let patch = *self.designer.library.get(name).ok_or("Select a sound")?;
                 let (_, target) = draft
@@ -82,6 +118,9 @@ impl Editor {
             }
             Tab::Character => {
                 self.character.profile = self.band.character(name)?;
+                self.workspace.saved = Some(self.character.profile.clone());
+                self.workspace
+                    .set_kit(self.character.profile.instruments.drums);
                 Self::stop(output);
             }
             Tab::Band => {
@@ -90,12 +129,8 @@ impl Editor {
             }
             Tab::Song => return Err("Songs use project files".into()),
         }
-        if *draft != previous {
-            Self::push_history(&mut self.history, previous);
-            self.redo.clear();
-            self.dirty = true;
-            self.refresh();
-        }
+        self.record(tab);
+        self.refresh();
         self.error.clear();
         self.message.clear();
         Ok(())

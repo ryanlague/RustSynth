@@ -25,11 +25,15 @@ use crate::{
 };
 
 #[derive(Parser)]
-#[command(about = "Play the live synth or render the demo")]
+#[command(about = "Design characters, edit songs or render the demo")]
 struct Args {
     /// Launch the live synth (default).
     #[arg(long, conflicts_with = "wav")]
     live: bool,
+
+    /// Open a saved song by ID, such as hey_jude, in Character Designer.
+    #[arg(long, conflicts_with = "wav")]
+    song: Option<String>,
 
     /// Render the demo to wave.wav.
     #[arg(long)]
@@ -37,19 +41,28 @@ struct Args {
 }
 
 fn main() {
-    if Args::parse().wav {
+    let args = Args::parse();
+    if args.wav {
         render_wav();
     } else {
-        run_studio();
+        run_studio(args.song);
     }
 }
 
-fn run_studio() {
+fn run_studio(song: Option<String>) {
     if let Err(e) = rust_synth_engine::storage::characters::install() {
         eprintln!("Cannot load Studio content: {e}");
         std::process::exit(1);
     }
-    live::play_live(Waveform::Sine, VoiceMode::Polyphonic);
+    let startup = song.map(|id| {
+        use rust_synth_engine::storage::songs;
+        let song = songs::get(&id).unwrap_or_else(|error| {
+            eprintln!("Cannot open song {id:?}: {error}");
+            std::process::exit(1);
+        });
+        (songs::default_path(&id), song)
+    });
+    live::play_live(Waveform::Sine, VoiceMode::Polyphonic, startup);
 }
 
 fn render_wav() {
@@ -87,4 +100,17 @@ fn render_wav() {
     }
 
     wav::write_wav("wave.wav", &samples, sample_rate).expect("Could not write WAV file");
+}
+
+#[test]
+fn studio_accepts_named_song_only_for_live_sessions() {
+    assert_eq!(
+        Args::try_parse_from(["studio", "--song", "fur_elise"])
+            .unwrap()
+            .song
+            .as_deref(),
+        Some("fur_elise")
+    );
+    assert!(Args::try_parse_from(["studio", "fur_elise"]).is_err());
+    assert!(Args::try_parse_from(["studio", "--song", "fur_elise", "--wav"]).is_err());
 }

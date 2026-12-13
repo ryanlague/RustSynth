@@ -62,7 +62,7 @@ impl Default for PitchedPreset {
     }
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KitFile {
     pub name: String,
