@@ -1,0 +1,18 @@
+{
+  "description": "A low sine hit with a fast downward pitch sweep. Keys change the body pitch.",
+  "instrument": "kick",
+  "name": "Kick",
+  "settings": {
+    "amplitude": 0.5,
+    "env": {
+      "attack_sec": 0.001,
+      "decay_sec": 0.32,
+      "release_sec": 0.12,
+      "sustain_level": 0.0
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": -2,
+    "waveform": "Kick"
+  }
+}

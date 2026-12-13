@@ -4,14 +4,14 @@ use rust_synth_engine::{
 };
 
 #[derive(Clone, Copy)]
-pub(crate) struct AssignmentTrack {
+pub struct AssignmentTrack {
     pub id: u8,
     pub kind: InstrumentType,
     pub priority: u8,
 }
 
 impl AssignmentTrack {
-    pub(crate) fn from_song(song: &Song) -> Result<Vec<Self>, &'static str> {
+    pub fn from_song(song: &Song) -> Result<Vec<Self>, &'static str> {
         song.tracks
             .iter()
             .map(|track| {
@@ -28,7 +28,7 @@ impl AssignmentTrack {
     }
 }
 
-pub(crate) struct Assignment {
+pub struct Assignment {
     pub player_id: u8,
     pub track_ids: Vec<u8>,
 }

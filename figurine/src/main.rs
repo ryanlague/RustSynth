@@ -1,6 +1,5 @@
-mod assignment;
+use ::figurine::{assignment, character};
 mod assignment_log;
-mod character;
 mod cli;
 mod conductor;
 mod fetch;
@@ -22,6 +21,7 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    ::figurine::profiles::install()?;
     let args = Args::parse();
 
     env_logger::Builder::new()

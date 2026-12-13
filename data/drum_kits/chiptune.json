@@ -1,0 +1,86 @@
+{
+  "mappings": [
+    {
+      "first": 36,
+      "gain": 0.7,
+      "kind": "kick",
+      "last": 36,
+      "play_pitch": 69
+    },
+    {
+      "first": 38,
+      "gain": 0.7,
+      "kind": "snare",
+      "last": 38,
+      "play_pitch": 108
+    },
+    {
+      "first": 42,
+      "gain": 0.7,
+      "kind": "hi_hat",
+      "last": 42
+    },
+    {
+      "first": 47,
+      "gain": 0.7,
+      "kind": "noise_tom",
+      "last": 47
+    }
+  ],
+  "name": "chiptune",
+  "pitches": {},
+  "sounds": {
+    "hi_hat": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.0,
+        "decay_sec": 0.022,
+        "release_sec": 0.008,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "WhiteNoise"
+    },
+    "kick": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.105,
+        "release_sec": 0.025,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": -2,
+      "waveform": "Kick"
+    },
+    "noise_tom": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.105,
+        "release_sec": 0.03,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "FilteredNoise"
+    },
+    "snare": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.075,
+        "release_sec": 0.018,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "WhiteNoise"
+    }
+  }
+}

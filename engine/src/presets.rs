@@ -1,4 +1,5 @@
-use crate::{envelope::Adsr, live_engine::SynthSettings, synth::VoiceMode, waveform::Waveform};
+use crate::{content,live_engine::SynthSettings};
+use std::{collections::BTreeMap,sync::OnceLock};
 
 #[derive(Clone, Copy, Debug)]
 pub struct SynthPreset {
@@ -8,7 +9,7 @@ pub struct SynthPreset {
     pub settings: SynthSettings,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InstrumentKind {
     Keys,
@@ -28,140 +29,8 @@ pub enum InstrumentKind {
 }
 
 impl InstrumentKind {
-    pub fn preset(self) -> SynthPreset {
-        use VoiceMode::{Legato, Monophonic, Polyphonic};
-        use Waveform::{FilteredNoise, Kick, Sawtooth, Sine, Square, Triangle, WhiteNoise};
-        let (name, description, waveform, mode, octave_shift, env) = match self {
-            Self::Keys => (
-                "Sine keys",
-                "A clean, sustained sine tone.",
-                Sine,
-                Polyphonic,
-                0,
-                Adsr::default(),
-            ),
-            Self::Piano => (
-                "Acoustic piano",
-                "A struck piano string with a bright attack and a gently fading resonance.",
-                Waveform::Piano,
-                Polyphonic,
-                0,
-                Adsr::new(0.002, 0.28, 0.73, 0.24),
-            ),
-            Self::Pluck => (
-                "Pluck",
-                "A short triangle pluck that decays even while held.",
-                Triangle,
-                Polyphonic,
-                0,
-                Adsr::new(0.001, 0.22, 0.0, 0.08),
-            ),
-            Self::Pad => (
-                "Soft pad",
-                "A gentle fade-in with a long release.",
-                Sine,
-                Polyphonic,
-                0,
-                Adsr::new(0.45, 0.5, 0.75, 1.1),
-            ),
-            Self::Bass => (
-                "Bass",
-                "A monophonic sawtooth that starts two octaves lower.",
-                Sawtooth,
-                Monophonic,
-                -2,
-                Adsr::new(0.004, 0.18, 0.55, 0.1),
-            ),
-            Self::Lead => (
-                "Lead",
-                "A square-wave lead with connected legato notes.",
-                Square,
-                Legato,
-                1,
-                Adsr::new(0.008, 0.12, 0.65, 0.16),
-            ),
-            Self::Kick => (
-                "Kick",
-                "A low sine hit with a fast downward pitch sweep. Keys change the body pitch.",
-                Kick,
-                Polyphonic,
-                -2,
-                Adsr::new(0.001, 0.32, 0.0, 0.12),
-            ),
-            Self::HiHat => (
-                "Hi-hat",
-                "A very short burst of broadband noise.",
-                WhiteNoise,
-                Polyphonic,
-                0,
-                Adsr::new(0.0, 0.04, 0.0, 0.01),
-            ),
-            Self::Snare => (
-                "Snare",
-                "A longer noise burst with a fast attack.",
-                WhiteNoise,
-                Polyphonic,
-                0,
-                Adsr::new(0.001, 0.16, 0.0, 0.04),
-            ),
-            Self::NoiseTom => (
-                "Noise tom",
-                "A filtered-noise hit; keys change its center frequency.",
-                FilteredNoise,
-                Polyphonic,
-                0,
-                Adsr::new(0.001, 0.24, 0.0, 0.08),
-            ),
-            Self::Guitar => (
-                "Guitar",
-                "A picked triangle tone.",
-                Triangle,
-                Polyphonic,
-                0,
-                Adsr::new(0.002, 0.18, 0.32, 0.12),
-            ),
-            Self::LeadVoice => (
-                "Lead voice",
-                "A clear sustained melody voice.",
-                Triangle,
-                Polyphonic,
-                0,
-                Adsr::new(0.001, 0.22, 0.49, 0.2),
-            ),
-            Self::HarmonyVoice => (
-                "Harmony voice",
-                "A softer supporting voice.",
-                Triangle,
-                Polyphonic,
-                0,
-                Adsr::new(0.025, 0.20, 0.42, 0.18),
-            ),
-            Self::OohVoice => (
-                "Ooh voice",
-                "A rounded vowel-like backing tone.",
-                Sine,
-                Polyphonic,
-                0,
-                Adsr::new(0.10, 0.28, 0.70, 0.35),
-            ),
-        };
-        SynthPreset {
-            instrument: self,
-            name,
-            description,
-            settings: SynthSettings {
-                amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
-                octave_shift,
-                waveform,
-                mode,
-                env,
-            },
-        }
-    }
-}
-
-pub fn synth_presets() -> [SynthPreset; 14] {
-    use InstrumentKind::*;
+    pub const ALL:[Self;14]={
+        use InstrumentKind::*;
     [
         Keys,
         Pluck,
@@ -178,7 +47,65 @@ pub fn synth_presets() -> [SynthPreset; 14] {
         OohVoice,
         Piano,
     ]
-    .map(InstrumentKind::preset)
+    };
+
+    pub fn preset(self)->SynthPreset {
+        let file=catalog().iter().find(|s|s.instrument==Some(self)).expect("validated instrument");
+        SynthPreset{instrument:self,name:&file.name,description:&file.description,settings:file.settings.expect("validated sound")}
+    }
+}
+pub fn synth_presets()->[SynthPreset;14]{InstrumentKind::ALL.map(InstrumentKind::preset)}
+
+#[derive(serde::Serialize,serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundFile {
+    pub name:String,
+    #[serde(default,skip_serializing_if="String::is_empty")]
+    pub description:String,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub instrument:Option<InstrumentKind>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub settings:Option<SynthSettings>,
+    /// A family can provide different patches for different instruments.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub voices:Option<BTreeMap<InstrumentKind,SynthSettings>>,
+}
+
+impl SoundFile {
+    pub fn read(dir:&str)->Result<Vec<Self>,String>{
+        let files:Vec<Self>=content::read(dir)?;
+        for file in &files {
+            match (&file.settings,&file.voices){
+                (Some(s),None)=>s.validate().map_err(|e|format!("{}: {e}",file.name))?,
+                (None,Some(map)) if file.instrument.is_none()=>{
+                    for s in map.values(){s.validate().map_err(|e|format!("{}: {e}",file.name))?;}
+                }
+                _=>return Err(format!("{} must define either a patch or a sound family",file.name)),
+            }
+        }
+        Ok(files)
+    }
+}
+
+static SOUNDS:OnceLock<Result<Vec<SoundFile>,String>>=OnceLock::new();
+pub fn initialize()->Result<(),String>{
+    SOUNDS.get_or_init(||{
+        let files=SoundFile::read(content::SOUNDS)?;
+        for kind in InstrumentKind::ALL {
+            if files.iter().filter(|s|s.instrument==Some(kind)).count()!=1 {
+                return Err(format!("Expected one default sound for {kind:?} in {}",content::SOUNDS));
+            }
+        }
+        if !files.iter().any(|f|f.name=="standard" && f.voices.is_some()){
+            return Err("Missing standard sound family".into());
+        }
+        Ok(files)
+    }).as_ref().map(|_|()).map_err(Clone::clone)
+}
+
+pub(crate) fn catalog()->&'static [SoundFile] {
+    initialize().expect("Invalid sound library");
+    SOUNDS.get().unwrap().as_ref().unwrap()
 }
 
 #[cfg(test)]

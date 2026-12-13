@@ -291,7 +291,7 @@ mod tests {
     fn slower_clock_preserves_position_and_schedules_the_next_prelude_note() {
         let score = Song::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../data/projects/bwv_847.rustsynth.json"
+            "/../data/songs/bwv_847.json"
         ))
         .unwrap();
         let mut song = SessionSong {

@@ -1,0 +1,20 @@
+{
+  "family": "Strings",
+  "id": 1,
+  "instruments": {
+    "bass": {
+      "mode": "Monophonic",
+      "preset": "mellow"
+    },
+    "chordal": {
+      "mode": "Polyphonic",
+      "preset": "strings"
+    },
+    "drums": "room",
+    "lead": {
+      "mode": "Legato",
+      "preset": "strings"
+    }
+  },
+  "name": "Robin"
+}

@@ -46,9 +46,9 @@ pub const MAX_DECAY_SEC: f64 = 2.0;
 pub const MAX_RELEASE_SEC: f64 = 3.0;
 
 /// Directory used to resolve project names relative to the working directory.
-pub const PROJECT_DIRECTORY: &str = "data/projects";
+pub const PROJECT_DIRECTORY: &str = "data/songs";
 /// Full filename suffix for a saved song.
-pub const PROJECT_FILE_SUFFIX: &str = ".rustsynth.json";
+pub const PROJECT_FILE_SUFFIX: &str = ".json";
 /// JSON project format version written by this app and accepted when loading.
 pub const PROJECT_FORMAT_VERSION: u32 = 2;
 /// Maximum project file size accepted before JSON parsing, in bytes.

@@ -21,7 +21,7 @@ and player work with byte streams. Other languages can use the wire format
 directly.
 
 Run commands from the repository root so relative project paths continue to use
-`data/projects/`:
+`data/songs/`:
 
 ```sh
 cargo run                             # Studio (default workspace member)
@@ -34,6 +34,62 @@ cargo build -p figurine --release     # Builds without Studio dependencies
 
 The root `Cargo.toml` owns workspace membership and release settings. Each
 package declares its own dependencies; `Cargo.lock` and `target/` are shared.
+
+## Editing in Studio
+
+Run `cargo run --release -p studio` from the repository root. Stop Mixer
+playback, open **Song Editor**, click **Load**, choose a project under
+**Browse songs**, and click **Load song**. The **Save** and **Load** buttons
+always use the active tab. Switch to Mixer for mixer profiles.
+
+- **Song Editor** lets you select a track, set its role and volume, edit the
+  tempo map, and quantize notes. Click an empty cell to add a note, drag a
+  note to move it, drag its right edge to resize it, or right-click to delete.
+  Drag the bars below the roll to adjust individual note velocities, or
+  select a note and edit **Velocity** from 1 to 127. Chord notes have separate
+  bars. Colors run from blue through teal and gold to coral as velocity rises.
+  A white outline marks the selected note. Velocity scales amplitude linearly, with
+  127 preserving the original level for existing songs and keyboard recordings.
+  **Follow** advances the roll and velocity lane one page at a time during
+  playback. Browse manually to turn it off, then click **Follow** to resume.
+  Use **From beat** and **Track** to hear one part in isolation. During
+  **Track** or **Preview song** playback, edit notes, levels and tempo or
+  undo and redo changes without stopping. Clicking a key or note plays it
+  over the preview. Invalid edits leave the last valid sequence playing.
+- **Sound Designer** lets you adjust the waveform, envelope, filter, gain,
+  octave and voice mode while listening. **Sound** plays a single note.
+  Choose a non-kit track beside **Track** to loop its notes through the
+  selected synth, even if that track is muted. **Preview song** uses the
+  original assignments and mixer mute and solo settings. Sound edits and
+  undo/redo keep the playhead moving. Choose **Piano** for a fixed reference
+  and use **Match piano**
+  to adjust its measured level. Save named sounds in `data/sounds.json`.
+- **Drum Kit Editor** maps notes or ranges to drum components. Set pitch
+  and gain, then use **Hit** to audition a mapping. Use **+ Drum track** to
+  create a kit and draw its rhythm in Song Editor. The song stores the mapping.
+  **Save** stores reusable mappings and the audition kit in `data/drum_kits.json`.
+  Each character supplies its own drum sounds.
+- **Character Designer** lets you load a character, choose its preferred family,
+  edit the lead, chordal and bass sounds, and try drum kits. Audition each part
+  or preview the song with this character. **Save** stores a character in the
+  library. **Use on Player** applies a copy to the selected band member.
+- **Band Simulator** lets you hear one to eight players. Try different
+  characters, redistribute the parts and solo a player. **Edit character**
+  opens a copy in Character Designer. **Save** stores the lineup with copies
+  of its character settings in `data/bands.json`. Loading a lineup redistributes
+  the current song.
+
+Editor previews use the primary output and bypass Mixer bus routing.
+**Apply to mixer** or returning to **Mixer** brings the draft into the live
+session. **Discard edits** returns to the previous session. **Save** in Song Editor
+writes the song to disk. Choose a new filename in `data/songs/` to keep
+the original. Session synth tweaks are separate from the song.
+
+Custom characters live in `data/characters.json` and include copies of their
+custom sounds. To update a character after editing a sound, select the updated
+sound and save the character again. Copy the same character file to the
+conductor and all bandmates and restart the updated figurine programs.
+Select a character with `--character <name>`. The Pis do not need `sounds.json`.
 
 ## Play live
 
@@ -129,10 +185,10 @@ use the new instrument. ADSR edits continue to apply to new notes only.
 New tracks use the currently selected synth for playback and its first routed
 input for recording (the first configured input if none is routed, or None if
 there are no inputs). Pressing Record selects that
-track’s synth for editing without changing note routing or releasing other inputs. Open **☰ → Save / Load** for the project modal. Use **Save project** and
-**Load project** while playback is stopped. Enter a path
-such as `data/projects/my-song.rustsynth.json` in **Project file**. The default folder
-is `data/projects`, created automatically when saving (relative paths use the directory
+track’s synth for editing without changing note routing or releasing other inputs. Open **Song Editor** to
+save or load a song while Mixer playback is stopped. Enter a path
+such as `data/songs/my-song.json` in **File path**. The default folder
+is `data/songs`, created automatically when saving (relative paths use the directory
 where you started the app). Saving keeps the previous file as a `.bak` backup before replacing it; loading replaces the current
 session, so save your current work first.
 
@@ -151,7 +207,7 @@ labels such as **Wren** and **Wren 2** while connected.
 
 Conductors require `--song` and may use `--schedule`. Bandmates omit both.
 From the repository root, pass a song ID such as `hey_jude` or `dammit` to
-`--song`. The figurine looks in `data/projects` and appends `.rustsynth.json`.
+`--song`. The figurine looks in `data/songs` and appends `.json`.
 
 Start the conductor in one terminal. It waits for a `play` command and can run without a terminal attached.
 
@@ -274,7 +330,7 @@ to add another pianist on the same computer.
 cargo run --release -p figurine -- --role bandmate --character Linnet
 ```
 
-In Studio, load `data/projects/fur_elise.rustsynth.json` or select
+In Studio, load `data/songs/fur_elise.json` or select
 **Acoustic piano** under **Instrument** to play it yourself. Key **8**
 switches just the waveform, preserving the current envelope and voice mode.
 
@@ -324,7 +380,7 @@ cargo run -p controller -- change-song --song hey_jude
 
 The command defaults to `127.0.0.1:9000`. For another address or port, put `--address 192.168.1.8:9500` before the subcommand.
 
-The conductor loads the named song from its own `data/projects` directory and sends it to the connected players. The command exits when the conductor accepts the request. During playback, players finish any pending handoff and switch together at the next available loop boundary of the outgoing song. The new song starts at beat zero. If preparation and the scheduling lead time miss a boundary, they use the following one. The session’s `--schedule` setting applies to player joins and leaves. Before playback, the command selects the song for the next `play` command. An invalid song returns an error and the current song continues.
+The conductor loads the named song from its own `data/songs` directory and sends it to the connected players. The command exits when the conductor accepts the request. During playback, players finish any pending handoff and switch together at the next available loop boundary of the outgoing song. The new song starts at beat zero. If preparation and the scheduling lead time miss a boundary, they use the following one. The session’s `--schedule` setting applies to player joins and leaves. Before playback, the command selects the song for the next `play` command. An invalid song returns an error and the current song continues.
 
 You can also send transport commands from another terminal. Use the conductor's
 LAN address in place of `127.0.0.1` when it runs on another device.
@@ -378,7 +434,7 @@ Every player gets a track. Spare players take other parts first. When players ou
 
 ## Synth presets
 
-Choose the part’s role from **Instrument** on the synth card. Each role has a built-in default sound shared by Studio and figurines. **Preset** lets you audition another sound for the same role during the session. Loading the song restores each instrument’s default sound.
+Choose the instrument from **Instrument** on the synth card. Song Editor lets you override the inferred role for each pitched track. **Preset** lets you audition another sound during the session. Loading the song restores each instrument’s default sound.
 
 | Preset | Sound |
 | --- | --- |
@@ -530,7 +586,7 @@ shown as errors. Editor controls prevent values outside their allowed ranges.
 Additional recording presses are omitted when the event limit is reached; the
 track shows a **Recording full** error until a new take is started.
 Projects exceeding the recording capacity are rejected on load. The saved
-`dammit.rustsynth.json` recording fits these limits. The WAV demo retains eight
+`dammit.json` recording fits these limits. The WAV demo retains eight
 voices and its existing behavior.
 
 Use `cargo run --release` for optimized playback. Release builds enable thin
@@ -589,9 +645,9 @@ New tracks and live synths initially send to the first bus. Deleted track sends
 are retained internally for release tails; a reused track ID starts with the
 first-bus routing again.
 
-Use **☰ → Save / Load → Save mixer** or **Load mixer** to store and recall a mixer profile.
+Use **Save** or **Load** on the Mixer tab to store and recall a mixer profile.
 Profiles contain buses, gain/mute, sends, pan, and device assignments. Loading a song keeps
-the current mixer. The bundled songs have matching profiles in `data/preset_mixers/`.
+the current mixer. The bundled songs have matching profiles in `data/mixers/`.
 Missing devices fall back to Default with a warning. Invalid channel assignments
 on connected devices are rejected, preserving the current session. Mixer configuration is prepared on the
 UI thread and swapped into audio between buffers; the previous mixer is reclaimed

@@ -1,6 +1,9 @@
+mod files;
 use crate::config;
+use crate::editor::{Editor, Tab};
 #[cfg(test)]
 use crate::presets::{SynthPreset, synth_presets};
+use files::{FileDialog, Operation};
 use std::{cell::RefCell, sync::mpsc::Sender};
 
 use eframe::egui::{self, Event, Key};
@@ -134,31 +137,32 @@ fn loop_track_controls(
 use crate::presets::InstrumentKind;
 use crate::synth_ui::NamedSynth;
 
-type SaveReply = Result<Box<crate::song::Song>, String>;
+type SnapshotReply = Result<Box<crate::song::Song>, String>;
 struct SynthTrace {
     id: u8,
     scope: Oscilloscope,
     samples: Vec<f32>,
 }
 
-type PendingSave = (String, std::sync::mpsc::Receiver<SaveReply>);
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
     #[default]
     Main,
+    Edit(Tab),
     Audio,
 }
 
 struct SynthApp {
     page: Page,
+    editor: Editor,
+    pending_edit: Option<std::sync::mpsc::Receiver<SnapshotReply>>,
     sender: Sender<SynthEvent>,
     command_error: RefCell<Option<String>>,
     audio_output: Option<crate::audio_output::AudioOutput>,
     keys: Keys,
     focused: bool,
     show_how_to: bool,
-    show_project: bool,
+    file_dialog: Option<FileDialog>,
     synth_expanded: bool,
     inputs_expanded: bool,
     scope: Oscilloscope,
@@ -178,7 +182,7 @@ struct SynthApp {
     project_path: String,
     project_message: String,
     project_error: bool,
-    pending_save: Option<PendingSave>,
+
     pending_load: Option<std::sync::mpsc::Receiver<Box<crate::live_engine::LiveEngine>>>,
 }
 
@@ -195,10 +199,12 @@ impl SynthApp {
             command_error: RefCell::new(None),
             audio_output: None,
             page: Page::Main,
+            editor: Editor::default(),
+            pending_edit: None,
             keys: Keys::default(),
             focused: true,
             show_how_to: false,
-            show_project: false,
+            file_dialog: None,
             synth_expanded: false,
             inputs_expanded: false,
             scope_samples: vec![0.0; scope.sample_count()],
@@ -215,6 +221,7 @@ impl SynthApp {
                 drum_map: Vec::new(),
                 settings: SynthSettings {
                     amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
+                    filter: Default::default(),
                     octave_shift: 0,
                     waveform,
                     mode: voice_mode,
@@ -226,11 +233,11 @@ impl SynthApp {
             inputs: default_inputs(),
             selected_synth: 1,
             selected_track: None,
-            mixer_path: "data/preset_mixers/default.mixer.json".into(),
+            mixer_path: "data/mixers/default.json".into(),
             project_path: crate::song::Song::default_path("recording"),
             project_message: String::new(),
             project_error: false,
-            pending_save: None,
+
             pending_load: None,
         }
     }
@@ -244,41 +251,38 @@ impl SynthApp {
 
     fn poll_project(&mut self) {
         self.mixer.poll();
-        if let Some((path, receiver)) = &self.pending_save {
-            match receiver.try_recv() {
-                Ok(result) => {
-                    self.project_message = match result.and_then(|p| p.write(path)) {
-                        Ok(()) => {
-                            self.show_project = false;
-                            self.project_error = false;
-                            format!("Saved {path}")
-                        }
-                        Err(e) => {
-                            self.project_error = true;
-                            format!("Save failed: {e}")
-                        }
-                    };
-                    self.pending_save = None;
+        if let Some(rx) = &self.pending_edit {
+            let reply = match rx.try_recv() {
+                Ok(reply) => Some(reply),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(_) => Some(Err("Audio disconnected".into())),
+            };
+            if let Some(reply) = reply {
+                self.pending_edit = None;
+                match reply {
+                    Ok(song) => {
+                        self.editor.open(*song, &self.synths, self.selected_track);
+                        self.project_message.clear();
+                    }
+                    Err(e) => {
+                        self.page = Page::Main;
+                        self.project_error = true;
+                        self.project_message = e;
+                    }
                 }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.project_error = true;
-                    self.project_message = "Audio disconnected".into();
-                    self.pending_save = None;
-                }
-                Err(_) => {}
             }
         }
+
         if let Some(receiver) = &self.pending_load {
             match receiver.try_recv() {
                 Ok(old_engine) => {
                     drop(old_engine);
                     self.pending_load = None;
                     self.project_error = false;
-                    self.project_message = format!(
-                        "Loaded {} tracks. Press Play to hear the recording.",
-                        self.loop_monitor.read_tracks().len()
-                    );
-                    self.show_project = false;
+                    let count = self.loop_monitor.read_tracks().len();
+                    self.project_message =
+                        format!("Loaded {count} track{}.", if count == 1 { "" } else { "s" });
+                    self.file_dialog = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.pending_load = None;
@@ -289,7 +293,7 @@ impl SynthApp {
             }
         }
     }
-    fn save_project(&mut self) {
+    fn snapshot(&self) -> Result<std::sync::mpsc::Receiver<SnapshotReply>, String> {
         use crate::song::{Song, SongTrack};
         let project = Box::new(Song {
             version: config::PROJECT_FORMAT_VERSION,
@@ -325,28 +329,65 @@ impl SynthApp {
                 .collect(),
         });
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        if self
-            .sender
+        self.sender
             .send(SynthEvent::Snapshot(project, sender))
-            .is_ok()
-        {
-            self.pending_save = Some((self.project_path.clone(), receiver));
-            self.project_error = false;
-            self.project_message = "Saving…".into();
-        } else {
-            self.project_error = true;
-            self.project_message = "Audio disconnected".into();
-        }
+            .map_err(|_| "Audio disconnected".to_string())?;
+        Ok(receiver)
     }
-    fn load_project(&mut self) -> Result<(), String> {
-        let project = crate::song::Song::read(&self.project_path)
-            .map_err(|e| format!("{}: {e}", self.project_path))?;
+
+    fn open_tab(&mut self, tab: Tab) -> Result<(), String> {
+        self.release_all();
+        Editor::stop(self.audio_output.as_ref());
+        if self.editor.draft.is_none() {
+            self.pending_edit = Some(self.snapshot()?);
+        }
+        self.page = Page::Edit(tab);
+        Ok(())
+    }
+    fn return_to_mixer(&mut self, apply: bool) -> Result<(), String> {
+        Editor::stop(self.audio_output.as_ref());
+        if apply
+            && self.editor.dirty
+            && let Some(draft) = self.editor.draft.as_ref()
+        {
+            let song = draft.song.clone();
+            let patches = draft.patches.clone();
+            self.install_project(song, Some(&patches))?;
+        }
+        self.editor.draft = None;
+        self.editor.dirty = false;
+        self.page = Page::Main;
+        Ok(())
+    }
+    fn load_project(&mut self, path: &str) -> Result<(), String> {
+        let song = crate::song::Song::read(path).map_err(|e| format!("{path}: {e}"))?;
+        self.install_project(song.clone(), None)?;
+        self.editor.open(song, &self.synths, None);
+        self.page = Page::Edit(Tab::Song);
+        Ok(())
+    }
+
+    fn install_project(
+        &mut self,
+        project: crate::song::Song,
+        patches: Option<&[(u8, SynthSettings)]>,
+    ) -> Result<(), String> {
+        project.validate()?;
+        Editor::stop(self.audio_output.as_ref());
         let channels = self.loop_status.output_channels;
         let mut mixer_config = self.mixer.config.clone();
-        let prepared_output = if let Some(output) = &mut self.audio_output {
-            output.refresh_routes(&mut mixer_config)?;
+        let prepared_output = if let Some(output) = self
+            .audio_output
+            .as_mut()
+            .filter(|output| !output.choices().is_empty())
+        {
+            if patches.is_none() {
+                output.refresh_routes(&mut mixer_config)?;
+            }
             let prepared = output.prepare(&mixer_config)?;
-            output.configure_project(&mixer_config)?;
+            if patches.is_none() {
+                output.configure_project(&mixer_config)?;
+            }
             Some(prepared)
         } else {
             mixer_config.validate(channels)?;
@@ -354,6 +395,9 @@ impl SynthApp {
         };
         let mut replacement =
             project.prepare(self.loop_status.sample_rate, self.loop_monitor.clone());
+        for &(id, settings) in patches.unwrap_or_default() {
+            replacement.handle(SynthEvent::EditSynth { id, settings });
+        }
         let channels = if let Some((mixer, channels)) = prepared_output {
             replacement.set_output_mixer(channels, mixer);
             channels
@@ -378,6 +422,11 @@ impl SynthApp {
             .into_iter()
             .map(NamedSynth::from)
             .collect();
+        for &(id, settings) in patches.unwrap_or_default() {
+            if let Some(synth) = self.synths.iter_mut().find(|s| s.id == id) {
+                synth.settings = settings;
+            }
+        }
         self.synth_traces.clear();
         self.mixer.load(mixer_config, channels);
         self.pending_load = Some(receiver);
@@ -385,8 +434,8 @@ impl SynthApp {
         self.project_message = "Loading…".into();
         Ok(())
     }
-    fn load_mixer_profile(&mut self) -> Result<(), String> {
-        let mut mixer = MixerConfig::load_profile(&self.mixer_path)?;
+    fn load_mixer_profile(&mut self, path: &str) -> Result<(), String> {
+        let mut mixer = MixerConfig::load_profile(path)?;
         let channels = if let Some(output) = &mut self.audio_output {
             output.refresh_routes(&mut mixer)?;
             output.configure_project(&mixer)?
@@ -402,66 +451,6 @@ impl SynthApp {
         };
         self.mixer.load(mixer, channels);
         Ok(())
-    }
-
-    fn project_controls(&mut self, ui: &mut egui::Ui) {
-        ui.separator();
-        ui.label("Song file");
-        ui.text_edit_singleline(&mut self.project_path);
-        ui.horizontal(|ui| {
-            let stopped = self.loop_status.state == LoopState::Stopped;
-            if ui
-                .add_enabled(stopped, egui::Button::new("Save project"))
-                .clicked()
-            {
-                self.save_project();
-            }
-            if ui
-                .add_enabled(stopped, egui::Button::new("Load project"))
-                .clicked()
-                && let Err(e) = self.load_project()
-            {
-                self.project_error = true;
-                self.project_message = format!("Load failed: {e}");
-            }
-            if !stopped {
-                ui.weak("Stop playback to save or load.");
-            }
-        });
-        ui.weak("Loading replaces the current session. Save it first if you want to keep it.");
-        ui.separator();
-        ui.label("Mixer profile");
-        ui.text_edit_singleline(&mut self.mixer_path);
-        ui.horizontal(|ui| {
-            let result = if ui.button("Save mixer").clicked() {
-                self.mixer
-                    .config
-                    .save_profile(&self.mixer_path)
-                    .map(|_| "Saved mixer profile")
-            } else if ui.button("Load mixer").clicked() {
-                self.load_mixer_profile().map(|_| "Loaded mixer profile")
-            } else {
-                return;
-            };
-            self.project_error = result.is_err();
-            match result {
-                Ok(message) => {
-                    self.project_message = message.into();
-                    self.show_project = false;
-                }
-                Err(error) => self.project_message = format!("Mixer profile: {error}"),
-            }
-        });
-        if !self.project_message.is_empty() {
-            ui.colored_label(
-                if self.project_error {
-                    ui.visuals().error_fg_color
-                } else {
-                    ui.visuals().text_color()
-                },
-                &self.project_message,
-            );
-        }
     }
 
     fn selected_settings(&self) -> SynthSettings {
@@ -1002,12 +991,12 @@ impl SynthApp {
 
 impl SynthApp {
     fn update_ui(&mut self, ctx: &egui::Context) {
-        let project_was_open = self.show_project;
+        let project_was_open = self.file_dialog.is_some();
         self.poll_project();
         if let Some(output) = &mut self.audio_output {
             output.poll_health();
         }
-        if project_was_open && !self.show_project {
+        if project_was_open && self.file_dialog.is_none() {
             ctx.memory_mut(|memory| {
                 if let Some(id) = memory.focused() {
                     memory.surrender_focus(id);
@@ -1023,9 +1012,9 @@ impl SynthApp {
             )
         });
         let popup_was_open = egui::Popup::is_any_open(ctx);
-        let captured_before = self.page == Page::Audio
+        let captured_before = self.page != Page::Main
             || self.show_how_to
-            || self.show_project
+            || self.file_dialog.is_some()
             || ctx.wants_keyboard_input()
             || egui::Popup::is_any_open(ctx);
         self.loop_status = self.loop_monitor.read();
@@ -1042,30 +1031,99 @@ impl SynthApp {
                 }
                 ui.heading("RustSynth Studio");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.menu_button("☰", |ui| {
-                        if ui.button("Audio settings & health").clicked() {
-                            self.page = Page::Audio;
-                            self.release_all();
-                            ui.close();
+                    ui.add_enabled_ui(self.pending_edit.is_none(), |ui| {
+                        ui.menu_button("☰", |ui| {
+                            if ui
+                                .add_enabled(
+                                    self.editor.draft.is_none(),
+                                    egui::Button::new("Audio settings & health"),
+                                )
+                                .clicked()
+                            {
+                                self.page = Page::Audio;
+                                self.release_all();
+                                ui.close();
+                            }
+
+                            if ui.button("How to").clicked() {
+                                self.file_dialog = None;
+                                self.show_how_to = true;
+                                self.release_all();
+                                ui.close();
+                            }
+                        })
+                        .response
+                        .on_hover_text("Menu")
+                    });
+                    if self.page != Page::Audio {
+                        let ready = self.pending_edit.is_none() && self.pending_load.is_none();
+                        for operation in [Operation::Load, Operation::Save] {
+                            if ui
+                                .add_enabled(ready, egui::Button::new(operation.label()))
+                                .clicked()
+                            {
+                                self.open_files(operation);
+                            }
                         }
-                        if ui.button("Save / Load").clicked() {
-                            self.show_project = true;
-                            self.show_how_to = false;
-                            self.release_all();
-                            ui.close();
-                        }
-                        if ui.button("How to").clicked() {
-                            self.show_project = false;
-                            self.show_how_to = true;
-                            self.release_all();
-                            ui.close();
-                        }
-                    })
-                    .response
-                    .on_hover_text("Menu");
+                    }
                 });
             });
         });
+        if self.page != Page::Audio {
+            egui::TopBottomPanel::top("studio_tabs").show(ctx, |ui| {
+                let busy = self.pending_load.is_some() || self.pending_edit.is_some();
+                let stopped = self.loop_status.state == LoopState::Stopped;
+                let mut result = Ok(());
+                ui.add_enabled_ui(!busy, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .selectable_label(self.page == Page::Main, "Mixer")
+                            .on_hover_text("Return to Mixer and apply draft edits")
+                            .clicked()
+                            && self.page != Page::Main
+                        {
+                            result = self.return_to_mixer(true);
+                        }
+                        for tab in Tab::ALL {
+                            let selected = self.page == Page::Edit(tab);
+                            if ui
+                                .add_enabled(
+                                    stopped,
+                                    egui::Button::selectable(selected, tab.title()),
+                                )
+                                .on_disabled_hover_text("Stop playback to edit")
+                                .clicked()
+                                && !selected
+                            {
+                                result = self.open_tab(tab);
+                            }
+                        }
+                    });
+                    if self.editor.draft.is_some()
+                        && !matches!(self.page, Page::Edit(Tab::Character | Tab::Band))
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Apply to mixer").clicked() {
+                                result = self.return_to_mixer(true);
+                            }
+                            if ui
+                                .add_enabled(self.editor.dirty, egui::Button::new("Discard edits"))
+                                .clicked()
+                            {
+                                result = self.return_to_mixer(false);
+                            }
+                            if self.page != Page::Edit(Tab::Song) {
+                                ui.weak("Save the song from Song Editor.");
+                            }
+                        });
+                    }
+                });
+                if let Err(e) = result {
+                    self.project_error = true;
+                    self.project_message = e;
+                }
+            });
+        }
         let status = self.loop_status;
         let show_status = !self.project_message.is_empty()
             || self.command_error.borrow().is_some()
@@ -1106,10 +1164,20 @@ impl SynthApp {
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical()
-                .id_salt(if self.page == Page::Audio { "audio_page" } else { "main_controls" })
+                .id_salt(match self.page { Page::Audio => "audio_page", Page::Main=>"main_controls",Page::Edit(t)=>t.title() })
                 .show(ui, |ui| {
-                    if self.pending_save.is_some() || self.pending_load.is_some() {
+                    if self.pending_load.is_some() {
                         ui.disable();
+                    }
+                    if let Page::Edit(tab)=self.page {
+                        self.editor.show(ui,tab,self.audio_output.as_ref(),self.loop_status.sample_rate);
+                        if let Some(next)=self.editor.navigate.take(){self.page=Page::Edit(next);}
+                        if matches!(tab,Tab::Sound|Tab::Drums|Tab::Character|Tab::Band) {
+                            ui.separator();
+                            ui.weak("Live preview");
+                            crate::scope_ui::ScopeView::new(config::SCOPE_DISPLAY_GAIN,70.).show(ui,&self.scope_samples);
+                        }
+                        return;
                     }
                     if self.page == Page::Audio {
                         ui.heading("Audio settings & health");
@@ -1240,31 +1308,9 @@ impl SynthApp {
                 });
         });
 
-        let modal_was_open = self.show_how_to || self.show_project;
-        if self.show_project {
-            let modal = egui::Modal::new(egui::Id::new("save_load_project")).show(ctx, |ui| {
-                ui.set_width(440.0);
-                ui.heading("Save / Load project");
-                ui.add_enabled_ui(
-                    self.pending_save.is_none() && self.pending_load.is_none(),
-                    |ui| {
-                        self.project_controls(ui);
-                    },
-                );
-                ui.add_space(8.0);
-                if ui.button("Close").clicked() {
-                    ui.close();
-                }
-            });
-            if modal.should_close() {
-                self.show_project = false;
-                ctx.memory_mut(|memory| {
-                    if let Some(id) = memory.focused() {
-                        memory.surrender_focus(id);
-                    }
-                });
-            }
-        }
+        let modal_was_open = self.show_how_to || self.file_dialog.is_some();
+        self.file_modal(ctx);
+
         if self.show_how_to {
             let modal = egui::Modal::new(egui::Id::new("how_to")).show(ctx, |ui| {
                 ui.set_max_width(460.0);
@@ -1308,13 +1354,12 @@ impl SynthApp {
         {
             self.page = Page::Main;
         }
-        let captured = self.page == Page::Audio
+        let captured = self.page != Page::Main
             || modal_was_open
             || captured_before
             || ctx.wants_keyboard_input()
             || egui::Popup::is_any_open(ctx)
-            || self.pending_load.is_some()
-            || self.pending_save.is_some();
+            || self.pending_load.is_some();
         let previous = self.selected_settings().waveform;
         let held_before = self.keys.held_count();
         let close = self.handle_input(&events, focused, captured);
@@ -1350,7 +1395,7 @@ pub(crate) fn run(
 ) {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([680.0, 820.0])
+            .with_inner_size([1080.0, 840.0])
             .with_min_inner_size([620.0, 780.0]),
         ..Default::default()
     };
@@ -1738,6 +1783,111 @@ mod tests {
     }
 
     #[test]
+    fn studio_edits_a_note_undoes_and_applies_changes_through_the_tabs() {
+        let (sender, rx) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(44100),
+            Adsr::default(),
+        );
+        let mut engine = crate::live_engine::LiveEngine::new(
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            44100,
+            app.loop_monitor.clone(),
+        );
+        let ctx = egui::Context::default();
+        let pump = |engine: &mut crate::live_engine::LiveEngine| {
+            for command in rx.try_iter() {
+                engine.handle(command);
+            }
+            engine.publish_status();
+        };
+        pump(&mut engine);
+        let press = |app: &mut SynthApp, label: &str| {
+            draw(app, &ctx, vec![]);
+            let frame = draw(app, &ctx, vec![]);
+            click(app, &ctx, text_position(&frame, label));
+        };
+        press(&mut app, "Song Editor");
+        pump(&mut engine);
+        draw(&mut app, &ctx, vec![]);
+        let frame = draw(&mut app, &ctx, vec![]);
+        let pos = text_position(&frame, "C4 · 60");
+        click(&mut app, &ctx, pos + egui::vec2(70., 0.));
+        assert_eq!(
+            app.editor.draft.as_ref().unwrap().song.tracks[0]
+                .events
+                .len(),
+            2
+        );
+        press(&mut app, "Undo");
+        assert!(
+            app.editor.draft.as_ref().unwrap().song.tracks[0]
+                .events
+                .is_empty()
+        );
+        press(&mut app, "Redo");
+        press(&mut app, "Drum Kit Editor");
+        press(&mut app, "+ Drum track");
+        press(&mut app, "Sound Designer");
+        press(&mut app, "▶ Track");
+        // The headless app has no device, but the track prepared successfully.
+        text_position(&draw(&mut app, &ctx, vec![]), "Audio output unavailable");
+        press(&mut app, "Low-pass");
+        press(&mut app, "Band Simulator");
+        press(&mut app, "+ Player");
+        let frame = draw(&mut app, &ctx, vec![]);
+        text_position(&frame, "Player 2");
+        let file = std::env::temp_dir().join(format!("studio-draft-{}.json", std::process::id()));
+        app.project_path = file.to_str().unwrap().into();
+        press(&mut app, "Edit character");
+        assert!(app.page == Page::Edit(Tab::Character));
+        press(&mut app, "Use on Player 1");
+        assert!(app.page == Page::Edit(Tab::Band));
+        for (tab, kind) in [
+            ("Character Designer", "character"),
+            ("Band Simulator", "band"),
+            ("Drum Kit Editor", "drum kit"),
+            ("Sound Designer", "sound"),
+            ("Song Editor", "song"),
+        ] {
+            press(&mut app, tab);
+            for op in ["Load", "Save"] {
+                press(&mut app, op);
+                let frame = draw(&mut app, &ctx, vec![]);
+                text_position(&frame, &format!("{op} {kind}"));
+                assert!(!frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text.contains("mixer profile"))));
+                press(&mut app, "Cancel");
+                assert!(app.file_dialog.is_none());
+            }
+        }
+        press(&mut app, "Save");
+        press(&mut app, "Save song");
+        assert!(app.file_dialog.is_none());
+        assert!(!app.project_error, "{}", app.project_message);
+        let saved = crate::song::Song::read(&app.project_path).unwrap();
+        assert!(saved == app.editor.draft.as_ref().unwrap().song);
+        std::fs::remove_file(file).unwrap();
+        press(&mut app, "Apply to mixer");
+        pump(&mut engine);
+        app.poll_project();
+        assert!(app.page == Page::Main);
+        assert_eq!(app.synths.len(), 2);
+        assert_eq!(
+            app.synths[0].settings.filter,
+            crate::synth::ToneFilter::LowPass(1500.)
+        );
+        let snapshot = app.snapshot().unwrap();
+        pump(&mut engine);
+        let song = snapshot.recv().unwrap().unwrap();
+        song.validate().unwrap();
+        assert_eq!(song.tracks[0].events.len(), 2);
+        assert_eq!(song.instruments[1].drum_map.len(), 3);
+    }
+    #[test]
     fn studio_preserves_assignment_priorities_when_resaving_a_song() {
         let (sender, receiver) = mpsc::channel();
         let mut app = SynthApp::new(
@@ -1757,19 +1907,25 @@ mod tests {
         app.loop_status = app.loop_monitor.read();
         app.project_path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../data/projects/fur_elise.rustsynth.json"
+            "/../data/songs/fur_elise.json"
         )
         .into();
-        app.load_project().unwrap();
+        app.load_project(&app.project_path.clone()).unwrap();
         engine.handle(receiver.try_recv().unwrap());
         engine.publish_status();
         app.poll_project();
         let path =
             std::env::temp_dir().join(format!("rustsynth-priorities-{}.json", std::process::id()));
         app.project_path = path.to_str().unwrap().into();
-        app.save_project();
+        let snapshot = app.snapshot().unwrap();
         engine.handle(receiver.try_recv().unwrap());
-        app.poll_project();
+        snapshot
+            .recv()
+            .unwrap()
+            .unwrap()
+            .write(&app.project_path)
+            .unwrap();
+
         assert!(!app.project_error, "{}", app.project_message);
         let saved = crate::song::Song::read(&app.project_path).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -1815,19 +1971,21 @@ mod tests {
         app.synth_expanded = true;
         app.inputs_expanded = true;
         app.loop_monitor = monitor;
-        app.show_project = true;
         app.project_path = path.to_str().unwrap().into();
+        app.page = Page::Edit(Tab::Song);
+        app.open_files(Operation::Load);
+
         let ctx = egui::Context::default();
         draw(&mut app, &ctx, vec![]);
         let output = draw(&mut app, &ctx, vec![]);
-        click(&mut app, &ctx, text_position(&output, "Load project"));
+        click(&mut app, &ctx, text_position(&output, "Load song"));
         assert!(app.pending_load.is_some());
         while let Ok(event) = receiver.try_recv() {
             engine.handle(event);
         }
         engine.publish_status();
         let output = draw(&mut app, &ctx, vec![]);
-        assert!(!app.show_project);
+        assert!(app.file_dialog.is_none());
         assert_eq!(app.selected_synth, 7);
         assert_eq!(
             app.loop_settings,
@@ -1837,28 +1995,25 @@ mod tests {
             }
         );
         assert_eq!(app.loop_monitor.read_tracks()[0].id, 9);
-        text_position(
-            &output,
-            "Loaded 1 tracks. Press Play to hear the recording.",
-        );
+        text_position(&output, "Loaded 1 track.");
         app.play_loop();
         while let Ok(event) = receiver.try_recv() {
             engine.handle(event);
         }
         assert!((0..100).any(|_| engine.next_frame(&mut [0.0; 2]) != 0.0));
-        app.show_project = true;
+        app.open_files(Operation::Load);
         std::fs::remove_file(&path).unwrap();
         // A missing file must leave the loaded session intact and show its error.
         app.loop_status.state = LoopState::Stopped;
         let output = draw(&mut app, &ctx, vec![]);
-        click(&mut app, &ctx, text_position(&output, "Load project"));
-        assert!(app.show_project);
+        click(&mut app, &ctx, text_position(&output, "Load song"));
+        assert!(app.file_dialog.is_some());
         assert!(app.project_message.starts_with("Load failed:"));
         assert_eq!(app.selected_synth, 7);
     }
 
     #[test]
-    fn save_load_menu_opens_project_modal_and_escape_only_closes_it() {
+    fn mixer_save_opens_only_profile_save_and_escape_closes_it() {
         let (sender, receiver) = mpsc::channel();
         let mut app = SynthApp::new(
             sender,
@@ -1878,18 +2033,19 @@ mod tests {
                 .iter()
                 .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text=="Song file"))
         );
-        click(&mut app, &ctx, text_position(&output, "☰"));
-        let output = draw(&mut app, &ctx, vec![]);
-        click(&mut app, &ctx, text_position(&output, "Save / Load"));
-        assert!(app.show_project);
+        text_position(&output, "Load");
+        click(&mut app, &ctx, text_position(&output, "Save"));
+
+        assert!(app.file_dialog.is_some());
         assert!(matches!(receiver.try_recv().unwrap(), SynthEvent::AllOff));
         let output = draw(&mut app, &ctx, vec![key(Key::A, true)]);
-        text_position(&output, "Save project");
-        text_position(&output, "Load project");
-        assert_eq!(app.project_path, "data/projects/recording.rustsynth.json");
+        text_position(&output, "Save mixer profile");
+        assert!(!output.shapes.iter().any(|s|matches!(&s.shape, egui::Shape::Text(t) if matches!(t.galley.job.text.as_str(),"Load mixer profile"|"Save song"))));
+
+        assert_eq!(app.project_path, "data/songs/recording.json");
         assert!(receiver.try_recv().is_err());
         draw(&mut app, &ctx, vec![key(Key::Escape, true)]);
-        assert!(!app.show_project);
+        assert!(app.file_dialog.is_none());
         assert!(receiver.try_recv().is_err());
     }
 

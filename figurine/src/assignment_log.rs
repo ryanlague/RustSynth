@@ -25,9 +25,9 @@ pub(super) fn table(
         .iter()
         .flat_map(|(_, set)| {
             [
-                set.lead.preset.name().len(),
-                set.chordal.preset.name().len(),
-                set.bass.preset.name().len(),
+                set.lead.name().len(),
+                set.chordal.name().len(),
+                set.bass.name().len(),
                 set.drums.name().len(),
             ]
         })
@@ -56,7 +56,7 @@ pub(super) fn table(
             let family = slot.instrument_type().family.name();
             let preset = set
                 .pitched_voice(track.resolved_role(slot.kind))
-                .map_or_else(|| set.drums.name(), |voice| voice.preset.name());
+                .map_or_else(|| set.drums.name(), |voice| voice.name());
             let label = slot.label().replace(char::is_control, " ");
             write!(
                 output,
@@ -77,7 +77,7 @@ mod tests {
     fn shows_harmony_labels_and_doubled_tracks_in_order() {
         let song = Song::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../data/projects/hey_jude.rustsynth.json"
+            "/../data/songs/hey_jude.json"
         ))
         .unwrap();
         let log = table(

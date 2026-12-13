@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SongTrack {
     pub id: u8,
     #[serde(alias = "synth_id")]
@@ -29,7 +29,7 @@ pub struct SongTrack {
     pub volume: f32,
     pub events: Vec<RecordedEvent>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Song {
     pub version: u32,
     #[serde(default)]
@@ -90,7 +90,7 @@ impl SongTrack {
             }
             previous = e.position_beats;
             match e.event {
-                LoopNoteEvent::On { id, pitch } => {
+                LoopNoteEvent::On { id, pitch, .. } => {
                     if pitch > constants::MIDI_MAX_PITCH || held[id as usize] {
                         return Err(invalid_notes());
                     }
@@ -408,7 +408,7 @@ impl Song {
     }
 }
 
-pub(crate) fn write_json_file(path: &str, data: &[u8]) -> Result<(), String> {
+pub fn write_json_file(path: &str, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = std::path::Path::new(path)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -474,7 +474,11 @@ mod tests {
                 events: vec![
                     RecordedEvent {
                         position_beats: 0.0,
-                        event: LoopNoteEvent::On { id: 60, pitch: 60 },
+                        event: LoopNoteEvent::On {
+                            id: 60,
+                            pitch: 60,
+                            velocity: Default::default(),
+                        },
                     },
                     RecordedEvent {
                         position_beats: 0.5,
@@ -484,6 +488,63 @@ mod tests {
             }],
         }
     }
+    #[test]
+    fn velocity_defaults_to_full_and_round_trips_only_when_needed() {
+        let original = example();
+        let mut json = serde_json::to_value(&original).unwrap();
+        let on = &mut json["tracks"][0]["events"][0]["event"]["On"];
+        assert!(on.get("velocity").is_none());
+        assert!(serde_json::from_value::<Song>(json.clone()).unwrap() == original);
+        for value in [0, 128, 255] {
+            json["tracks"][0]["events"][0]["event"]["On"]["velocity"] = value.into();
+            assert!(serde_json::from_value::<Song>(json.clone()).is_err());
+        }
+        json["tracks"][0]["events"][0]["event"]["On"]["velocity"] = 64.into();
+        let restored = serde_json::from_value::<Song>(json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), json);
+    }
+
+    #[test]
+    fn velocity_scales_pitched_and_drum_notes_including_mid_note_starts() {
+        let mut song = example();
+        let render = |song: &Song, beat| {
+            let mut engine = song.prepare(44100, LoopMonitor::default());
+            engine.start_at_beat(beat);
+            (0..1500).map(|_| engine.next_sample()).collect::<Vec<_>>()
+        };
+        for drums in [false, true] {
+            if drums {
+                song.instruments[0] = Instrument::drum_kit(
+                    7,
+                    "Kit".into(),
+                    vec![crate::instrument::DrumRange {
+                        first: 60,
+                        last: 60,
+                        kind: InstrumentKind::Kick,
+                        play_pitch: Some(69),
+                        gain: 0.6,
+                    }],
+                )
+                .unwrap();
+            }
+            for beat in [0., 0.25] {
+                let mut soft = song.clone();
+                let LoopNoteEvent::On { velocity, .. } = &mut soft.tracks[0].events[0].event else {
+                    unreachable!()
+                };
+                *velocity = crate::looper::Velocity::new(64).unwrap();
+                let loud = render(&song, beat);
+                let quiet = render(&soft, beat);
+                assert!(loud.iter().any(|x| x.abs() > 0.001));
+                assert!(
+                    loud.iter()
+                        .zip(quiet)
+                        .all(|(a, b)| (a * 64. / 127. - b).abs() < 0.00001)
+                );
+            }
+        }
+    }
+
     #[test]
     fn assignment_labels_distinguish_tracks_with_the_same_instrument() {
         let mut song = example();
@@ -537,7 +598,11 @@ mod tests {
         )
         .unwrap();
         song.validate().unwrap();
-        song.tracks[0].events[0].event = LoopNoteEvent::On { id: 60, pitch: 61 };
+        song.tracks[0].events[0].event = LoopNoteEvent::On {
+            id: 60,
+            pitch: 61,
+            velocity: Default::default(),
+        };
         let error = song.validate().unwrap_err();
         assert!(
             error.contains("Track 9")
@@ -550,7 +615,7 @@ mod tests {
     fn saved_song_loads_and_prepares_with_the_current_format() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../data/projects/dammit.rustsynth.json"
+            "/../data/songs/dammit.json"
         );
         let project = Song::read(path).unwrap();
         assert_eq!(project.version, config::PROJECT_FORMAT_VERSION);
@@ -596,7 +661,7 @@ mod tests {
             "bwv_847",
         ] {
             let path = format!(
-                "{}/../data/projects/{name}.rustsynth.json",
+                "{}/../data/songs/{name}.json",
                 env!("CARGO_MANIFEST_DIR")
             );
             let song = Song::read(&path).unwrap_or_else(|error| panic!("{name}: {error}"));

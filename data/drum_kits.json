@@ -1,0 +1,54 @@
+{
+  "Drum kit": {
+    "drums": "Acoustic",
+    "mappings": [
+      {
+        "first": 36,
+        "last": 36,
+        "kind": "kick",
+        "play_pitch": 69,
+        "gain": 0.84
+      },
+      {
+        "first": 38,
+        "last": 38,
+        "kind": "snare",
+        "play_pitch": 108,
+        "gain": 0.64
+      },
+      {
+        "first": 42,
+        "last": 42,
+        "kind": "hi_hat",
+        "gain": 0.68
+      },
+      {
+        "first": 44,
+        "last": 44,
+        "kind": "hi_hat",
+        "gain": 0.26
+      },
+      {
+        "first": 47,
+        "last": 47,
+        "kind": "noise_tom",
+        "play_pitch": 65,
+        "gain": 1.0
+      },
+      {
+        "first": 48,
+        "last": 48,
+        "kind": "noise_tom",
+        "play_pitch": 72,
+        "gain": 1.0
+      },
+      {
+        "first": 50,
+        "last": 50,
+        "kind": "noise_tom",
+        "play_pitch": 77,
+        "gain": 1.0
+      }
+    ]
+  }
+}

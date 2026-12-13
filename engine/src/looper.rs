@@ -68,10 +68,55 @@ impl LoopSettings {
     }
 }
 
+/// MIDI note-on velocity. A missing velocity means the original full level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "u8")]
+pub struct Velocity(u8);
+
+impl Velocity {
+    pub const MAX: u8 = 127;
+
+    pub fn new(value: u8) -> Option<Self> {
+        (1..=Self::MAX).contains(&value).then_some(Self(value))
+    }
+
+    pub fn value(self) -> u8 {
+        self.0
+    }
+
+    pub fn gain(self) -> f64 {
+        f64::from(self.0) / f64::from(Self::MAX)
+    }
+
+    fn is_full(&self) -> bool {
+        self.0 == Self::MAX
+    }
+}
+
+impl TryFrom<u8> for Velocity {
+    type Error = &'static str;
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        Self::new(value).ok_or("Velocity must be 1–127")
+    }
+}
+
+impl Default for Velocity {
+    fn default() -> Self {
+        Self(Self::MAX)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum LoopNoteEvent {
-    On { id: u8, pitch: u8 },
-    Off { id: u8 },
+    On {
+        id: u8,
+        pitch: u8,
+        #[serde(default, skip_serializing_if = "Velocity::is_full")]
+        velocity: Velocity,
+    },
+    Off {
+        id: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -288,6 +333,47 @@ impl Looper {
             .max(self.events.last().map_or(0.0, |e| e.position_beats))
     }
 
+    /// Events on the next frame are still pending, including beat zero after a wrap.
+    pub(crate) fn seek_playback(&mut self, clock: &crate::transport::Transport) {
+        self.settings = clock.settings;
+        self.tempo = clock.tempo.clone();
+        self.position_samples = clock.position;
+        self.length_samples = clock.length;
+        self.next_event_idx = self.events.partition_point(|e| {
+            self.tempo
+                .sample_at(e.position_beats, self.settings.bpm, self.sample_rate)
+                .min(self.length_samples - 1)
+                < self.position_samples
+        });
+    }
+
+    /// Reconstruct active presses in playing order for last-note priority.
+    pub(crate) fn playing_notes(
+        &self,
+        out: &mut [(u8, u8, Velocity); config::NOTE_ID_COUNT],
+    ) -> usize {
+        let mut len = 0;
+        for recorded in &self.events[..self.next_event_idx] {
+            match recorded.event {
+                LoopNoteEvent::On {
+                    id,
+                    pitch,
+                    velocity,
+                } => {
+                    out[len] = (id, pitch, velocity);
+                    len += 1;
+                }
+                LoopNoteEvent::Off { id } => {
+                    if let Some(i) = out[..len].iter().position(|n| n.0 == id) {
+                        out.copy_within(i + 1..len, i);
+                        len -= 1;
+                    }
+                }
+            }
+        }
+        len
+    }
+
     pub fn next_event(&mut self) -> Option<LoopNoteEvent> {
         if self.state != LoopState::Playing {
             return None;
@@ -325,7 +411,11 @@ mod tests {
         }]);
         looper.configure(settings, 100);
         looper.start_recording();
-        let on = LoopNoteEvent::On { id: 1, pitch: 60 };
+        let on = LoopNoteEvent::On {
+            id: 1,
+            pitch: 60,
+            velocity: Default::default(),
+        };
         let off = LoopNoteEvent::Off { id: 1 };
         looper.follow_transport(75, false);
         looper.record_event(on);
@@ -356,10 +446,18 @@ mod tests {
         let mut looper = Looper::new(LoopSettings::default(), 8000);
         looper.start_recording();
         for _ in 0..config::MAX_RECORDED_EVENTS / 2 {
-            looper.record_event(LoopNoteEvent::On { id: 0, pitch: 60 });
+            looper.record_event(LoopNoteEvent::On {
+                id: 0,
+                pitch: 60,
+                velocity: Default::default(),
+            });
             looper.record_event(LoopNoteEvent::Off { id: 0 });
         }
-        looper.record_event(LoopNoteEvent::On { id: 1, pitch: 60 });
+        looper.record_event(LoopNoteEvent::On {
+            id: 1,
+            pitch: 60,
+            velocity: Default::default(),
+        });
         assert!(looper.recording_full());
         looper.stop();
         assert!(looper.recording_full());
@@ -373,11 +471,19 @@ mod tests {
         let capacity = looper.events.capacity();
         looper.start_recording();
         for _ in 0..(config::MAX_RECORDED_EVENTS - config::NOTE_ID_COUNT) / 2 {
-            looper.record_event(LoopNoteEvent::On { id: 0, pitch: 60 });
+            looper.record_event(LoopNoteEvent::On {
+                id: 0,
+                pitch: 60,
+                velocity: Default::default(),
+            });
             looper.record_event(LoopNoteEvent::Off { id: 0 });
         }
         for id in 0..=u8::MAX {
-            looper.record_event(LoopNoteEvent::On { id, pitch: 60 });
+            looper.record_event(LoopNoteEvent::On {
+                id,
+                pitch: 60,
+                velocity: Default::default(),
+            });
         }
         assert_eq!(looper.events.len(), config::MAX_RECORDED_EVENTS);
         looper.stop();
@@ -397,7 +503,11 @@ mod tests {
         for _ in 0..7 {
             looper.advance();
         }
-        looper.record_event(LoopNoteEvent::On { id: 60, pitch: 60 });
+        looper.record_event(LoopNoteEvent::On {
+            id: 60,
+            pitch: 60,
+            velocity: Default::default(),
+        });
         for _ in 7..19 {
             looper.advance();
         }
@@ -452,7 +562,11 @@ mod tests {
         looper.restore(&[
             RecordedEvent {
                 position_beats: 0.99,
-                event: LoopNoteEvent::On { id: 60, pitch: 60 },
+                event: LoopNoteEvent::On {
+                    id: 60,
+                    pitch: 60,
+                    velocity: Default::default(),
+                },
             },
             RecordedEvent {
                 position_beats: 0.999,
@@ -485,7 +599,11 @@ mod tests {
             8,
         );
         looper.start_recording();
-        looper.record_event(LoopNoteEvent::On { id: 60, pitch: 60 });
+        looper.record_event(LoopNoteEvent::On {
+            id: 60,
+            pitch: 60,
+            velocity: Default::default(),
+        });
         looper.advance();
         looper.stop();
         looper.play();
@@ -512,7 +630,11 @@ mod tests {
         looper.play();
         looper.advance();
         looper.arm_recording();
-        looper.record_event(LoopNoteEvent::On { id: 60, pitch: 60 });
+        looper.record_event(LoopNoteEvent::On {
+            id: 60,
+            pitch: 60,
+            velocity: Default::default(),
+        });
         assert!(looper.events.is_empty());
         for _ in 0..2 {
             looper.advance();
@@ -547,7 +669,11 @@ mod tests {
         let mut looper = Looper::new(settings, 8);
 
         looper.start_recording();
-        looper.record_event(LoopNoteEvent::On { id: 60, pitch: 60 });
+        looper.record_event(LoopNoteEvent::On {
+            id: 60,
+            pitch: 60,
+            velocity: Default::default(),
+        });
 
         for _ in 0..4 {
             looper.advance();
@@ -557,7 +683,11 @@ mod tests {
         for _ in 0..2 {
             assert!(matches!(
                 looper.next_event(),
-                Some(LoopNoteEvent::On { id: 60, pitch: 60 })
+                Some(LoopNoteEvent::On {
+                    id: 60,
+                    pitch: 60,
+                    ..
+                })
             ));
             assert!(looper.next_event().is_none());
 

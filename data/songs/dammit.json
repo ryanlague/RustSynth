@@ -1,0 +1,3098 @@
+{
+  "version": 2,
+  "note_routes": [
+    {
+      "input": 1,
+      "instrument_id": 5
+    }
+  ],
+  "inputs": [
+    {
+      "id": 1,
+      "name": "Input 1",
+      "kind": "UpperKeys"
+    }
+  ],
+  "sample_rate": 44100,
+  "settings": {
+    "bpm": 160.0,
+    "beats": 16
+  },
+  "click_enabled": false,
+  "click_solo": false,
+  "selected_instrument": 1,
+  "instruments": [
+    {
+      "id": 1,
+      "name": "Drum kit",
+      "kind": "kick",
+      "drum_map": [
+        {
+          "first": 36,
+          "last": 36,
+          "kind": "kick",
+          "play_pitch": 69,
+          "gain": 1.0
+        },
+        {
+          "first": 38,
+          "last": 38,
+          "kind": "snare",
+          "play_pitch": 60,
+          "gain": 0.81
+        },
+        {
+          "first": 42,
+          "last": 42,
+          "kind": "hi_hat",
+          "gain": 0.65
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Bass",
+      "kind": "bass"
+    },
+    {
+      "id": 5,
+      "name": "Rhythm low",
+      "kind": "guitar"
+    },
+    {
+      "id": 6,
+      "name": "Lead",
+      "kind": "lead"
+    },
+    {
+      "id": 7,
+      "name": "Upper pad",
+      "kind": "pad"
+    },
+    {
+      "id": 8,
+      "name": "Riff guitar",
+      "kind": "guitar"
+    },
+    {
+      "id": 9,
+      "name": "Lower pad",
+      "kind": "pad"
+    },
+    {
+      "id": 10,
+      "name": "Rhythm high",
+      "kind": "guitar"
+    }
+  ],
+  "tracks": [
+    {
+      "id": 1,
+      "instrument_id": 1,
+      "role": "percussion",
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 1.0,
+      "events": [
+        {
+          "position_beats": 0.0,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 0.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 0.25,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 0.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 0.5,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36,
+              "velocity": 91
+            }
+          }
+        },
+        {
+          "position_beats": 0.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42,
+              "velocity": 92
+            }
+          }
+        },
+        {
+          "position_beats": 0.75,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 0.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 1.0,
+          "event": {
+            "On": {
+              "id": 38,
+              "pitch": 38
+            }
+          }
+        },
+        {
+          "position_beats": 1.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 1.25,
+          "event": {
+            "Off": {
+              "id": 38
+            }
+          }
+        },
+        {
+          "position_beats": 1.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 1.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42,
+              "velocity": 92
+            }
+          }
+        },
+        {
+          "position_beats": 1.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 2.0,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 2.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 2.25,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 2.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 2.5,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36,
+              "velocity": 83
+            }
+          }
+        },
+        {
+          "position_beats": 2.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42,
+              "velocity": 93
+            }
+          }
+        },
+        {
+          "position_beats": 2.75,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 2.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 3.0,
+          "event": {
+            "On": {
+              "id": 38,
+              "pitch": 38
+            }
+          }
+        },
+        {
+          "position_beats": 3.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 3.25,
+          "event": {
+            "Off": {
+              "id": 38
+            }
+          }
+        },
+        {
+          "position_beats": 3.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 3.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42,
+              "velocity": 80
+            }
+          }
+        },
+        {
+          "position_beats": 3.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 4.25,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 4.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 4.5,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36,
+              "velocity": 91
+            }
+          }
+        },
+        {
+          "position_beats": 4.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42,
+              "velocity": 85
+            }
+          }
+        },
+        {
+          "position_beats": 4.75,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 4.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 5.0,
+          "event": {
+            "On": {
+              "id": 38,
+              "pitch": 38
+            }
+          }
+        },
+        {
+          "position_beats": 5.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 5.25,
+          "event": {
+            "Off": {
+              "id": 38
+            }
+          }
+        },
+        {
+          "position_beats": 5.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 5.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42,
+              "velocity": 75
+            }
+          }
+        },
+        {
+          "position_beats": 5.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 6.0,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 6.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 6.25,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 6.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 6.5,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36,
+              "velocity": 86
+            }
+          }
+        },
+        {
+          "position_beats": 6.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42,
+              "velocity": 81
+            }
+          }
+        },
+        {
+          "position_beats": 6.75,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 6.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 7.0,
+          "event": {
+            "On": {
+              "id": 38,
+              "pitch": 38
+            }
+          }
+        },
+        {
+          "position_beats": 7.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 7.25,
+          "event": {
+            "Off": {
+              "id": 38
+            }
+          }
+        },
+        {
+          "position_beats": 7.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 7.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42,
+              "velocity": 82
+            }
+          }
+        },
+        {
+          "position_beats": 7.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 8.25,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 8.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 8.5,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 8.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 8.75,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 8.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 9.0,
+          "event": {
+            "On": {
+              "id": 38,
+              "pitch": 38
+            }
+          }
+        },
+        {
+          "position_beats": 9.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 9.25,
+          "event": {
+            "Off": {
+              "id": 38
+            }
+          }
+        },
+        {
+          "position_beats": 9.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 9.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 9.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 10.0,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 10.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 10.25,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 10.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 10.5,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 10.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 10.75,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 10.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 11.0,
+          "event": {
+            "On": {
+              "id": 38,
+              "pitch": 38
+            }
+          }
+        },
+        {
+          "position_beats": 11.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 11.25,
+          "event": {
+            "Off": {
+              "id": 38
+            }
+          }
+        },
+        {
+          "position_beats": 11.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 11.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 11.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 12.25,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 12.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 12.5,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 12.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 12.75,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 12.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 13.0,
+          "event": {
+            "On": {
+              "id": 38,
+              "pitch": 38
+            }
+          }
+        },
+        {
+          "position_beats": 13.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 13.25,
+          "event": {
+            "Off": {
+              "id": 38
+            }
+          }
+        },
+        {
+          "position_beats": 13.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 13.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 13.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 14.0,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 14.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 14.25,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 14.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 14.5,
+          "event": {
+            "On": {
+              "id": 36,
+              "pitch": 36
+            }
+          }
+        },
+        {
+          "position_beats": 14.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 14.75,
+          "event": {
+            "Off": {
+              "id": 36
+            }
+          }
+        },
+        {
+          "position_beats": 14.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
+          "event": {
+            "On": {
+              "id": 38,
+              "pitch": 38
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 15.25,
+          "event": {
+            "Off": {
+              "id": 38
+            }
+          }
+        },
+        {
+          "position_beats": 15.25,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        },
+        {
+          "position_beats": 15.5,
+          "event": {
+            "On": {
+              "id": 42,
+              "pitch": 42
+            }
+          }
+        },
+        {
+          "position_beats": 15.75,
+          "event": {
+            "Off": {
+              "id": 42
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "instrument_id": 4,
+      "role": "bass",
+      "assignment_priority": 1,
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.8,
+      "events": [
+        {
+          "position_beats": 0.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 60
+            }
+          }
+        },
+        {
+          "position_beats": 0.25,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 0.5,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 60,
+              "velocity": 65
+            }
+          }
+        },
+        {
+          "position_beats": 0.75,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 1.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 60,
+              "velocity": 97
+            }
+          }
+        },
+        {
+          "position_beats": 1.25,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 1.5,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 60,
+              "velocity": 71
+            }
+          }
+        },
+        {
+          "position_beats": 1.75,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 2.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 60
+            }
+          }
+        },
+        {
+          "position_beats": 2.25,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 2.5,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 60,
+              "velocity": 54
+            }
+          }
+        },
+        {
+          "position_beats": 2.75,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 3.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 60,
+              "velocity": 98
+            }
+          }
+        },
+        {
+          "position_beats": 3.25,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 3.5,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 60,
+              "velocity": 70
+            }
+          }
+        },
+        {
+          "position_beats": 3.75,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 55
+            }
+          }
+        },
+        {
+          "position_beats": 4.25,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 4.5,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 55,
+              "velocity": 63
+            }
+          }
+        },
+        {
+          "position_beats": 4.75,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 55,
+              "velocity": 94
+            }
+          }
+        },
+        {
+          "position_beats": 5.25,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.5,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 55,
+              "velocity": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.75,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 6.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 55
+            }
+          }
+        },
+        {
+          "position_beats": 6.25,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 6.5,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 55,
+              "velocity": 74
+            }
+          }
+        },
+        {
+          "position_beats": 6.75,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 7.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 55,
+              "velocity": 97
+            }
+          }
+        },
+        {
+          "position_beats": 7.25,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 7.5,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 55,
+              "velocity": 72
+            }
+          }
+        },
+        {
+          "position_beats": 7.75,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 57
+            }
+          }
+        },
+        {
+          "position_beats": 8.25,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 8.5,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 57,
+              "velocity": 68
+            }
+          }
+        },
+        {
+          "position_beats": 8.75,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 9.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 57,
+              "velocity": 93
+            }
+          }
+        },
+        {
+          "position_beats": 9.25,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 9.5,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 57,
+              "velocity": 63
+            }
+          }
+        },
+        {
+          "position_beats": 9.75,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 10.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 57
+            }
+          }
+        },
+        {
+          "position_beats": 10.25,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 10.5,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 57,
+              "velocity": 92
+            }
+          }
+        },
+        {
+          "position_beats": 10.75,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 11.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 57,
+              "velocity": 94
+            }
+          }
+        },
+        {
+          "position_beats": 11.25,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 11.5,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 57,
+              "velocity": 70
+            }
+          }
+        },
+        {
+          "position_beats": 11.75,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 53
+            }
+          }
+        },
+        {
+          "position_beats": 12.25,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 12.5,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 53,
+              "velocity": 74
+            }
+          }
+        },
+        {
+          "position_beats": 12.75,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 13.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 53,
+              "velocity": 98
+            }
+          }
+        },
+        {
+          "position_beats": 13.25,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 13.5,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 53,
+              "velocity": 68
+            }
+          }
+        },
+        {
+          "position_beats": 13.75,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 14.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 53
+            }
+          }
+        },
+        {
+          "position_beats": 14.25,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 14.5,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 53,
+              "velocity": 87
+            }
+          }
+        },
+        {
+          "position_beats": 14.75,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 53,
+              "velocity": 95
+            }
+          }
+        },
+        {
+          "position_beats": 15.25,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 15.5,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 53,
+              "velocity": 75
+            }
+          }
+        },
+        {
+          "position_beats": 15.75,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "instrument_id": 5,
+      "role": "chordal",
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.77,
+      "events": [
+        {
+          "position_beats": 0.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67
+            }
+          }
+        },
+        {
+          "position_beats": 0.5,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 1.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67,
+              "velocity": 100
+            }
+          }
+        },
+        {
+          "position_beats": 1.5,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 2.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67
+            }
+          }
+        },
+        {
+          "position_beats": 2.5,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 3.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67,
+              "velocity": 85
+            }
+          }
+        },
+        {
+          "position_beats": 3.5,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "On": {
+              "id": 62,
+              "pitch": 62
+            }
+          }
+        },
+        {
+          "position_beats": 4.5,
+          "event": {
+            "Off": {
+              "id": 62
+            }
+          }
+        },
+        {
+          "position_beats": 5.0,
+          "event": {
+            "On": {
+              "id": 62,
+              "pitch": 62,
+              "velocity": 90
+            }
+          }
+        },
+        {
+          "position_beats": 5.5,
+          "event": {
+            "Off": {
+              "id": 62
+            }
+          }
+        },
+        {
+          "position_beats": 6.0,
+          "event": {
+            "On": {
+              "id": 62,
+              "pitch": 62
+            }
+          }
+        },
+        {
+          "position_beats": 6.5,
+          "event": {
+            "Off": {
+              "id": 62
+            }
+          }
+        },
+        {
+          "position_beats": 7.0,
+          "event": {
+            "On": {
+              "id": 62,
+              "pitch": 62,
+              "velocity": 96
+            }
+          }
+        },
+        {
+          "position_beats": 7.5,
+          "event": {
+            "Off": {
+              "id": 62
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "On": {
+              "id": 64,
+              "pitch": 64
+            }
+          }
+        },
+        {
+          "position_beats": 8.5,
+          "event": {
+            "Off": {
+              "id": 64
+            }
+          }
+        },
+        {
+          "position_beats": 9.0,
+          "event": {
+            "On": {
+              "id": 64,
+              "pitch": 64,
+              "velocity": 91
+            }
+          }
+        },
+        {
+          "position_beats": 9.5,
+          "event": {
+            "Off": {
+              "id": 64
+            }
+          }
+        },
+        {
+          "position_beats": 10.0,
+          "event": {
+            "On": {
+              "id": 64,
+              "pitch": 64
+            }
+          }
+        },
+        {
+          "position_beats": 10.5,
+          "event": {
+            "Off": {
+              "id": 64
+            }
+          }
+        },
+        {
+          "position_beats": 11.0,
+          "event": {
+            "On": {
+              "id": 64,
+              "pitch": 64,
+              "velocity": 87
+            }
+          }
+        },
+        {
+          "position_beats": 11.25,
+          "event": {
+            "Off": {
+              "id": 64
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "On": {
+              "id": 60,
+              "pitch": 60
+            }
+          }
+        },
+        {
+          "position_beats": 12.25,
+          "event": {
+            "Off": {
+              "id": 60
+            }
+          }
+        },
+        {
+          "position_beats": 13.0,
+          "event": {
+            "On": {
+              "id": 60,
+              "pitch": 60,
+              "velocity": 94
+            }
+          }
+        },
+        {
+          "position_beats": 13.5,
+          "event": {
+            "Off": {
+              "id": 60
+            }
+          }
+        },
+        {
+          "position_beats": 14.0,
+          "event": {
+            "On": {
+              "id": 60,
+              "pitch": 60
+            }
+          }
+        },
+        {
+          "position_beats": 14.5,
+          "event": {
+            "Off": {
+              "id": 60
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
+          "event": {
+            "On": {
+              "id": 60,
+              "pitch": 60,
+              "velocity": 92
+            }
+          }
+        },
+        {
+          "position_beats": 15.5,
+          "event": {
+            "Off": {
+              "id": 60
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "instrument_id": 6,
+      "role": "lead",
+      "requires_polyphony": true,
+      "assignment_priority": 2,
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.3,
+      "events": [
+        {
+          "position_beats": 0.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 72
+            }
+          }
+        },
+        {
+          "position_beats": 0.75,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 1.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 72
+            }
+          }
+        },
+        {
+          "position_beats": 1.25,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 1.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 2.25,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 2.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 3.0,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 3.0,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67
+            }
+          }
+        },
+        {
+          "position_beats": 4.75,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.25,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 6.25,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 6.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 7.0,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 7.25,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 69
+            }
+          }
+        },
+        {
+          "position_beats": 8.5,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 9.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 69
+            }
+          }
+        },
+        {
+          "position_beats": 9.25,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 9.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 10.0,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 10.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 11.0,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 11.0,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65
+            }
+          }
+        },
+        {
+          "position_beats": 12.75,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 13.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65
+            }
+          }
+        },
+        {
+          "position_beats": 13.25,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 13.5,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 13.75,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 14.5,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 15.999,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "instrument_id": 8,
+      "role": "chordal",
+      "assignment_priority": 3,
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.6,
+      "events": [
+        {
+          "position_beats": 0.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 72
+            }
+          }
+        },
+        {
+          "position_beats": 0.75,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 1.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 72
+            }
+          }
+        },
+        {
+          "position_beats": 1.25,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 1.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 2.0,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 2.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 2.75,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 3.0,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67
+            }
+          }
+        },
+        {
+          "position_beats": 4.5,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.25,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 6.0,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 6.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 6.75,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 7.0,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 69
+            }
+          }
+        },
+        {
+          "position_beats": 8.75,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 9.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 69
+            }
+          }
+        },
+        {
+          "position_beats": 9.25,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 9.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 10.0,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 10.5,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 10.75,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        },
+        {
+          "position_beats": 11.0,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65
+            }
+          }
+        },
+        {
+          "position_beats": 12.75,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 13.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65
+            }
+          }
+        },
+        {
+          "position_beats": 13.25,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 13.5,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 14.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 14.5,
+          "event": {
+            "On": {
+              "id": 76,
+              "pitch": 76
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
+          "event": {
+            "Off": {
+              "id": 76
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
+          "event": {
+            "On": {
+              "id": 74,
+              "pitch": 74
+            }
+          }
+        },
+        {
+          "position_beats": 15.999,
+          "event": {
+            "Off": {
+              "id": 74
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "instrument_id": 7,
+      "role": "chordal",
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.35,
+      "events": [
+        {
+          "position_beats": 0.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 72,
+              "velocity": 99
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "On": {
+              "id": 71,
+              "pitch": 71,
+              "velocity": 104
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "Off": {
+              "id": 71
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 69,
+              "velocity": 86
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65,
+              "velocity": 85
+            }
+          }
+        },
+        {
+          "position_beats": 15.75,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "instrument_id": 9,
+      "role": "chordal",
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.28,
+      "events": [
+        {
+          "position_beats": 0.0,
+          "event": {
+            "On": {
+              "id": 64,
+              "pitch": 64,
+              "velocity": 91
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "Off": {
+              "id": 64
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "On": {
+              "id": 62,
+              "pitch": 62,
+              "velocity": 88
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "Off": {
+              "id": 62
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "On": {
+              "id": 64,
+              "pitch": 64,
+              "velocity": 85
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "Off": {
+              "id": 64
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65,
+              "velocity": 98
+            }
+          }
+        },
+        {
+          "position_beats": 15.75,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "instrument_id": 10,
+      "role": "chordal",
+      "input": 1,
+      "muted": false,
+      "solo": false,
+      "volume": 0.77,
+      "events": [
+        {
+          "position_beats": 0.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 72
+            }
+          }
+        },
+        {
+          "position_beats": 0.5,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 1.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 72,
+              "velocity": 83
+            }
+          }
+        },
+        {
+          "position_beats": 1.5,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 2.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 72
+            }
+          }
+        },
+        {
+          "position_beats": 2.5,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 3.0,
+          "event": {
+            "On": {
+              "id": 72,
+              "pitch": 72,
+              "velocity": 89
+            }
+          }
+        },
+        {
+          "position_beats": 3.5,
+          "event": {
+            "Off": {
+              "id": 72
+            }
+          }
+        },
+        {
+          "position_beats": 4.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67
+            }
+          }
+        },
+        {
+          "position_beats": 4.5,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 5.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67,
+              "velocity": 83
+            }
+          }
+        },
+        {
+          "position_beats": 5.5,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 6.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67
+            }
+          }
+        },
+        {
+          "position_beats": 6.5,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 7.0,
+          "event": {
+            "On": {
+              "id": 67,
+              "pitch": 67,
+              "velocity": 88
+            }
+          }
+        },
+        {
+          "position_beats": 7.5,
+          "event": {
+            "Off": {
+              "id": 67
+            }
+          }
+        },
+        {
+          "position_beats": 8.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 69
+            }
+          }
+        },
+        {
+          "position_beats": 8.5,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 9.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 69,
+              "velocity": 86
+            }
+          }
+        },
+        {
+          "position_beats": 9.5,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 10.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 69
+            }
+          }
+        },
+        {
+          "position_beats": 10.5,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 11.0,
+          "event": {
+            "On": {
+              "id": 69,
+              "pitch": 69,
+              "velocity": 91
+            }
+          }
+        },
+        {
+          "position_beats": 11.25,
+          "event": {
+            "Off": {
+              "id": 69
+            }
+          }
+        },
+        {
+          "position_beats": 12.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65
+            }
+          }
+        },
+        {
+          "position_beats": 12.25,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 13.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65,
+              "velocity": 87
+            }
+          }
+        },
+        {
+          "position_beats": 13.25,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 14.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65
+            }
+          }
+        },
+        {
+          "position_beats": 14.5,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        },
+        {
+          "position_beats": 15.0,
+          "event": {
+            "On": {
+              "id": 65,
+              "pitch": 65,
+              "velocity": 87
+            }
+          }
+        },
+        {
+          "position_beats": 15.25,
+          "event": {
+            "Off": {
+              "id": 65
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

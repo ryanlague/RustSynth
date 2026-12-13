@@ -1,0 +1,18 @@
+{
+  "description": "A longer noise burst with a fast attack.",
+  "instrument": "snare",
+  "name": "Snare",
+  "settings": {
+    "amplitude": 0.5,
+    "env": {
+      "attack_sec": 0.001,
+      "decay_sec": 0.16,
+      "release_sec": 0.04,
+      "sustain_level": 0.0
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "waveform": "WhiteNoise"
+  }
+}

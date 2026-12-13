@@ -1,0 +1,88 @@
+{
+  "mappings": [
+    {
+      "first": 36,
+      "gain": 0.7,
+      "kind": "kick",
+      "last": 36,
+      "play_pitch": 69
+    },
+    {
+      "first": 38,
+      "gain": 0.7,
+      "kind": "snare",
+      "last": 38,
+      "play_pitch": 108
+    },
+    {
+      "first": 42,
+      "gain": 0.7,
+      "kind": "hi_hat",
+      "last": 42
+    },
+    {
+      "first": 47,
+      "gain": 0.7,
+      "kind": "noise_tom",
+      "last": 47
+    }
+  ],
+  "name": "toy",
+  "pitches": {
+    "hi_hat": 119
+  },
+  "sounds": {
+    "hi_hat": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.055,
+        "release_sec": 0.025,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "FilteredNoise"
+    },
+    "kick": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.14,
+        "release_sec": 0.035,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": -2,
+      "waveform": "Kick"
+    },
+    "noise_tom": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.29,
+        "release_sec": 0.15,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Triangle"
+    },
+    "snare": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.12,
+        "release_sec": 0.035,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "WhiteNoise"
+    }
+  }
+}

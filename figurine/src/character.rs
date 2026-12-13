@@ -114,18 +114,31 @@ const BIRDS: [CharacterDefaults; 9] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Character(u8);
+pub struct Character(u8);
 
 impl Character {
-    pub(crate) fn names() -> String {
-        BIRDS.map(|bird| bird.name).join(", ")
+    pub fn names() -> String {
+        Self::all()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    fn all() -> impl Iterator<Item = Self> {
+        (1..=u8::MAX).filter_map(Self::from_wire)
     }
 
     pub fn instruments(self) -> InstrumentSet {
+        if let Some(p) = crate::profiles::find(self.wire_id()) {
+            return p.instruments;
+        }
         BIRDS[usize::from(self.0)].instruments
     }
 
     pub fn preferred_family(self) -> Family {
+        if let Some(p) = crate::profiles::find(self.wire_id()) {
+            return p.family;
+        }
         BIRDS[usize::from(self.0)].family
     }
 
@@ -134,29 +147,31 @@ impl Character {
     }
 
     pub fn from_wire(id: u8) -> Option<Self> {
-        (1..=BIRDS.len() as u8).contains(&id).then(|| Self(id - 1))
+        ((1..=BIRDS.len() as u8).contains(&id) || crate::profiles::find(id).is_some())
+            .then(|| Self(id - 1))
     }
 }
 
 impl FromStr for Character {
     type Err = String;
     fn from_str(name: &str) -> Result<Self, String> {
-        BIRDS
-            .iter()
-            .position(|bird| bird.name.eq_ignore_ascii_case(name))
-            .map(|i| Self(i as u8))
+        Self::all()
+            .find(|bird| bird.to_string().eq_ignore_ascii_case(name))
             .ok_or_else(|| format!("Unknown character {name:?}. Choose from {}", Self::names()))
     }
 }
 
 impl fmt::Display for Character {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(p) = crate::profiles::find(self.wire_id()) {
+            return f.write_str(&p.name);
+        }
         f.write_str(BIRDS[usize::from(self.0)].name)
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CharacterName {
+pub struct CharacterName {
     pub character: Character,
     pub number: u8,
 }

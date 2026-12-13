@@ -1,0 +1,18 @@
+{
+  "description": "A square-wave lead with connected legato notes.",
+  "instrument": "lead",
+  "name": "Lead",
+  "settings": {
+    "amplitude": 0.5,
+    "env": {
+      "attack_sec": 0.008,
+      "decay_sec": 0.12,
+      "release_sec": 0.16,
+      "sustain_level": 0.65
+    },
+    "filter": "Off",
+    "mode": "Legato",
+    "octave_shift": 1,
+    "waveform": "Square"
+  }
+}

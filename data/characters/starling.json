@@ -1,0 +1,20 @@
+{
+  "family": "Keys",
+  "id": 6,
+  "instruments": {
+    "bass": {
+      "mode": "Monophonic",
+      "preset": "reed-organ"
+    },
+    "chordal": {
+      "mode": "Polyphonic",
+      "preset": "reed-organ"
+    },
+    "drums": "tight",
+    "lead": {
+      "mode": "Legato",
+      "preset": "reed-organ"
+    }
+  },
+  "name": "Starling"
+}

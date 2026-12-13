@@ -3,7 +3,7 @@ use crate::{config, looper::LoopSettings};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TempoChange {
     pub position_beats: f64,
     pub bpm: f64,

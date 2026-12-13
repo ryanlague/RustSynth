@@ -1,0 +1,18 @@
+{
+  "description": "A rounded vowel-like backing tone.",
+  "instrument": "ooh_voice",
+  "name": "Ooh voice",
+  "settings": {
+    "amplitude": 0.5,
+    "env": {
+      "attack_sec": 0.1,
+      "decay_sec": 0.28,
+      "release_sec": 0.35,
+      "sustain_level": 0.7
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "waveform": "Sine"
+  }
+}

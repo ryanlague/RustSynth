@@ -32,12 +32,14 @@ command may take effect later at a scheduled handoff.
 
 1. Send `HELOB\n` followed by the character ID as a single byte. The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
-   7 Oriole, 8 Thrush and 9 Linnet.
+   7 Oriole, 8 Thrush and 9 Linnet. IDs 128 through 255 refer to custom
+   characters in `data/characters.json`. All participants need the same file
+   when using custom characters. The handshake sends only the ID.
 2. Read `WELCOME\n`, then a player ID and a character instance number, both
    nonzero u8 values. Player 1 is local to the conductor.
 3. Read the initial song. Every song is a u32 byte length followed by UTF-8 JSON.
    The Rust player caps this at 64 MiB and validates it against the engine's
-   song format. See [example songs](../data/projects/).
+   song format. See [example songs](../data/songs/).
 4. Read one command tag at a time and follow the table below.
 
 | Tag | Payload | Player response |

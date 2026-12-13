@@ -23,7 +23,7 @@ fn full_gain() -> f32 {
     1.0
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Instrument {
     pub id: u8,
     pub name: String,

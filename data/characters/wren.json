@@ -1,0 +1,20 @@
+{
+  "family": "Percussion",
+  "id": 2,
+  "instruments": {
+    "bass": {
+      "mode": "Monophonic",
+      "preset": "mellow"
+    },
+    "chordal": {
+      "mode": "Polyphonic",
+      "preset": "marimba"
+    },
+    "drums": "mallet",
+    "lead": {
+      "mode": "Monophonic",
+      "preset": "marimba"
+    }
+  },
+  "name": "Wren"
+}

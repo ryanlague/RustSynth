@@ -1,0 +1,135 @@
+{
+  "name": "piano",
+  "voices": {
+    "bass": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Monophonic",
+      "octave_shift": -2,
+      "waveform": "Piano"
+    },
+    "guitar": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Piano"
+    },
+    "harmony_voice": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Piano"
+    },
+    "keys": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Piano"
+    },
+    "lead": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Legato",
+      "octave_shift": 1,
+      "waveform": "Piano"
+    },
+    "lead_voice": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Piano"
+    },
+    "ooh_voice": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Piano"
+    },
+    "pad": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Piano"
+    },
+    "piano": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Piano"
+    },
+    "pluck": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.28,
+        "release_sec": 0.24,
+        "sustain_level": 0.73
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Piano"
+    }
+  }
+}

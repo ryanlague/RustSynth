@@ -1,0 +1,18 @@
+{
+  "description": "A monophonic sawtooth that starts two octaves lower.",
+  "instrument": "bass",
+  "name": "Bass",
+  "settings": {
+    "amplitude": 0.5,
+    "env": {
+      "attack_sec": 0.004,
+      "decay_sec": 0.18,
+      "release_sec": 0.1,
+      "sustain_level": 0.55
+    },
+    "filter": "Off",
+    "mode": "Monophonic",
+    "octave_shift": -2,
+    "waveform": "Sawtooth"
+  }
+}

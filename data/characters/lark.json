@@ -1,0 +1,20 @@
+{
+  "family": "Voices",
+  "id": 4,
+  "instruments": {
+    "bass": {
+      "mode": "Monophonic",
+      "preset": "strings"
+    },
+    "chordal": {
+      "mode": "Polyphonic",
+      "preset": "mellow"
+    },
+    "drums": "room",
+    "lead": {
+      "mode": "Legato",
+      "preset": "strings"
+    }
+  },
+  "name": "Lark"
+}

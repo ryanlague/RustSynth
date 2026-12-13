@@ -1,0 +1,18 @@
+{
+  "description": "A gentle fade-in with a long release.",
+  "instrument": "pad",
+  "name": "Soft pad",
+  "settings": {
+    "amplitude": 0.5,
+    "env": {
+      "attack_sec": 0.45,
+      "decay_sec": 0.5,
+      "release_sec": 1.1,
+      "sustain_level": 0.75
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "waveform": "Sine"
+  }
+}

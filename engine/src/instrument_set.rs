@@ -4,7 +4,7 @@ use crate::{
     presets::InstrumentKind, synth::VoiceMode, waveform::Waveform,
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize, Eq)]
 pub enum PitchedPreset {
     #[default]
     Standard,
@@ -51,7 +51,7 @@ impl PitchedPreset {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize, Eq)]
 pub enum DrumKit {
     #[default]
     Acoustic,
@@ -87,7 +87,7 @@ impl DrumKit {
     }
 
     /// Filtered hats need a bright noise band, independent of their trigger key.
-    pub(crate) fn default_pitch(self, kind: InstrumentKind, key: u8) -> u8 {
+    pub fn default_pitch(self, kind: InstrumentKind, key: u8) -> u8 {
         match (self, kind) {
             (Self::Soft | Self::Toy, InstrumentKind::HiHat) => 119, // B8, about 7.9 kHz
             _ => key,
@@ -162,22 +162,33 @@ impl std::str::FromStr for DrumKit {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PitchedVoice {
     pub preset: PitchedPreset,
     pub mode: Option<VoiceMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch: Option<SynthSettings>,
 }
 
 impl PitchedVoice {
+    pub fn name(self) -> &'static str {
+        if self.patch.is_some() {
+            "custom"
+        } else {
+            self.preset.name()
+        }
+    }
+
     pub const fn new(preset: PitchedPreset, mode: VoiceMode) -> Self {
         Self {
             preset,
             mode: Some(mode),
+            patch: None,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InstrumentSet {
     pub lead: PitchedVoice,
     pub chordal: PitchedVoice,
@@ -187,9 +198,10 @@ pub struct InstrumentSet {
 
 impl InstrumentSet {
     pub fn with_pitched_preset(mut self, preset: PitchedPreset) -> Self {
-        self.lead.preset = preset;
-        self.chordal.preset = preset;
-        self.bass.preset = preset;
+        for voice in [&mut self.lead, &mut self.chordal, &mut self.bass] {
+            voice.preset = preset;
+            voice.patch = None;
+        }
         self
     }
 
@@ -205,6 +217,9 @@ impl InstrumentSet {
     pub fn sound(self, kind: InstrumentKind, role: TrackRole) -> SynthSettings {
         let mut sound = kind.preset().settings;
         if let Some(voice) = self.pitched_voice(role) {
+            if let Some(patch) = voice.patch {
+                return patch;
+            }
             if let Some(mode) = voice.mode {
                 sound.mode = mode;
             }

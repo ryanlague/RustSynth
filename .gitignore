@@ -2,7 +2,5 @@
 /wave.wav
 *.log
 
-*.rustsynth.json.bak
-*.rustsynth.json.tmp
-*.mixer.json.bak
-*.mixer.json.tmp
+*.json.bak
+*.json.tmp

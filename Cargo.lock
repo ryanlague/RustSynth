@@ -1195,6 +1195,7 @@ dependencies = [
  "nix",
  "protocol",
  "rust_synth_engine",
+ "serde",
  "serde_json",
 ]
 
@@ -2900,8 +2901,10 @@ dependencies = [
  "clap",
  "cpal",
  "eframe",
+ "figurine",
  "hound",
  "rust_synth_engine",
+ "serde",
  "serde_json",
 ]
 

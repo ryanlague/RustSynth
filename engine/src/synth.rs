@@ -17,6 +17,49 @@ impl VoiceMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum ToneFilter {
+    #[default]
+    Off,
+    LowPass(f64),
+    HighPass(f64),
+}
+
+impl ToneFilter {
+    pub fn validate(self) -> Result<(), String> {
+        match self {
+            Self::LowPass(hz) | Self::HighPass(hz) if !(20.0..=20_000.0).contains(&hz) => {
+                Err("Filter cutoff must be between 20 and 20000 Hz".into())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Tone {
+    filter: ToneFilter,
+    rate: u32,
+    coefficient: f64,
+    low: f64,
+}
+
+impl Tone {
+    fn process(&mut self, sample: f64, rate: u32) -> f64 {
+        let (hz, high) = match self.filter {
+            ToneFilter::Off => return sample,
+            ToneFilter::LowPass(hz) => (hz, false),
+            ToneFilter::HighPass(hz) => (hz, true),
+        };
+        if rate != self.rate {
+            self.rate = rate;
+            self.coefficient = 1.0 - (-std::f64::consts::TAU * hz / f64::from(rate)).exp();
+        }
+        self.low += self.coefficient * (sample - self.low);
+        if high { sample - self.low } else { self.low }
+    }
+}
+
 struct LiveNote {
     id: u16,
     note: Note,
@@ -74,6 +117,7 @@ impl RetriggerFade {
 }
 
 pub struct Synth {
+    tone: Tone,
     fade: RetriggerFade,
     voices: Vec<Voice>,
     next_voice: usize,
@@ -97,6 +141,7 @@ impl Synth {
         }
 
         Self {
+            tone: Tone::default(),
             fade: RetriggerFade::new(waveform),
             voices,
             next_voice: 0,
@@ -110,6 +155,15 @@ impl Synth {
         }
     }
 
+    pub fn set_filter(&mut self, filter: ToneFilter) {
+        if self.tone.filter != filter {
+            self.tone = Tone {
+                filter,
+                ..Default::default()
+            };
+        }
+    }
+
     pub fn set_waveform(&mut self, waveform: Waveform) {
         self.waveform = waveform;
         for voice in &mut self.voices {
@@ -119,6 +173,31 @@ impl Synth {
 
     pub fn set_envelope(&mut self, env: Adsr) {
         self.env = env;
+    }
+
+    /// Sound design can reshape notes already playing. Normal performance edits
+    /// keep the envelope captured at note-on.
+    pub fn set_preview_envelope(&mut self, env: Adsr) {
+        self.set_envelope(env);
+        for voice in &mut self.voices {
+            voice.set_envelope(env);
+        }
+        for held in &mut self.live_notes {
+            held.note.env = env;
+        }
+    }
+
+    /// Retune the single oscillator used for a Sound Designer audition.
+    pub fn retune_preview_note(&mut self, frequency: f64, sample_rate: u32) {
+        if self.validate_audio(frequency, sample_rate)
+            && let [voice] = self.voices.as_mut_slice()
+        {
+            voice.set_frequency(frequency);
+        }
+    }
+
+    pub(crate) fn voice_mode(&self) -> VoiceMode {
+        self.mode
     }
 
     pub fn set_voice_mode(&mut self, mode: VoiceMode, sample_rate: u32) {
@@ -286,6 +365,20 @@ impl Synth {
         });
     }
 
+    /// Adjust a held key without resetting its phase or envelope.
+    pub(crate) fn set_held_amplitude(&mut self, id: u16, amplitude: f64) {
+        let Some(i) = self.live_notes.iter().position(|n| n.id == id) else {
+            return;
+        };
+        let sounding = self.mode == VoiceMode::Polyphonic || i + 1 == self.live_notes.len();
+        let held = &mut self.live_notes[i];
+        held.note.amplitude = amplitude;
+        if sounding {
+            self.voices[held.voice_index]
+                .set_amplitude(amplitude * crate::config::LIVE_GLOBAL_AMPLITUDE);
+        }
+    }
+
     pub fn note_off(&mut self, id: u16, global_amplitude: f64, sample_rate: u32) {
         let Some(index) = self.live_notes.iter().position(|held| held.id == id) else {
             return;
@@ -406,7 +499,7 @@ impl Synth {
         for voice in rest {
             mixed_sample += voice.next_sample(sample_rate);
         }
-        mixed_sample
+        self.tone.process(mixed_sample, sample_rate)
     }
 
     pub fn lowest_oscillator(&self) -> Option<(f64, f64)> {

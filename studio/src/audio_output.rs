@@ -3,7 +3,7 @@ use crate::{
     audio_settings::{AudioSettings, DeviceStatus, frames_ms},
     audio_settings_ui::SettingsAction,
     config,
-    live_engine::LiveEngine,
+    live_engine::{LiveEngine, SynthSettings},
     mixer::{Mixer, MixerConfig},
     oscilloscope::Oscilloscope,
     synth_event::SynthEvent,
@@ -31,6 +31,7 @@ struct Device {
     device: cpal::Device,
 }
 struct Renderer {
+    preview: crate::editor::PreviewMix,
     engine: LiveEngine,
     receiver: Receiver<SynthEvent>,
     scope: Oscilloscope,
@@ -295,6 +296,31 @@ pub(crate) struct AudioOutput {
     bluetooth: crate::bluetooth_monitor::BluetoothMonitor,
 }
 impl AudioOutput {
+    pub fn preview(&self, sound: Option<crate::editor::Preview>) -> Result<(), String> {
+        if sound.is_some() && !self.active.load(Ordering::Acquire) {
+            return Err("Choose an active device in Audio settings before previewing".into());
+        }
+        let old = self.renderer.lock().unwrap().preview.replace(sound);
+        drop(old);
+        Ok(())
+    }
+
+    pub fn update_sounds(&self, patches: &[(u8, SynthSettings)], selected: SynthSettings) {
+        self.renderer
+            .lock()
+            .unwrap()
+            .preview
+            .update_sounds(patches, selected);
+    }
+
+    pub fn update_preview(&self, edit: &crate::live_engine::SequenceEdit<'_>) {
+        self.renderer.lock().unwrap().preview.update(edit);
+    }
+
+    pub fn preview_beat(&self) -> Option<f64> {
+        self.renderer.try_lock().ok()?.preview.beat()
+    }
+
     pub fn default_sample_rate() -> u32 {
         config::LIVE_SAMPLE_RATE
     }
@@ -318,6 +344,7 @@ impl AudioOutput {
             buffers: Vec::new(),
             active: Arc::new(AtomicBool::new(false)),
             renderer: Arc::new(Mutex::new(Renderer {
+                preview: Default::default(),
                 engine,
                 receiver,
                 scope,
@@ -455,6 +482,17 @@ impl AudioOutput {
     }
     pub fn poll_health(&mut self) {
         self.bluetooth.poll();
+        // Keep stopped sessions editable even if no audio device is running.
+        if !self.active.load(Ordering::Acquire) {
+            let mut state = self.renderer.lock().unwrap();
+            let Renderer {
+                receiver, engine, ..
+            } = &mut *state;
+            for event in receiver.try_iter() {
+                engine.handle(event);
+            }
+            engine.publish_status();
+        }
         if let Some(error) = self.stream_error.lock().unwrap().take() {
             self.error = Some(error);
         }
@@ -890,6 +928,7 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
                         engine,
                         receiver,
                         scope,
+                        preview,
                     } = &mut *state;
                     for event in receiver.try_iter() {
                         engine.handle(event);
@@ -898,7 +937,13 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
                     for output in data.chunks_exact_mut(channels) {
                         adapter.render(&mut frame[..*total], |frame| {
                             let trigger = engine.scope_trigger();
-                            let sample = engine.next_frame(frame);
+                            let mut sample = engine.next_frame(frame);
+                            if let Some(value) = preview.next() {
+                                for output in frame.iter_mut().take(channels.min(2)) {
+                                    *output = (*output + value).clamp(-1.0, 1.0);
+                                }
+                                sample = frame[0];
+                            }
                             if let Some(capture) = &mut capture {
                                 capture.push(sample, trigger);
                             }

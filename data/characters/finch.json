@@ -1,0 +1,20 @@
+{
+  "family": "Synths",
+  "id": 3,
+  "instruments": {
+    "bass": {
+      "mode": "Monophonic",
+      "preset": "chiptune"
+    },
+    "chordal": {
+      "mode": "Polyphonic",
+      "preset": "chiptune"
+    },
+    "drums": "chiptune",
+    "lead": {
+      "mode": "Legato",
+      "preset": "chiptune"
+    }
+  },
+  "name": "Finch"
+}

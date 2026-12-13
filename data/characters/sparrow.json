@@ -1,0 +1,20 @@
+{
+  "family": "Keys",
+  "id": 5,
+  "instruments": {
+    "bass": {
+      "mode": "Monophonic",
+      "preset": "marimba"
+    },
+    "chordal": {
+      "mode": "Polyphonic",
+      "preset": "music-box"
+    },
+    "drums": "toy",
+    "lead": {
+      "mode": "Monophonic",
+      "preset": "music-box"
+    }
+  },
+  "name": "Sparrow"
+}

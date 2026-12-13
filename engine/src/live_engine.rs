@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use crate::{
     envelope::Adsr,
     input::{DEFAULT_INPUT_ID, InputConfig, InputId, InputKind, NoteRoute, RoutingError},
-    looper::{LoopNoteEvent, LoopSettings, LoopState, Looper},
+    looper::{LoopNoteEvent, LoopSettings, LoopState, Looper, Velocity},
     metronome::Metronome,
     mixer::{Mixer, MixerConfig, Source},
     oscilloscope::{Oscilloscope, ScopeWriter},
@@ -19,6 +19,8 @@ use crate::{
 pub struct SynthSettings {
     #[serde(default = "default_amplitude")]
     pub amplitude: f64,
+    #[serde(default)]
+    pub filter: crate::synth::ToneFilter,
     pub waveform: Waveform,
     pub mode: VoiceMode,
     pub env: Adsr,
@@ -40,6 +42,7 @@ impl SynthSettings {
                 config::MAX_OCTAVE_SHIFT
             ));
         }
+        self.filter.validate()?;
         self.env.validate()
     }
 }
@@ -75,6 +78,7 @@ impl Instrument {
     pub fn new(id: u8, settings: SynthSettings) -> Box<Self> {
         let mut keyboard = Synth::new(config::LIVE_VOICES, settings.waveform, settings.mode);
         keyboard.set_envelope(settings.env);
+        keyboard.set_filter(settings.filter);
         Box::new(Self {
             id,
             drum_map: None,
@@ -296,10 +300,63 @@ pub struct LoopTrack {
     volume: f32,
     level: f32,
     synth_amplitude: f64,
+    octave_shift: i8,
     next: Option<Box<LoopTrack>>,
 }
 
 impl LoopTrack {
+    fn set_tone(&mut self, settings: SynthSettings) {
+        self.synth_amplitude = settings.amplitude;
+        self.octave_shift = settings.octave_shift;
+        self.playback.set_filter(settings.filter);
+    }
+
+    fn play(&mut self, id: u8, mut sound: NoteSound, velocity: Velocity, rate: u32) {
+        sound.gain *= velocity.gain();
+        if sound.component.is_none() {
+            sound.octave_shift = self.octave_shift;
+        }
+        LiveEngine::note_on(&mut self.playback, u16::from(id), sound, rate);
+    }
+
+    fn sync_voices(&mut self, instrument: &Instrument, previous: &[(u8, u8, Velocity)], rate: u32) {
+        let mut current = [(0, 0, Velocity::default()); config::NOTE_ID_COUNT];
+        let count = self.looper.playing_notes(&mut current);
+        let current = &current[..count];
+        // Single-voice instruments must replay the suffix after a change in key order.
+        let polyphonic = self.playback.voice_mode() == VoiceMode::Polyphonic;
+        let mut keep = [None; config::NOTE_ID_COUNT];
+        let mut next = 0;
+        for &(id, pitch, velocity) in previous {
+            let matches = |n: &(u8, u8, Velocity)| (n.0, n.1) == (id, pitch);
+            let unchanged = if polyphonic {
+                current.iter().any(matches)
+            } else {
+                current.get(next).is_some_and(matches)
+            };
+            if unchanged {
+                keep[id as usize] = Some(velocity);
+                next += 1;
+            } else {
+                self.playback
+                    .note_off(u16::from(id), config::LIVE_GLOBAL_AMPLITUDE, rate);
+            }
+        }
+        for &(id, pitch, velocity) in current {
+            let Some(sound) = instrument.note_sound(pitch) else {
+                continue;
+            };
+            if let Some(old) = keep[id as usize] {
+                if old != velocity {
+                    self.playback
+                        .set_held_amplitude(u16::from(id), sound.gain * velocity.gain());
+                }
+            } else {
+                self.play(id, sound, velocity, rate);
+            }
+        }
+    }
+
     fn set_voice_mode(&mut self, mode: VoiceMode, rate: u32) {
         self.playback.set_voice_mode(
             if self.requires_polyphony {
@@ -319,7 +376,11 @@ impl LoopTrack {
             .and_then(|node| node.note_sound(pitch))
             .is_some()
         {
-            self.looper.record_event(LoopNoteEvent::On { id, pitch });
+            self.looper.record_event(LoopNoteEvent::On {
+                id,
+                pitch,
+                velocity: Default::default(),
+            });
         }
     }
 
@@ -346,6 +407,7 @@ impl LoopTrack {
             volume: 1.0,
             level: 0.0,
             synth_amplitude: config::LIVE_NOTE_AMPLITUDE,
+            octave_shift: 0,
             next: None,
         })
     }
@@ -374,6 +436,22 @@ impl SynthSignal {
         {
             self.reference = Some(candidate);
         }
+    }
+}
+
+/// Prepare edits before taking the audio renderer lock.
+pub struct SequenceEdit<'a> {
+    song: &'a crate::song::Song,
+    tempo: crate::tempo::TempoMap,
+}
+
+impl<'a> SequenceEdit<'a> {
+    pub fn new(song: &'a crate::song::Song) -> Result<Self, String> {
+        song.validate()?;
+        Ok(Self {
+            song,
+            tempo: crate::tempo::TempoMap::new(&song.tempo_changes),
+        })
     }
 }
 
@@ -413,6 +491,7 @@ impl LiveEngine {
             1,
             SynthSettings {
                 amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
+                filter: Default::default(),
                 octave_shift: 0,
                 waveform,
                 mode,
@@ -545,7 +624,7 @@ impl LiveEngine {
             track.set_voice_mode(settings.mode, rate);
             track.assignment_priority = saved.assignment_priority;
             track.synth_id = saved.instrument_id;
-            track.synth_amplitude = settings.amplitude;
+            track.set_tone(settings);
             track.input = saved.input;
             track.muted = saved.muted;
             track.solo = saved.solo;
@@ -757,6 +836,7 @@ impl LiveEngine {
                 if let Some(synth) = self.live_synth_mut(id) {
                     synth.set_waveform(settings.waveform);
                     synth.set_envelope(settings.env);
+                    synth.set_filter(settings.filter);
                     synth.set_voice_mode(settings.mode, rate);
                 }
                 if id == self.selected_synth {
@@ -766,7 +846,7 @@ impl LiveEngine {
                 }
                 self.each_track(|track| {
                     if track.synth_id == id {
-                        track.synth_amplitude = settings.amplitude;
+                        track.set_tone(settings);
                         track.playback.set_waveform(settings.waveform);
                         track.playback.set_envelope(settings.env);
                         track.set_voice_mode(settings.mode, rate);
@@ -884,9 +964,7 @@ impl LiveEngine {
                             saved.muted = track.muted;
                             saved.solo = track.solo;
                             saved.volume = track.volume;
-                            if track.looper.settings().beats == project.settings.beats {
-                                saved.events.extend_from_slice(track.looper.events());
-                            }
+                            saved.events.extend_from_slice(track.looper.events());
                         }
                     }
                     Ok(project)
@@ -921,7 +999,7 @@ impl LiveEngine {
                     track.playback.all_notes_off(rate);
                     track.synth_id = synth_id;
                     track.role = None;
-                    track.synth_amplitude = settings.amplitude;
+                    track.set_tone(settings);
                     track.playback.set_waveform(settings.waveform);
                     track.playback.set_envelope(settings.env);
                     track.set_voice_mode(settings.mode, rate);
@@ -1032,7 +1110,7 @@ impl LiveEngine {
                 track.playback.set_waveform(settings.waveform);
                 track.playback.set_envelope(settings.env);
                 track.set_voice_mode(settings.mode, self.sample_rate);
-                track.synth_amplitude = settings.amplitude;
+                track.set_tone(settings);
                 track.looper.tempo = self.transport.tempo.clone();
                 track
                     .looper
@@ -1138,7 +1216,7 @@ impl LiveEngine {
             synth.note_on(
                 id,
                 frequency,
-                1.0,
+                sound.gain,
                 config::LIVE_GLOBAL_AMPLITUDE,
                 sample_rate,
             );
@@ -1172,28 +1250,96 @@ impl LiveEngine {
             .min(self.transport.length - 1);
         self.transport.position = position;
         self.metronome.seek(&self.transport);
-        let instruments = self.instruments.as_deref();
-        let mut tracks = self.tracks.as_deref_mut();
-        while let Some(track) = tracks {
-            if position > 0 {
-                track.looper.follow_transport(position - 1, false);
-                let mut held = Vec::new();
-                while let Some(event) = track.looper.next_event() {
-                    match event {
-                        LoopNoteEvent::On { id, pitch } => held.push((id, pitch)),
-                        LoopNoteEvent::Off { id } => held.retain(|&(key, _)| key != id),
-                    }
+        if position > 0 {
+            let mut cursor = self.tracks.as_deref_mut();
+            while let Some(track) = cursor {
+                track.looper.seek_playback(&self.transport);
+                if let Some(instrument) =
+                    Instrument::find(self.instruments.as_deref(), track.synth_id)
+                {
+                    track.sync_voices(instrument, &[], rate);
                 }
-                if let Some(synth) = Instrument::find(instruments, track.synth_id) {
-                    for (id, pitch) in held {
-                        if let Some(sound) = synth.note_sound(pitch) {
-                            Self::note_on(&mut track.playback, u16::from(id), sound, rate);
-                        }
-                    }
-                }
-                track.looper.follow_transport(position, false);
+                cursor = track.next.as_deref_mut();
             }
-            tracks = track.next.as_deref_mut();
+        }
+    }
+
+    /// Change a Studio patch in place, retaining the running transport.
+    pub fn update_preview_sound(&mut self, id: u8, settings: SynthSettings) {
+        let Some(old) = self.instrument(id) else {
+            return;
+        };
+        if old.drum_map.is_some() || old.settings == settings {
+            return;
+        }
+        let previous = old.settings;
+        self.handle(SynthEvent::EditSynth { id, settings });
+        let Some(instrument) = Instrument::find(self.instruments.as_deref(), id) else {
+            return;
+        };
+        let mut cursor = self.tracks.as_deref_mut();
+        while let Some(track) = cursor {
+            if track.synth_id == id {
+                track.playback.set_preview_envelope(settings.env);
+                // A mode change can release the voice pool. An octave change
+                // needs the original MIDI pitches to apply the shift exactly once.
+                if previous.octave_shift != settings.octave_shift
+                    || (previous.mode != settings.mode && !track.requires_polyphony)
+                {
+                    track.playback.all_notes_off(self.sample_rate);
+                    track.sync_voices(instrument, &[], self.sample_rate);
+                }
+            }
+            cursor = track.next.as_deref_mut();
+        }
+    }
+
+    pub fn playback_beat(&self) -> f64 {
+        self.transport.tempo.beat_at(
+            self.transport.position as f64 / f64::from(self.sample_rate),
+            self.transport.settings.bpm,
+        )
+    }
+
+    /// Apply a validated editor sequence to an already playing preview, keeping its track selection.
+    pub fn update_sequence(&mut self, edit: &SequenceEdit<'_>) {
+        let song = edit.song;
+        let tempo = &edit.tempo;
+        let rate = self.sample_rate;
+        let timing_changed = self.transport.settings != song.settings
+            || self.transport.tempo.changes() != tempo.changes();
+        if timing_changed {
+            let beat = self.playback_beat() % f64::from(song.settings.beats);
+            self.transport.tempo = tempo.clone();
+            self.transport.play(song.settings, rate);
+            self.transport.position = tempo
+                .sample_at(beat, song.settings.bpm, rate)
+                .min(self.transport.length - 1);
+            self.metronome.seek(&self.transport);
+        }
+        let mut cursor = self.tracks.as_deref_mut();
+        while let Some(track) = cursor {
+            if let Some(saved) = song.tracks.iter().find(|t| t.id == track.id)
+                && let Some(instrument) =
+                    Instrument::find(self.instruments.as_deref(), track.synth_id)
+            {
+                track.volume = saved.volume;
+                let mode_changed = track.requires_polyphony != saved.requires_polyphony;
+                if timing_changed || mode_changed || track.looper.events() != saved.events {
+                    let mut old = [(0, 0, Velocity::default()); config::NOTE_ID_COUNT];
+                    let count = track.looper.playing_notes(&mut old);
+                    track.looper.restore(&saved.events);
+                    track.looper.seek_playback(&self.transport);
+                    let previous_mode = track.playback.voice_mode();
+                    if mode_changed {
+                        track.requires_polyphony = saved.requires_polyphony;
+                        track.set_voice_mode(instrument.settings.mode, rate);
+                    }
+                    let reset = previous_mode != track.playback.voice_mode();
+                    track.sync_voices(instrument, if reset { &[] } else { &old[..count] }, rate);
+                }
+            }
+            cursor = track.next.as_deref_mut();
         }
     }
 
@@ -1241,10 +1387,14 @@ impl LiveEngine {
         while let Some(track) = cursor {
             while let Some(event) = track.looper.next_event() {
                 match event {
-                    LoopNoteEvent::On { id, pitch } => {
+                    LoopNoteEvent::On {
+                        id,
+                        pitch,
+                        velocity,
+                    } => {
                         if let Some(instrument) = Instrument::find(instruments, track.synth_id) {
                             if let Some(sound) = instrument.note_sound(pitch) {
-                                Self::note_on(&mut track.playback, u16::from(id), sound, rate);
+                                track.play(id, sound, velocity, rate);
                             }
                         } else {
                             self.routing_error = Some(RoutingError::UnknownSynth);
@@ -1511,6 +1661,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reordering_overlapping_notes_changes_last_note_priority_during_playback() {
+        use crate::looper::RecordedEvent;
+        for mode in [VoiceMode::Monophonic, VoiceMode::Legato] {
+            let rate = 8000;
+            let mut settings = crate::presets::InstrumentKind::Keys.preset().settings;
+            settings.mode = mode;
+            settings.waveform = Waveform::Sine;
+            let instrument = Instrument::new(1, settings);
+            let mut track = LoopTrack::new(1, settings.waveform, mode, settings.env, rate);
+            let mut clock = Transport::new(rate);
+            clock.play(LoopSettings::default(), rate);
+            clock.position = 1000;
+            track.looper.play();
+            let press = |pitch, beat| RecordedEvent {
+                position_beats: beat,
+                event: LoopNoteEvent::On {
+                    id: pitch,
+                    pitch,
+                    velocity: Velocity::default(),
+                },
+            };
+            track.looper.restore(&[press(60, 0.), press(69, 0.1)]);
+            track.looper.seek_playback(&clock);
+            track.sync_voices(&instrument, &[], rate);
+            let first = track.playback.lowest_oscillator().unwrap().0;
+            let mut old = [(0, 0, Velocity::default()); config::NOTE_ID_COUNT];
+            let len = track.looper.playing_notes(&mut old);
+            track.looper.restore(&[press(69, 0.), press(60, 0.1)]);
+            track.looper.seek_playback(&clock);
+            track.sync_voices(&instrument, &old[..len], rate);
+            assert!(track.playback.lowest_oscillator().unwrap().0 < first);
+        }
+    }
+
+    #[test]
     fn polyphonic_parts_keep_simultaneous_notes_with_single_voice_presets() {
         use crate::instrument_set::{PitchedPreset, PitchedVoice};
         for (name, id, beat) in [
@@ -1520,7 +1705,7 @@ mod tests {
             ("dammit", 7, 7.1),
         ] {
             let path = format!(
-                "{}/../data/projects/{name}.rustsynth.json",
+                "{}/../data/songs/{name}.json",
                 env!("CARGO_MANIFEST_DIR")
             );
             let mut song = crate::song::Song::read(&path).unwrap();
@@ -1550,7 +1735,7 @@ mod tests {
     fn grouped_kit_recording_skips_unmapped_keys_at_the_boundary_and_during_play() {
         let song = crate::song::Song::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../data/projects/clockwork_march.rustsynth.json"
+            "/../data/songs/clockwork_march.json"
         ))
         .unwrap();
         let mut engine = song.prepare(8000, LoopMonitor::default());
@@ -1583,7 +1768,7 @@ mod tests {
     fn grouped_drum_track_and_keyboard_resolve_the_same_component() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../data/projects/clockwork_march.rustsynth.json"
+            "/../data/songs/clockwork_march.json"
         );
         let song = crate::song::Song::read(path).unwrap();
         let rate = 8_000;
@@ -2139,7 +2324,14 @@ mod tests {
             let events = engine.track(track_id).unwrap().looper.events();
             assert_eq!(events.len(), 2);
             assert_eq!(events[0].position_beats, 0.0);
-            assert_eq!(events[0].event, LoopNoteEvent::On { id: 60, pitch });
+            assert_eq!(
+                events[0].event,
+                LoopNoteEvent::On {
+                    id: 60,
+                    pitch,
+                    velocity: Default::default()
+                }
+            );
             assert_eq!(events[1].event, LoopNoteEvent::Off { id: 60 });
         }
     }
@@ -2570,7 +2762,11 @@ mod tests {
         let events = engine.track(1).unwrap().looper.events_for_test();
         assert!(matches!(
             events[0].event,
-            LoopNoteEvent::On { id: 60, pitch: 60 }
+            LoopNoteEvent::On {
+                id: 60,
+                pitch: 60,
+                ..
+            }
         ));
         engine.next_sample();
         let c3 = 440.0 * 2.0_f64.powf((48.0 - 69.0) / 12.0);
@@ -2644,6 +2840,7 @@ mod tests {
         let (mut reference, _) = recorded(VoiceMode::Polyphonic);
         let noise = SynthSettings {
             amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
+            filter: Default::default(),
             octave_shift: 0,
             waveform: Waveform::WhiteNoise,
             mode: VoiceMode::Polyphonic,
@@ -2693,6 +2890,7 @@ mod tests {
         let (mut engine, _) = recorded(VoiceMode::Polyphonic);
         let settings = SynthSettings {
             amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
+            filter: Default::default(),
             octave_shift: 0,
             waveform: Waveform::FilteredNoise,
             mode: VoiceMode::Polyphonic,
@@ -2747,6 +2945,7 @@ mod tests {
             2,
             SynthSettings {
                 amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
+                filter: Default::default(),
                 octave_shift: 0,
                 waveform: Waveform::Triangle,
                 mode: VoiceMode::Legato,
@@ -3018,7 +3217,11 @@ mod tests {
         assert_eq!(engine.track(1).unwrap().looper.state(), LoopState::Playing);
         assert!(matches!(
             engine.track_mut(1).unwrap().looper.next_event(),
-            Some(LoopNoteEvent::On { id: 60, pitch: 60 })
+            Some(LoopNoteEvent::On {
+                id: 60,
+                pitch: 60,
+                ..
+            })
         ));
     }
 

@@ -154,6 +154,7 @@ mod tests {
     fn two_cards_show_all_settings_and_connected_inputs_without_changing_sound() {
         let settings = SynthSettings {
             amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
+            filter: Default::default(),
             waveform: Waveform::Sine,
             mode: VoiceMode::Polyphonic,
             env: Adsr::default(),

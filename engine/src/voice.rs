@@ -48,6 +48,14 @@ impl Voice {
         self.waveform = waveform;
     }
 
+    pub(crate) fn set_frequency(&mut self, frequency: f64) {
+        self.frequency = frequency;
+    }
+
+    pub(crate) fn set_amplitude(&mut self, amplitude: f64) {
+        self.amplitude = amplitude;
+    }
+
     pub(crate) fn set_envelope(&mut self, env: Adsr) {
         self.env = env;
     }

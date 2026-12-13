@@ -1,0 +1,135 @@
+{
+  "name": "music-box",
+  "voices": {
+    "bass": {
+      "amplitude": 0.39716411736214075,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.36,
+        "release_sec": 0.13,
+        "sustain_level": 0.1
+      },
+      "filter": "Off",
+      "mode": "Monophonic",
+      "octave_shift": -2,
+      "waveform": "Sine"
+    },
+    "guitar": {
+      "amplitude": 0.33417195878430733,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.55,
+        "release_sec": 0.25,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Sine"
+    },
+    "harmony_voice": {
+      "amplitude": 0.2505936168136361,
+      "env": {
+        "attack_sec": 0.006,
+        "decay_sec": 0.92,
+        "release_sec": 0.42,
+        "sustain_level": 0.12
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Sine"
+    },
+    "keys": {
+      "amplitude": 0.33417195878430733,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.55,
+        "release_sec": 0.25,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Sine"
+    },
+    "lead": {
+      "amplitude": 0.35397289219206896,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.7,
+        "release_sec": 0.3,
+        "sustain_level": 0.06
+      },
+      "filter": "Off",
+      "mode": "Legato",
+      "octave_shift": 1,
+      "waveform": "Triangle"
+    },
+    "lead_voice": {
+      "amplitude": 0.35397289219206896,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.7,
+        "release_sec": 0.3,
+        "sustain_level": 0.06
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Triangle"
+    },
+    "ooh_voice": {
+      "amplitude": 0.2505936168136361,
+      "env": {
+        "attack_sec": 0.006,
+        "decay_sec": 0.92,
+        "release_sec": 0.42,
+        "sustain_level": 0.12
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Sine"
+    },
+    "pad": {
+      "amplitude": 0.2505936168136361,
+      "env": {
+        "attack_sec": 0.006,
+        "decay_sec": 0.92,
+        "release_sec": 0.42,
+        "sustain_level": 0.12
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Sine"
+    },
+    "piano": {
+      "amplitude": 0.33417195878430733,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.55,
+        "release_sec": 0.25,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Sine"
+    },
+    "pluck": {
+      "amplitude": 0.33417195878430733,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.55,
+        "release_sec": 0.25,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "Sine"
+    }
+  }
+}

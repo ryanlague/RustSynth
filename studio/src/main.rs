@@ -8,6 +8,7 @@ mod audio_output;
 mod audio_settings;
 mod audio_settings_ui;
 mod bluetooth_monitor;
+mod editor;
 mod keyboard;
 mod live;
 mod mixer_ui;

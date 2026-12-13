@@ -1,0 +1,20 @@
+{
+  "family": "Keys",
+  "id": 9,
+  "instruments": {
+    "bass": {
+      "mode": "Polyphonic",
+      "preset": "piano"
+    },
+    "chordal": {
+      "mode": "Polyphonic",
+      "preset": "piano"
+    },
+    "drums": "acoustic",
+    "lead": {
+      "mode": "Polyphonic",
+      "preset": "piano"
+    }
+  },
+  "name": "Linnet"
+}

@@ -2,6 +2,7 @@
 
 pub mod audio_error;
 pub mod config;
+pub mod content;
 pub mod constants;
 mod delay;
 pub mod demo;

@@ -4,7 +4,7 @@ use rust_synth_engine::waveform::Waveform;
 
 fn read_song(name: &str) -> Song {
     let path = format!(
-        "{}/../data/projects/{name}.rustsynth.json",
+        "{}/../data/songs/{name}.json",
         env!("CARGO_MANIFEST_DIR")
     );
     Song::read(&path).unwrap()

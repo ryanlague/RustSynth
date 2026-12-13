@@ -1,0 +1,18 @@
+{
+  "description": "A filtered-noise hit; keys change its center frequency.",
+  "instrument": "noise_tom",
+  "name": "Noise tom",
+  "settings": {
+    "amplitude": 0.5,
+    "env": {
+      "attack_sec": 0.001,
+      "decay_sec": 0.24,
+      "release_sec": 0.08,
+      "sustain_level": 0.0
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "waveform": "FilteredNoise"
+  }
+}

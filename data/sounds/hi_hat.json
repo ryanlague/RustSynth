@@ -1,0 +1,18 @@
+{
+  "description": "A very short burst of broadband noise.",
+  "instrument": "hi_hat",
+  "name": "Hi-hat",
+  "settings": {
+    "amplitude": 0.5,
+    "env": {
+      "attack_sec": 0.0,
+      "decay_sec": 0.04,
+      "release_sec": 0.01,
+      "sustain_level": 0.0
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "waveform": "WhiteNoise"
+  }
+}

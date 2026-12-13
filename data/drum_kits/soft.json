@@ -1,0 +1,88 @@
+{
+  "mappings": [
+    {
+      "first": 36,
+      "gain": 0.7,
+      "kind": "kick",
+      "last": 36,
+      "play_pitch": 69
+    },
+    {
+      "first": 38,
+      "gain": 0.7,
+      "kind": "snare",
+      "last": 38,
+      "play_pitch": 108
+    },
+    {
+      "first": 42,
+      "gain": 0.7,
+      "kind": "hi_hat",
+      "last": 42
+    },
+    {
+      "first": 47,
+      "gain": 0.7,
+      "kind": "noise_tom",
+      "last": 47
+    }
+  ],
+  "name": "soft",
+  "pitches": {
+    "hi_hat": 119
+  },
+  "sounds": {
+    "hi_hat": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.035,
+        "release_sec": 0.015,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "FilteredNoise"
+    },
+    "kick": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.003,
+        "decay_sec": 0.18,
+        "release_sec": 0.08,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": -2,
+      "waveform": "Kick"
+    },
+    "noise_tom": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.006,
+        "decay_sec": 0.36,
+        "release_sec": 0.12,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "FilteredNoise"
+    },
+    "snare": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.14,
+        "release_sec": 0.06,
+        "sustain_level": 0.0
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "waveform": "FilteredNoise"
+    }
+  }
+}
