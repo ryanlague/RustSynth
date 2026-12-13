@@ -1,6 +1,5 @@
 use super::{Conductor, Result, connected_player::ConnectedPlayer};
 use crate::network::Stream;
-use protocol::{LOCAL_PLAYER_ID, song_change, transport};
 use std::{
     io::{self, Read},
     time::{Duration, Instant},
@@ -30,15 +29,15 @@ impl Conductor {
         match &greeting {
             protocol::HELLO => self.welcome_bandmate(stream),
             protocol::catalog::GREETING => super::catalog::respond(stream),
-            song_change::GREETING | song_change::SCHEDULED_GREETING => {
-                let result = song_change::read_request(&mut stream, &greeting)
+            protocol::song_change::GREETING | protocol::song_change::SCHEDULED_GREETING => {
+                let result = protocol::song_change::read_request(&mut stream, &greeting)
                     .map_err(Into::into)
                     .and_then(|(name, schedule)| self.queue_song(&name, schedule));
                 protocol::reply(&mut stream, result)?;
                 Ok(())
             }
-            transport::GREETING | transport::SCHEDULED_GREETING => {
-                let result = transport::read_request(&mut stream, &greeting)
+            protocol::transport::GREETING | protocol::transport::SCHEDULED_GREETING => {
+                let result = protocol::transport::read_request(&mut stream, &greeting)
                     .map_err(Into::into)
                     .and_then(|(action, schedule)| self.handle_action(action, schedule));
                 protocol::reply(&mut stream, result)?;
@@ -49,7 +48,7 @@ impl Conductor {
     }
 
     fn welcome_bandmate(&mut self, stream: Stream) -> Result<()> {
-        let id = (LOCAL_PLAYER_ID..=u8::MAX)
+        let id = (protocol::LOCAL_PLAYER_ID..=u8::MAX)
             .find(|id| !self.id_in_use(*id))
             .ok_or("Player ID limit reached")?;
         let used_names = self
@@ -90,7 +89,7 @@ impl Conductor {
         let previous_count = self.players.len();
         self.players.retain_mut(|player| match request(player) {
             Ok(()) => true,
-            Err(error) if player.id == LOCAL_PLAYER_ID => {
+            Err(error) if player.id == protocol::LOCAL_PLAYER_ID => {
                 local_error = Some(format!("Local player failed during {operation}: {error}"));
                 false
             }
