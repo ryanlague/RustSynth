@@ -46,7 +46,7 @@ pub(super) struct FileDialog {
 
 impl FileDialog {
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
-        let title = format!("{} {}", self.operation.label(), self.page.item());
+        let mut title = format!("{} {}", self.operation.label(), self.page.item());
         ui.heading(match self.page {
             Page::Main => "Mixer profile",
             Page::Edit(Tab::Song) => "Song file",
@@ -88,10 +88,23 @@ impl FileDialog {
                     }
                 });
         } else {
+            if self.page == Page::Edit(Tab::Sound) {
+                egui::ComboBox::from_id_salt("replace_sound")
+                    .selected_text("Replace an existing sound…")
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.value, String::new(), "New sound");
+                        for name in &self.choices {
+                            ui.selectable_value(&mut self.value, name.clone(), name);
+                        }
+                    });
+            }
             ui.label("Name");
         }
         if saving || file.is_some() {
             ui.add(egui::TextEdit::singleline(&mut self.value).desired_width(f32::INFINITY));
+        }
+        if saving && self.page == Page::Edit(Tab::Sound) {
+            ui.weak("Save a reusable copy. This does not save the character.");
         }
         if saving {
             let exists = if file.is_some() {
@@ -101,6 +114,14 @@ impl FileDialog {
                     .iter()
                     .any(|name| name.eq_ignore_ascii_case(self.value.trim()))
             };
+            if self.page == Page::Edit(Tab::Sound) {
+                title = if exists {
+                    "Replace sound"
+                } else {
+                    "Save new sound"
+                }
+                .into();
+            }
             if exists {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
@@ -163,7 +184,9 @@ impl SynthApp {
         };
         match items {
             Ok((choices, mut value)) => {
-                if operation == Operation::Load && page.files().is_none() {
+                if page == Page::Edit(Tab::Sound)
+                    || (operation == Operation::Load && page.files().is_none())
+                {
                     value.clear();
                 }
                 self.file_dialog = Some(FileDialog {

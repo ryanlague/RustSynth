@@ -4,16 +4,16 @@
   "instruments": {
     "bass": {
       "mode": "Monophonic",
-      "preset": "mellow"
+      "preset": "Mellow bass"
     },
     "chordal": {
       "mode": "Polyphonic",
-      "preset": "strings"
+      "preset": "Strings"
     },
     "drums": "soft",
     "lead": {
       "mode": "Legato",
-      "preset": "mellow"
+      "preset": "Mellow lead"
     }
   },
   "name": "Oriole"

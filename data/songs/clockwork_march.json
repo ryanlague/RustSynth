@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note_routes": [
     {
       "input": 1,
@@ -21,7 +21,7 @@
   "click_enabled": false,
   "click_solo": false,
   "selected_instrument": 1,
-  "instruments": [
+  "tracks": [
     {
       "id": 1,
       "name": "March drum kit",
@@ -31,7 +31,7 @@
           "first": 36,
           "last": 36,
           "kind": "kick",
-          "play_pitch": 60,
+          "play_pitch": 36,
           "gain": 0.63
         },
         {
@@ -53,53 +53,11 @@
           "kind": "noise_tom",
           "gain": 0.36
         }
-      ]
-    },
-    {
-      "id": 4,
-      "name": "Bass steps",
-      "kind": "bass"
-    },
-    {
-      "id": 5,
-      "name": "Guitar low",
-      "kind": "guitar"
-    },
-    {
-      "id": 6,
-      "name": "Countermelody",
-      "kind": "keys"
-    },
-    {
-      "id": 7,
-      "name": "March call",
-      "kind": "lead"
-    },
-    {
-      "id": 8,
-      "name": "Guitar middle",
-      "kind": "guitar"
-    },
-    {
-      "id": 9,
-      "name": "Guitar high",
-      "kind": "guitar"
-    },
-    {
-      "id": 10,
-      "name": "March answer",
-      "kind": "lead"
-    }
-  ],
-  "tracks": [
-    {
-      "id": 1,
+      ],
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 1.0,
-      "instrument_id": 1,
-      "role": "percussion",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 36, "pitch": 36}}},
         {"position_beats": 0.125, "event": {"Off": {"id": 36}}},
@@ -151,12 +109,12 @@
     },
     {
       "id": 4,
+      "name": "Bass steps",
+      "kind": "bass",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.48,
-      "instrument_id": 4,
-      "role": "bass",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 62, "pitch": 62}}},
         {"position_beats": 0.625, "event": {"Off": {"id": 62}}},
@@ -194,12 +152,12 @@
     },
     {
       "id": 5,
+      "name": "Guitar low",
+      "kind": "guitar",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.37,
-      "instrument_id": 5,
-      "role": "chordal",
       "events": [
         {"position_beats": 0.5, "event": {"On": {"id": 62, "pitch": 62}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 62}}},
@@ -229,11 +187,12 @@
     },
     {
       "id": 6,
+      "name": "Countermelody",
+      "kind": "keys",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.26,
-      "instrument_id": 6,
       "role": "lead",
       "assignment_priority": 1,
       "events": [
@@ -265,12 +224,12 @@
     },
     {
       "id": 7,
+      "name": "March call",
+      "kind": "lead",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.34,
-      "instrument_id": 7,
-      "role": "lead",
       "assignment_priority": 3,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 62, "pitch": 62}}},
@@ -293,12 +252,12 @@
     },
     {
       "id": 8,
+      "name": "Guitar middle",
+      "kind": "guitar",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.37,
-      "instrument_id": 8,
-      "role": "chordal",
       "events": [
         {"position_beats": 0.5, "event": {"On": {"id": 65, "pitch": 65}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 65}}},
@@ -328,12 +287,12 @@
     },
     {
       "id": 9,
+      "name": "Guitar high",
+      "kind": "guitar",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.37,
-      "instrument_id": 9,
-      "role": "chordal",
       "events": [
         {"position_beats": 0.5, "event": {"On": {"id": 69, "pitch": 69}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 69}}},
@@ -363,12 +322,12 @@
     },
     {
       "id": 10,
+      "name": "March answer",
+      "kind": "lead",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.34,
-      "instrument_id": 10,
-      "role": "lead",
       "assignment_priority": 2,
       "events": [
         {"position_beats": 4, "event": {"On": {"id": 65, "pitch": 65}}},

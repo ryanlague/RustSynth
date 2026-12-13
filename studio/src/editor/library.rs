@@ -7,7 +7,7 @@ impl Editor {
         let (names, selected) = match tab {
             Tab::Sound => {
                 self.designer.library = storage::sounds::patches(storage::sounds::DIRECTORY)?;
-                let sound = self.audition_sound(draft).ok();
+                let sound = self.selected_sound(draft).ok();
                 let name = self
                     .designer
                     .library
@@ -44,7 +44,7 @@ impl Editor {
         let draft = self.draft.as_ref().ok_or("No active editor")?;
         match tab {
             Tab::Sound => {
-                let patch = self.audition_sound(draft)?;
+                let patch = self.selected_sound(draft)?;
                 self.designer.library =
                     storage::sounds::save(storage::sounds::DIRECTORY, name, patch)?;
             }
@@ -88,10 +88,10 @@ impl Editor {
         match tab {
             Tab::Sound if !self.workspace.session_sound => {
                 let patch = *self.designer.library.get(name).ok_or("Select a sound")?;
+                self.designer.monitor = Default::default();
                 self.workspace
                     .voice(&mut self.character.profile.instruments)
-                    .patch = Some(patch);
-                Self::stop(output);
+                    .select(name, patch);
             }
             Tab::Drums if !self.workspace.song_mapping => {
                 let kit = DrumKit::register(storage::drum_kits::get(name)?)?;
@@ -101,15 +101,13 @@ impl Editor {
             }
             Tab::Sound => {
                 let patch = *self.designer.library.get(name).ok_or("Select a sound")?;
+                self.designer.monitor = Default::default();
                 let (_, target) = draft
                     .patches
                     .iter_mut()
                     .find(|(id, _)| *id == self.designer.target)
                     .ok_or("Select a synth")?;
                 *target = patch;
-                if let Some(out) = output {
-                    out.update_sounds(&draft.patches, patch);
-                }
             }
             Tab::Drums => {
                 self.drums
@@ -128,6 +126,12 @@ impl Editor {
                 Self::stop(output);
             }
             Tab::Song => return Err("Songs use project files".into()),
+        }
+        if tab == Tab::Sound {
+            self.designer.linked_preview = true;
+            if let Some(out) = output {
+                self.update_sound_preview(out, None);
+            }
         }
         self.record(tab);
         self.refresh();

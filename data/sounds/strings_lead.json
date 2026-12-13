@@ -1,0 +1,23 @@
+{
+  "name": "Strings lead",
+  "settings": {
+    "amplitude": 0.22334179607548157,
+    "env": {
+      "attack_sec": 0.075,
+      "decay_sec": 0.22,
+      "release_sec": 0.28,
+      "sustain_level": 0.72
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

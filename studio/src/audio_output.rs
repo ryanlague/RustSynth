@@ -31,6 +31,7 @@ struct Device {
     device: cpal::Device,
 }
 struct Renderer {
+    layers: crate::layer_scopes::LayerScopes,
     inbox: Arc<Mutex<crate::editor::PreviewInbox>>,
     preview: crate::editor::PreviewMix,
     engine: LiveEngine,
@@ -275,6 +276,7 @@ fn fallback_missing_devices(
 }
 
 pub(crate) struct AudioOutput {
+    pub layers: crate::layer_scopes::LayerScopes,
     devices: Vec<Device>,
     selected: Option<String>,
     name: String,
@@ -332,7 +334,9 @@ impl AudioOutput {
             .and_then(|d| d.id().ok())
             .map(|id| id.to_string());
         let inbox = Arc::new(Mutex::new(crate::editor::PreviewInbox::default()));
+        let layers = crate::layer_scopes::LayerScopes::default();
         let mut output = Self {
+            layers: layers.clone(),
             inbox: inbox.clone(),
             devices: Vec::new(),
             selected: None,
@@ -343,6 +347,7 @@ impl AudioOutput {
             buffers: Vec::new(),
             active: Arc::new(AtomicBool::new(false)),
             renderer: Arc::new(Mutex::new(Renderer {
+                layers,
                 inbox,
                 preview: Default::default(),
                 engine,
@@ -929,6 +934,7 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
                         receiver,
                         scope,
                         preview,
+                        layers,
                         inbox,
                     } = &mut *state;
                     if let Ok(mut pending) = inbox.try_lock() {
@@ -938,11 +944,23 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
                         engine.handle(event);
                     }
                     let mut capture = scope.try_capture();
+                    let mut layers = layers.capture();
                     for output in data.chunks_exact_mut(channels) {
                         adapter.render(&mut frame[..*total], |frame| {
                             let trigger = engine.scope_trigger();
-                            let mut sample = engine.next_frame(frame);
-                            if let Some(value) = preview.next() {
+                            let (mut sample, audition) = match &mut layers {
+                                Some(tap) if tap.preview => {
+                                    (engine.next_frame(frame), preview.render(tap))
+                                }
+                                Some(tap) => {
+                                    (engine.next_frame_with_layers(frame, tap), preview.next())
+                                }
+                                None => (engine.next_frame(frame), preview.next()),
+                            };
+                            if let Some(tap) = &mut layers {
+                                tap.advance();
+                            }
+                            if let Some(value) = audition {
                                 for output in frame.iter_mut().take(channels.min(2)) {
                                     *output = (*output + value).clamp(-1.0, 1.0);
                                 }

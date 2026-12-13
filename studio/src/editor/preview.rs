@@ -2,11 +2,12 @@
 use crate::{
     config,
     live_engine::{LiveEngine, LoopMonitor, SequenceEdit, SynthSettings},
+    looper::Velocity,
     song::Song,
     synth::Synth,
     synth_event::SynthEvent,
 };
-use rust_synth_engine::instrument_set::InstrumentSet;
+use rust_synth_engine::{instrument_set::InstrumentSet, oscillator::LayerTap};
 
 pub(crate) struct Region {
     start: f64,
@@ -37,15 +38,23 @@ pub(super) fn solo_song(song: &Song, id: u8) -> Result<Song, String> {
     Ok(solo)
 }
 impl Preview {
-    pub fn note(sound: SynthSettings, pitch: u8, gain: f64, duration: f64, rate: u32) -> Self {
+    pub fn note(
+        sound: SynthSettings,
+        pitch: u8,
+        gain: f64,
+        velocity: Velocity,
+        duration: f64,
+        rate: u32,
+    ) -> Self {
         let hz = Self::frequency(sound, pitch);
-        let mut synth = Synth::new(1, sound.waveform, sound.mode);
+        let mut synth = Synth::new(1, sound.oscillators, sound.mode);
         synth.set_filter(sound.filter);
         let note = rust_synth_engine::note::Note {
             frequency: hz,
             start_sec: 0.0,
             duration_sec: duration,
             amplitude: gain,
+            velocity,
             env: sound.env,
         };
         synth.play_note(&note, config::LIVE_GLOBAL_AMPLITUDE, rate);
@@ -62,8 +71,14 @@ impl Preview {
         440.0 * 2f64.powf(f64::from(shifted - 69) / 12.0)
     }
 
-    pub fn design_note(sound: SynthSettings, pitch: u8, duration: f64, rate: u32) -> Self {
-        let mut note = Self::note(sound, pitch, 1., duration, rate);
+    pub fn design_note(
+        sound: SynthSettings,
+        pitch: u8,
+        velocity: Velocity,
+        duration: f64,
+        rate: u32,
+    ) -> Self {
+        let mut note = Self::note(sound, pitch, 1., velocity, duration, rate);
         if let Self::Note { design_pitch, .. } = &mut note {
             *design_pitch = Some(pitch);
         }
@@ -148,7 +163,7 @@ impl Preview {
             engine.handle(SynthEvent::SetClick(false));
             engine.handle(SynthEvent::SoloClick(false));
             for &(id, settings) in patches {
-                engine.handle(SynthEvent::EditSynth { id, settings });
+                engine.edit_synth(id, settings);
             }
             if let Some(kit) = kit {
                 engine.apply_preview_kit(song, kit)?;
@@ -187,10 +202,17 @@ impl Preview {
     }
 
     pub fn next(&mut self) -> f32 {
+        self.render(&mut ())
+    }
+
+    fn render(&mut self, tap: &mut impl LayerTap) -> f32 {
         match self {
             Self::Note {
                 synth, gain, rate, ..
-            } => (synth.next_sample(*rate) * *gain) as f32,
+            } => {
+                tap.source(0, *gain);
+                (synth.next_sample_with_layers(*rate, tap) * *gain) as f32
+            }
             Self::Song {
                 players, region, ..
             } => players
@@ -202,7 +224,7 @@ impl Preview {
                         engine.seek_preview(r.samples.start);
                     }
                     let mut stereo = [0.0; 2];
-                    engine.next_frame(&mut stereo);
+                    engine.next_frame_with_layers(&mut stereo, tap);
                     stereo[0]
                 })
                 .sum(),
@@ -261,7 +283,7 @@ impl PreviewMix {
         }) = &mut self.audition
         {
             *gain = selected.amplitude;
-            synth.set_waveform(selected.waveform);
+            synth.set_oscillators(selected.oscillators);
             synth.set_filter(selected.filter);
             synth.set_preview_envelope(selected.env);
             synth.retune_preview_note(Preview::frequency(selected, *pitch), *rate);
@@ -281,12 +303,15 @@ impl PreviewMix {
         }
     }
     pub fn next(&mut self) -> Option<f32> {
-        let song = self.song.as_mut().map(Preview::next);
+        self.render(&mut ())
+    }
+    pub fn render(&mut self, tap: &mut impl LayerTap) -> Option<f32> {
+        let song = self.song.as_mut().map(|p| p.render(tap));
         let note = self
             .audition
             .as_mut()
             .filter(|n| matches!(n, Preview::Note { synth, .. } if synth.is_active()))
-            .map(Preview::next);
+            .map(|p| p.render(tap));
         match (song, note) {
             (Some(a), Some(b)) => Some(a + b),
             _ => song.or(note),
@@ -433,7 +458,7 @@ mod tests {
         let original = song.clone();
         let id = song.tracks[0].id;
         let mut patch = song.instruments[1].kind.preset().settings;
-        patch.waveform = Waveform::Sine;
+        patch.oscillators = Waveform::Sine.into();
         patch.env = Adsr::new(0., 0., 1., 0.);
         let mut mix = PreviewMix::default();
         mix.replace(Some(
@@ -449,7 +474,7 @@ mod tests {
         mix.update_sounds(&[], patch);
         assert_eq!(peak(&mut mix), 0.);
         patch.env = Adsr::new(0., 0., 1., 0.);
-        patch.waveform = Waveform::Triangle;
+        patch.oscillators = Waveform::Triangle.into();
         patch.mode = VoiceMode::Legato;
         patch.octave_shift = 1;
         mix.update_sounds(&[], patch);
@@ -469,10 +494,23 @@ mod tests {
         mix.update_sounds(&[(song.tracks[0].instrument_id, muted)], muted);
         assert!((0..400).all(|_| mix.next() == Some(0.)));
         let piano = crate::presets::InstrumentKind::Piano.preset().settings;
-        mix.replace(Some(Preview::design_note(piano, 60, 1., 8000)));
+        mix.replace(Some(Preview::design_note(
+            piano,
+            60,
+            Velocity::default(),
+            1.,
+            8000,
+        )));
         mix.update_sounds(&[], muted);
         assert!((0..400).all(|_| mix.next() == Some(0.)));
-        mix.replace(Some(Preview::note(piano, 60, 1., 1., 8000)));
+        mix.replace(Some(Preview::note(
+            piano,
+            60,
+            1.,
+            Velocity::default(),
+            1.,
+            8000,
+        )));
         mix.update_sounds(&[], muted);
         assert!((0..400).any(|_| mix.next().unwrap().abs() > 0.001));
     }
@@ -517,6 +555,7 @@ mod tests {
             song.instruments[0].kind.preset().settings,
             60,
             1.,
+            Velocity::default(),
             0.25,
             8000,
         )));

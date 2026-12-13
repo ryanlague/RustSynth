@@ -1,0 +1,23 @@
+{
+  "name": "Reed organ pad",
+  "settings": {
+    "amplitude": 0.23657562948074023,
+    "env": {
+      "attack_sec": 0.07,
+      "decay_sec": 0.16,
+      "release_sec": 0.14,
+      "sustain_level": 0.9
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Triangle",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

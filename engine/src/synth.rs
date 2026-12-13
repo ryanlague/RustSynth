@@ -1,3 +1,4 @@
+use crate::oscillator::{LayerTap, OscillatorBank};
 use crate::{envelope::Adsr, note::Note, voice::Voice, waveform::Waveform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -60,13 +61,27 @@ impl Tone {
     }
 }
 
+/// Per-note sound, optionally overridden by a mapped drum component.
+#[derive(Clone, Copy)]
+pub(crate) struct VoiceSettings {
+    pub oscillators: OscillatorBank,
+    pub env: Adsr,
+}
+
+pub(crate) struct LiveKey {
+    pub id: u16,
+    pub frequency: f64,
+    pub amplitude: f64,
+    pub velocity: crate::looper::Velocity,
+}
+
 struct LiveNote {
     id: u16,
     note: Note,
     voice_index: usize,
 }
 
-/// One spare oscillator lets a mono note finish without delaying its replacement.
+/// One spare voice lets a mono note finish without delaying its replacement.
 struct RetriggerFade {
     outgoing: Voice,
     remaining: u32,
@@ -78,9 +93,9 @@ struct RetriggerFade {
 impl RetriggerFade {
     const DURATION_SEC: f64 = 0.020;
 
-    fn new(waveform: Waveform) -> Self {
+    fn new(bank: OscillatorBank) -> Self {
         Self {
-            outgoing: Voice::new(0.0, 0.0, waveform),
+            outgoing: Voice::new(bank),
             remaining: 0,
             length: 0,
             last_mix: 0.0,
@@ -97,7 +112,7 @@ impl RetriggerFade {
         self.interrupted = (self.remaining > 0).then_some(self.last_mix);
         if self.interrupted.is_none() {
             std::mem::swap(voice, &mut self.outgoing);
-            voice.set_waveform(self.outgoing.waveform());
+            voice.copy_oscillators(&self.outgoing);
         }
         self.length = (f64::from(sample_rate) * Self::DURATION_SEC)
             .round()
@@ -105,12 +120,13 @@ impl RetriggerFade {
         self.remaining = self.length;
     }
 
-    fn blend(&mut self, incoming: f64, sample_rate: u32) -> f64 {
+    fn blend(&mut self, voice: &mut Voice, sample_rate: u32, tap: &mut impl LayerTap) -> f64 {
         let weight = f64::from(self.remaining) / f64::from(self.length);
+        let incoming = voice.render(sample_rate, 1. - weight, tap);
         self.remaining -= 1;
         let outgoing = self
             .interrupted
-            .unwrap_or_else(|| self.outgoing.next_sample(sample_rate));
+            .unwrap_or_else(|| self.outgoing.render(sample_rate, weight, tap));
         self.last_mix = outgoing * weight + incoming * (1.0 - weight);
         self.last_mix
     }
@@ -124,32 +140,34 @@ pub struct Synth {
     mode: VoiceMode,
     held_notes: Vec<Note>,
     live_notes: Vec<LiveNote>,
-    env: Adsr,
-    waveform: Waveform,
+    sound: VoiceSettings,
     voice_limit_reached: bool,
     audio_error: Option<crate::audio_error::AudioError>,
 }
 
 impl Synth {
-    pub fn new(voice_count: usize, waveform: Waveform, mode: VoiceMode) -> Self {
+    pub fn new(voice_count: usize, bank: impl Into<OscillatorBank>, mode: VoiceMode) -> Self {
+        let bank = bank.into();
         assert!(voice_count > 0, "Synth needs at least one voice");
 
-        let mut voices = Vec::new();
+        let mut voices = Vec::with_capacity(voice_count);
 
         for _ in 0..voice_count {
-            voices.push(Voice::new(0.0, 0.0, waveform))
+            voices.push(Voice::new(bank))
         }
 
         Self {
             tone: Tone::default(),
-            fade: RetriggerFade::new(waveform),
+            fade: RetriggerFade::new(bank),
             voices,
             next_voice: 0,
             mode,
             held_notes: Vec::new(),
             live_notes: Vec::with_capacity(crate::config::NOTE_ID_COUNT),
-            env: Adsr::default(),
-            waveform,
+            sound: VoiceSettings {
+                env: Adsr::default(),
+                oscillators: bank,
+            },
             voice_limit_reached: false,
             audio_error: None,
         }
@@ -165,14 +183,23 @@ impl Synth {
     }
 
     pub fn set_waveform(&mut self, waveform: Waveform) {
-        self.waveform = waveform;
+        let mut bank = self.sound.oscillators;
+        bank.set_first_waveform(waveform);
+        self.set_oscillators(bank);
+    }
+
+    pub fn set_oscillators(&mut self, bank: OscillatorBank) {
+        if self.sound.oscillators == bank {
+            return;
+        }
+        self.sound.oscillators = bank;
         for voice in &mut self.voices {
-            voice.set_waveform(waveform);
+            voice.set_oscillators(bank);
         }
     }
 
     pub fn set_envelope(&mut self, env: Adsr) {
-        self.env = env;
+        self.sound.env = env;
     }
 
     /// Sound design can reshape notes already playing. Normal performance edits
@@ -187,7 +214,7 @@ impl Synth {
         }
     }
 
-    /// Retune the single oscillator used for a Sound Designer audition.
+    /// Retune the base frequency used for a Sound Designer audition.
     pub fn retune_preview_note(&mut self, frequency: f64, sample_rate: u32) {
         if self.validate_audio(frequency, sample_rate)
             && let [voice] = self.voices.as_mut_slice()
@@ -219,7 +246,7 @@ impl Synth {
     }
 
     pub fn envelope(&self) -> Adsr {
-        self.env
+        self.sound.env
     }
 
     fn allocate_voice(&mut self) -> usize {
@@ -286,43 +313,31 @@ impl Synth {
         sample_rate: u32,
     ) {
         self.start_live_note(
-            id,
-            frequency,
-            amplitude,
+            LiveKey {
+                id,
+                frequency,
+                amplitude,
+                velocity: Default::default(),
+            },
             global_amplitude,
             sample_rate,
             None,
         );
     }
 
-    pub(crate) fn note_on_with_sound(
+    pub(crate) fn start_live_note(
         &mut self,
-        id: u16,
-        frequency: f64,
-        amplitude: f64,
+        key: LiveKey,
+        global_amplitude: f64,
         sample_rate: u32,
-        waveform: Waveform,
-        env: Adsr,
+        component: Option<VoiceSettings>,
     ) {
-        self.start_live_note(
+        let LiveKey {
             id,
             frequency,
             amplitude,
-            crate::config::LIVE_GLOBAL_AMPLITUDE,
-            sample_rate,
-            Some((waveform, env)),
-        );
-    }
-
-    fn start_live_note(
-        &mut self,
-        id: u16,
-        frequency: f64,
-        amplitude: f64,
-        global_amplitude: f64,
-        sample_rate: u32,
-        sound: Option<(Waveform, Adsr)>,
-    ) {
+            velocity,
+        } = key;
         if !self.validate_audio(frequency, sample_rate) {
             return;
         }
@@ -332,12 +347,14 @@ impl Synth {
 
         // Each live press remembers the setting at note-on, including when
         // it is later resumed by monophonic last-note priority.
+        let sound = component.unwrap_or(self.sound);
         let note = Note {
             frequency,
             start_sec: 0.0,
             duration_sec: 0.0,
             amplitude,
-            env: sound.map_or(self.env, |(_, env)| env),
+            velocity,
+            env: sound.env,
         };
 
         let keep_envelope = matches!(self.mode, VoiceMode::Legato) && !self.live_notes.is_empty();
@@ -348,9 +365,8 @@ impl Synth {
                 .retain(|held| held.voice_index != voice_index);
         }
 
-        let waveform = sound.map_or(self.waveform, |(waveform, _)| waveform);
         let voice = self.prepare_voice(voice_index, keep_envelope, sample_rate);
-        voice.set_waveform(waveform);
+        voice.set_oscillators(sound.oscillators);
 
         if keep_envelope {
             voice.transition_held(&note, global_amplitude, sample_rate);
@@ -366,16 +382,20 @@ impl Synth {
     }
 
     /// Adjust a held key without resetting its phase or envelope.
-    pub(crate) fn set_held_amplitude(&mut self, id: u16, amplitude: f64) {
+    pub(crate) fn set_held_velocity(
+        &mut self,
+        id: u16,
+        velocity: crate::looper::Velocity,
+        global_amplitude: f64,
+    ) {
         let Some(i) = self.live_notes.iter().position(|n| n.id == id) else {
             return;
         };
         let sounding = self.mode == VoiceMode::Polyphonic || i + 1 == self.live_notes.len();
         let held = &mut self.live_notes[i];
-        held.note.amplitude = amplitude;
+        held.note.velocity = velocity;
         if sounding {
-            self.voices[held.voice_index]
-                .set_amplitude(amplitude * crate::config::LIVE_GLOBAL_AMPLITUDE);
+            self.voices[held.voice_index].set_dynamics(&held.note, global_amplitude);
         }
     }
 
@@ -487,17 +507,22 @@ impl Synth {
     }
 
     pub fn next_sample(&mut self, sample_rate: u32) -> f64 {
+        self.next_sample_with_layers(sample_rate, &mut ())
+    }
+
+    pub fn next_sample_with_layers(&mut self, sample_rate: u32, tap: &mut impl LayerTap) -> f64 {
         if sample_rate == 0 {
             self.audio_error = Some(crate::audio_error::AudioError::InvalidSampleRate);
             return 0.0;
         }
         let (first, rest) = self.voices.split_first_mut().expect("at least one voice");
-        let mut mixed_sample = first.next_sample(sample_rate);
-        if self.fade.remaining > 0 {
-            mixed_sample = self.fade.blend(mixed_sample, sample_rate);
-        }
+        let mut mixed_sample = if self.fade.remaining > 0 {
+            self.fade.blend(first, sample_rate, tap)
+        } else {
+            first.render(sample_rate, 1., tap)
+        };
         for voice in rest {
-            mixed_sample += voice.next_sample(sample_rate);
+            mixed_sample += voice.render(sample_rate, 1., tap);
         }
         self.tone.process(mixed_sample, sample_rate)
     }
@@ -538,6 +563,7 @@ mod tests {
             start_sec: 0.0,
             duration_sec: 1.0,
             amplitude: 0.5,
+            velocity: Default::default(),
             env: Adsr::default(),
         };
         synth.play_note(&invalid_note, 0.25, 48_000);
@@ -622,7 +648,7 @@ mod tests {
         if synth.mode == VoiceMode::Legato {
             expected.transition_held(note, 0.25, 1_000);
         } else {
-            let mut old = std::mem::replace(expected, Voice::new(0.0, 0.0, Waveform::Sine));
+            let mut old = std::mem::replace(expected, Voice::new(Waveform::Sine));
             expected.start_held(note, 0.25);
             elapsed = expected_fade_frames(1_000);
             for remaining in (1..=elapsed).rev() {
@@ -682,7 +708,7 @@ mod tests {
         let notes = demo_1();
         for mode in [VoiceMode::Monophonic, VoiceMode::Legato] {
             let mut synth = Synth::new(2, Waveform::Sine, mode);
-            let mut expected = Voice::new(0.0, 0.0, Waveform::Sine);
+            let mut expected = Voice::new(Waveform::Sine);
             synth.note_on(1, notes[0].frequency, notes[0].amplitude, 0.25, 1_000);
             expected.start_held(&notes[0], 0.25);
             for _ in 0..37 {
@@ -757,7 +783,7 @@ mod tests {
         let mut synth = Synth::new(2, Waveform::Sine, VoiceMode::Polyphonic);
         let mut first = demo_1().remove(0);
         first.env = synth.envelope();
-        let mut old_voice = Voice::new(0.0, 0.0, Waveform::Sine);
+        let mut old_voice = Voice::new(Waveform::Sine);
         old_voice.start_held(&first, 0.25);
         synth.note_on(1, first.frequency, first.amplitude, 0.25, 1_000);
         for _ in 0..100 {
@@ -769,7 +795,7 @@ mod tests {
         second.frequency = 330.0;
         second.env = Adsr::new(0.3, 0.2, 0.25, 0.8);
         synth.set_envelope(second.env);
-        let mut new_voice = Voice::new(0.0, 0.0, Waveform::Sine);
+        let mut new_voice = Voice::new(Waveform::Sine);
         new_voice.start_held(&second, 0.25);
         synth.note_on(2, second.frequency, second.amplitude, 0.25, 1_000);
         for _ in 0..500 {
@@ -784,7 +810,7 @@ mod tests {
             let mut synth = Synth::new(1, Waveform::Sine, mode);
             let mut first = demo_1().remove(0);
             first.env = synth.envelope();
-            let mut expected = Voice::new(0.0, 0.0, Waveform::Sine);
+            let mut expected = Voice::new(Waveform::Sine);
             expected.start_held(&first, 0.25);
             synth.note_on(1, first.frequency, first.amplitude, 0.25, 1_000);
             for _ in 0..37 {
@@ -806,7 +832,7 @@ mod tests {
         let mut synth = Synth::new(1, Waveform::Sine, VoiceMode::Polyphonic);
         synth.set_envelope(Adsr::new(1.0, 1.0, 0.0, 2.0));
         let note = demo_1().remove(0);
-        let mut expected = Voice::new(0.0, 0.0, Waveform::Sine);
+        let mut expected = Voice::new(Waveform::Sine);
         expected.start(&note, 0.25);
         synth.play_note(&note, 0.25, 1_000);
         for _ in 0..4_000 {

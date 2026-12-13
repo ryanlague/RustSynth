@@ -1,5 +1,5 @@
 {
-  "description": "A monophonic sawtooth that starts two octaves lower.",
+  "description": "A monophonic sawtooth for bass lines.",
   "instrument": "bass",
   "name": "Bass",
   "settings": {
@@ -12,7 +12,14 @@
     },
     "filter": "Off",
     "mode": "Monophonic",
-    "octave_shift": -2,
-    "waveform": "Sawtooth"
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
   }
 }

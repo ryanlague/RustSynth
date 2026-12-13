@@ -6,7 +6,7 @@ use crate::looper::{
     RecordedEvent,
 };
 use egui::{Color32, Rect, pos2, vec2};
-use rust_synth_engine::{instrument_type::TrackRole, tempo::TempoChange};
+use rust_synth_engine::tempo::TempoChange;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Note {
@@ -174,7 +174,6 @@ impl Roll {
             .iter()
             .find(|i| i.id == song.tracks[idx].instrument_id)
             .ok_or("Select a valid instrument")?;
-        let role = TrackRole::for_instrument(slot.kind);
         let map = &slot.drum_map;
         let track = &mut song.tracks[idx];
         let mut ns = notes(track);
@@ -182,26 +181,7 @@ impl Roll {
         if self.group.indices.iter().any(|&i| i >= ns.len()) {
             self.clear_selection();
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Role");
-            if role == TrackRole::Percussion {
-                ui.strong("Percussion");
-            } else {
-                for r in [TrackRole::Lead, TrackRole::Chordal, TrackRole::Bass] {
-                    if ui
-                        .selectable_label(track.role.unwrap_or(role) == r, format!("{r:?}"))
-                        .clicked()
-                    {
-                        track.role = Some(r);
-                    }
-                }
-                ui.checkbox(&mut track.requires_polyphony, "Allow chords");
-            }
-            ui.label("Priority");
-            ui.add(egui::DragValue::new(&mut track.assignment_priority))
-                .on_hover_text("Higher values get a separate player first");
-            ui.add(egui::Slider::new(&mut track.volume, 0.0..=1.0).text("Level"));
-        });
+        ui.separator();
         let grids = [
             ("1/16", 0.25),
             ("1/8", 0.5),

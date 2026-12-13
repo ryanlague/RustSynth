@@ -1,0 +1,23 @@
+{
+  "name": "Marimba bass",
+  "settings": {
+    "amplitude": 0.5296268625886444,
+    "env": {
+      "attack_sec": 0.003,
+      "decay_sec": 0.34,
+      "release_sec": 0.105,
+      "sustain_level": 0.0
+    },
+    "filter": "Off",
+    "mode": "Monophonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Triangle",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

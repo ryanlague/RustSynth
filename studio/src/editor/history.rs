@@ -7,11 +7,11 @@ use rust_synth_engine::{
 
 #[derive(PartialEq)]
 enum State {
-    Song(Song),
+    Song(Song, Vec<(u8, SynthSettings)>),
     Session(Vec<(u8, SynthSettings)>),
-    Voice(TrackRole, PitchedVoice),
+    Voice(TrackRole, Box<PitchedVoice>),
     Kit(KitFile),
-    Character(Profile),
+    Character(Box<Profile>),
     Band(Vec<Profile>),
 }
 impl State {
@@ -26,31 +26,42 @@ impl State {
                     .profile
                     .instruments
                     .pitched_voice(w.role)
-                    .unwrap(),
+                    .unwrap()
+                    .into(),
             ),
             Tab::Drums if !w.song_mapping => Self::Kit(w.kit.clone().unwrap()),
-            Tab::Character => Self::Character(e.character.profile.clone()),
+            Tab::Character => Self::Character(Box::new(e.character.profile.clone())),
             Tab::Band => Self::Band(e.band.members.clone()),
-            _ => Self::Song(draft.song.clone()),
+            _ => Self::Song(draft.song.clone(), draft.patches.clone()),
         }
     }
     fn matches(&self, e: &Editor) -> bool {
         let draft = e.draft.as_ref().unwrap();
         match self {
-            Self::Song(song) => song == &draft.song,
+            Self::Song(song, _) => song == &draft.song,
             Self::Session(p) => p == &draft.patches,
             Self::Voice(role, v) => {
-                Some(*v) == e.character.profile.instruments.pitched_voice(*role)
+                Some(**v) == e.character.profile.instruments.pitched_voice(*role)
             }
             Self::Kit(k) => Some(k) == e.workspace.kit.as_ref(),
-            Self::Character(p) => p == &e.character.profile,
+            Self::Character(p) => p.as_ref() == &e.character.profile,
             Self::Band(b) => b == &e.band.members,
         }
     }
     fn apply(&self, e: &mut Editor) {
         let draft = e.draft.as_mut().unwrap();
         match self {
-            Self::Song(song) => {
+            Self::Song(song, patches) => {
+                // Restore the sound of removed or retyped tracks only. Other mixer edits
+                // have a separate undo history.
+                for &(id, patch) in patches {
+                    if song.instrument(id).map(|i| i.kind)
+                        != draft.song.instrument(id).map(|i| i.kind)
+                    {
+                        draft.patches.retain(|(slot, _)| *slot != id);
+                        draft.patches.push((id, patch));
+                    }
+                }
                 draft.song = song.clone();
                 draft.sync_patches();
                 e.refresh();
@@ -61,7 +72,7 @@ impl State {
             }
             Self::Voice(role, v) => {
                 e.workspace.role = *role;
-                *e.workspace.voice(&mut e.character.profile.instruments) = *v;
+                *e.workspace.voice(&mut e.character.profile.instruments) = **v;
             }
             Self::Kit(k) => e.workspace.kit = Some(k.clone()),
             Self::Character(p) => {
@@ -70,7 +81,7 @@ impl State {
                 {
                     e.workspace.set_kit(p.instruments.drums);
                 }
-                e.character.profile = p.clone();
+                e.character.profile.clone_from(p);
             }
             Self::Band(b) => e.band.set_lineup(storage::bands::Lineup {
                 name: e.band.name.clone(),
@@ -217,7 +228,7 @@ impl Editor {
 #[test]
 fn undo_isolated_by_role_and_song_save_is_independent_of_mixer() {
     let mut editor = Editor::default();
-    editor.open(tracks::blank(44100), &[], None);
+    editor.open(tracks::blank(44100), &[], None).unwrap();
     let original = editor.instruments();
     editor.enter(Tab::Sound);
     let patch = original.sound(InstrumentKind::LeadVoice, TrackRole::Lead);

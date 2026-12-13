@@ -1,0 +1,23 @@
+{
+  "name": "Reed organ pluck",
+  "settings": {
+    "amplitude": 0.4456254690668728,
+    "env": {
+      "attack_sec": 0.012,
+      "decay_sec": 0.14,
+      "release_sec": 0.08,
+      "sustain_level": 0.28
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

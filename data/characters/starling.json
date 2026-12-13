@@ -4,16 +4,16 @@
   "instruments": {
     "bass": {
       "mode": "Monophonic",
-      "preset": "reed-organ"
+      "preset": "Reed organ bass"
     },
     "chordal": {
       "mode": "Polyphonic",
-      "preset": "reed-organ"
+      "preset": "Reed organ"
     },
     "drums": "tight",
     "lead": {
       "mode": "Legato",
-      "preset": "reed-organ"
+      "preset": "Reed organ"
     }
   },
   "name": "Starling"

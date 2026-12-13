@@ -1,0 +1,23 @@
+{
+  "name": "Reed organ bass",
+  "settings": {
+    "amplitude": 0.2108482517142911,
+    "env": {
+      "attack_sec": 0.024,
+      "decay_sec": 0.13,
+      "release_sec": 0.085,
+      "sustain_level": 0.88
+    },
+    "filter": "Off",
+    "mode": "Monophonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sine",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

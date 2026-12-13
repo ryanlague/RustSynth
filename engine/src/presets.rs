@@ -1,5 +1,5 @@
 use crate::{live_engine::SynthSettings, storage::sounds};
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug)]
 pub struct SynthPreset {
@@ -60,7 +60,7 @@ impl InstrumentKind {
             instrument: self,
             name: &file.name,
             description: &file.description,
-            settings: file.settings.expect("validated sound"),
+            settings: file.settings,
         }
     }
 }
@@ -76,11 +76,7 @@ pub struct SoundFile {
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instrument: Option<InstrumentKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings: Option<SynthSettings>,
-    /// A family can provide different patches for different instruments.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub voices: Option<BTreeMap<InstrumentKind, SynthSettings>>,
+    pub settings: SynthSettings,
 }
 
 static SOUNDS: OnceLock<Result<Vec<SoundFile>, String>> = OnceLock::new();
@@ -96,12 +92,6 @@ pub(crate) fn library() -> Result<&'static [SoundFile], String> {
                         sounds::DIRECTORY
                     ));
                 }
-            }
-            if !files
-                .iter()
-                .any(|f| f.name == "standard" && f.voices.is_some())
-            {
-                return Err("Missing standard sound family".into());
             }
             Ok(files)
         })

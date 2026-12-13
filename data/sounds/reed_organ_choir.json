@@ -1,0 +1,23 @@
+{
+  "name": "Reed organ choir",
+  "settings": {
+    "amplitude": 0.1990535852767486,
+    "env": {
+      "attack_sec": 0.085,
+      "decay_sec": 0.16,
+      "release_sec": 0.17,
+      "sustain_level": 0.87
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sine",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

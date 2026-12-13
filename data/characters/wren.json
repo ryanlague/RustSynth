@@ -4,16 +4,16 @@
   "instruments": {
     "bass": {
       "mode": "Monophonic",
-      "preset": "mellow"
+      "preset": "Mellow bass"
     },
     "chordal": {
       "mode": "Polyphonic",
-      "preset": "marimba"
+      "preset": "Marimba"
     },
     "drums": "mallet",
     "lead": {
       "mode": "Monophonic",
-      "preset": "marimba"
+      "preset": "Marimba"
     }
   },
   "name": "Wren"

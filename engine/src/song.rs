@@ -209,9 +209,10 @@ impl Song {
                 .find(|p| synth.name.eq_ignore_ascii_case(p.name))
                 .or_else(|| presets.iter().find(|p| p.settings == synth.settings))
                 .or_else(|| {
-                    presets
-                        .iter()
-                        .find(|p| p.settings.waveform == synth.settings.waveform)
+                    presets.iter().find(|p| {
+                        p.settings.oscillators.first_waveform()
+                            == synth.settings.oscillators.first_waveform()
+                    })
                 })
                 .ok_or_else(|| format!("Choose an instrument for legacy synth {}", synth.name))?;
             instruments.push(Instrument {
@@ -360,7 +361,7 @@ impl Song {
         rate: u32,
         monitor: LoopMonitor,
     ) -> Result<Box<LiveEngine>, String> {
-        self.prepare_for_player(Some(ids), rate, monitor, InstrumentSet::default())
+        self.prepare_with_sounds(Some(ids), rate, monitor, None)
     }
 
     /// Render all tracks, or an assignment, using the player's local sounds.
@@ -370,6 +371,16 @@ impl Song {
         rate: u32,
         monitor: LoopMonitor,
         instruments: InstrumentSet,
+    ) -> Result<Box<LiveEngine>, String> {
+        self.prepare_with_sounds(tracks, rate, monitor, Some(instruments))
+    }
+
+    fn prepare_with_sounds(
+        &self,
+        tracks: Option<&[u8]>,
+        rate: u32,
+        monitor: LoopMonitor,
+        instruments: Option<InstrumentSet>,
     ) -> Result<Box<LiveEngine>, String> {
         if let Some(ids) = tracks {
             for id in ids {
@@ -654,8 +665,11 @@ mod tests {
             (0..1600).map(|_| engine.next_sample()).collect::<Vec<_>>()
         };
         let standard = render(InstrumentSet::default());
-        let mellow =
-            render(InstrumentSet::default().with_pitched_preset("mellow".parse().unwrap()));
+        let mellow = render(
+            crate::storage::characters::get("Thrush")
+                .unwrap()
+                .instruments,
+        );
         assert!(standard.iter().any(|sample| sample.abs() > 0.01));
         assert!(mellow.iter().any(|sample| sample.abs() > 0.01));
         assert_ne!(standard, mellow);
@@ -867,9 +881,9 @@ mod tests {
             let audio: Vec<_> = (0..rate / 5).map(|_| engine.next_sample()).collect();
             assert!(audio[..(rate / 10) as usize].iter().any(|v| v.abs() > 0.01));
             let sound = original.instruments[0].kind.preset().settings;
-            let mut reference = crate::synth::Synth::new(8, sound.waveform, sound.mode);
+            let mut reference = crate::synth::Synth::new(8, sound.oscillators, sound.mode);
             reference.set_envelope(sound.env);
-            let freq = 440.0 * 2.0_f64.powf((36.0 - 69.0) / 12.0);
+            let freq = 440.0 * 2.0_f64.powf((60.0 - 69.0) / 12.0);
             reference.note_on(60, freq, sound.amplitude, 0.25, rate);
             for (index, sample) in audio.iter().enumerate() {
                 if index == (rate / 10) as usize {

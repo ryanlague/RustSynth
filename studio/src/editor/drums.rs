@@ -13,7 +13,7 @@ fn range(key: u8, kind: InstrumentKind) -> DrumRange {
         last: key,
         kind,
         play_pitch: match kind {
-            InstrumentKind::Kick => Some(69),
+            InstrumentKind::Kick => Some(45),
             InstrumentKind::Snare => Some(108),
             _ => None,
         },
@@ -33,7 +33,7 @@ impl Drums {
         song.tracks.push(SongTrack {
             id: track,
             instrument_id: id,
-            role: Some(TrackRole::Percussion),
+            role: None,
             requires_polyphony: false,
             assignment_priority: 0,
             input: song.inputs.as_ref().and_then(|v| v.first()).map(|i| i.id),
@@ -152,10 +152,11 @@ impl Drums {
     ) -> Result<(), String> {
         let hit = |r: DrumRange, key| {
             let (patch, pitch) = resolve(r.kind, key);
-            Action::Note(
+            Action::note(
                 patch,
                 r.play_pitch.unwrap_or(pitch),
-                f64::from(r.gain) * Velocity::default().gain(),
+                f64::from(r.gain),
+                Velocity::default(),
                 0.3,
             )
         };
@@ -262,12 +263,13 @@ pub(super) fn hit(
     pitch: u8,
     velocity: Velocity,
 ) -> Action {
-    Action::Note(
+    Action::note(
         kit.sounds[&r.kind],
         r.play_pitch
             .or_else(|| kit.pitches.get(&r.kind).copied())
             .unwrap_or(pitch),
-        f64::from(r.gain) * velocity.gain(),
+        f64::from(r.gain),
+        velocity,
         0.3,
     )
 }

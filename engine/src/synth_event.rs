@@ -25,7 +25,7 @@ pub enum SynthEvent {
     RemoveInput(crate::input::InputId),
     EditSynth {
         id: u8,
-        settings: SynthSettings,
+        settings: Box<SynthSettings>,
     },
     NoteRoute {
         input: crate::input::InputId,

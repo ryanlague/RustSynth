@@ -1,0 +1,23 @@
+{
+  "name": "Mellow harmony",
+  "settings": {
+    "amplitude": 0.28117066259517454,
+    "env": {
+      "attack_sec": 0.045,
+      "decay_sec": 0.22,
+      "release_sec": 0.26,
+      "sustain_level": 0.52
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sine",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

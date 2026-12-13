@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note_routes": [
     {
       "input": 1,
@@ -21,57 +21,15 @@
   "click_enabled": false,
   "click_solo": false,
   "selected_instrument": 1,
-  "instruments": [
-    {
-      "id": 1,
-      "name": "Arpeggios",
-      "kind": "pluck"
-    },
-    {
-      "id": 2,
-      "name": "Low strings",
-      "kind": "guitar"
-    },
-    {
-      "id": 3,
-      "name": "Low pad",
-      "kind": "pad"
-    },
-    {
-      "id": 4,
-      "name": "Lantern call",
-      "kind": "lead_voice"
-    },
-    {
-      "id": 5,
-      "name": "Soft harmony",
-      "kind": "ooh_voice"
-    },
-    {
-      "id": 6,
-      "name": "Middle pad",
-      "kind": "pad"
-    },
-    {
-      "id": 7,
-      "name": "High pad",
-      "kind": "pad"
-    },
-    {
-      "id": 8,
-      "name": "Lantern answer",
-      "kind": "lead_voice"
-    }
-  ],
   "tracks": [
     {
       "id": 1,
+      "name": "Arpeggios",
+      "kind": "pluck",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.34,
-      "instrument_id": 1,
-      "role": "chordal",
       "events": [
         {"position_beats": 0.0, "event": {"On": {"id": 55, "pitch": 55}}},
         {"position_beats": 0.375, "event": {"Off": {"id": 55}}},
@@ -125,11 +83,12 @@
     },
     {
       "id": 2,
+      "name": "Low strings",
+      "kind": "guitar",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.28,
-      "instrument_id": 2,
       "role": "bass",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 43, "pitch": 43}}},
@@ -144,12 +103,12 @@
     },
     {
       "id": 3,
+      "name": "Low pad",
+      "kind": "pad",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.28,
-      "instrument_id": 3,
-      "role": "chordal",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 59, "pitch": 59}}},
         {"position_beats": 2.625, "event": {"Off": {"id": 59}}},
@@ -163,12 +122,12 @@
     },
     {
       "id": 4,
+      "name": "Lantern call",
+      "kind": "lead_voice",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.44,
-      "instrument_id": 4,
-      "role": "lead",
       "assignment_priority": 3,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 74, "pitch": 74}}},
@@ -187,12 +146,12 @@
     },
     {
       "id": 5,
+      "name": "Soft harmony",
+      "kind": "ooh_voice",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.25,
-      "instrument_id": 5,
-      "role": "chordal",
       "assignment_priority": 1,
       "events": [
         {"position_beats": 1.5, "event": {"On": {"id": 62, "pitch": 62}}},
@@ -207,12 +166,12 @@
     },
     {
       "id": 6,
+      "name": "Middle pad",
+      "kind": "pad",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.28,
-      "instrument_id": 6,
-      "role": "chordal",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 62, "pitch": 62}}},
         {"position_beats": 2.625, "event": {"Off": {"id": 62}}},
@@ -226,12 +185,12 @@
     },
     {
       "id": 7,
+      "name": "High pad",
+      "kind": "pad",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.28,
-      "instrument_id": 7,
-      "role": "chordal",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 66, "pitch": 66}}},
         {"position_beats": 2.625, "event": {"Off": {"id": 66}}},
@@ -245,12 +204,12 @@
     },
     {
       "id": 8,
+      "name": "Lantern answer",
+      "kind": "lead_voice",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.44,
-      "instrument_id": 8,
-      "role": "lead",
       "assignment_priority": 2,
       "events": [
         {"position_beats": 3, "event": {"On": {"id": 67, "pitch": 67}}},

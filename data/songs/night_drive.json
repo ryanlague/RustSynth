@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note_routes": [
     {
       "input": 1,
@@ -21,7 +21,7 @@
   "click_enabled": false,
   "click_solo": false,
   "selected_instrument": 1,
-  "instruments": [
+  "tracks": [
     {
       "id": 1,
       "name": "Drum kit",
@@ -31,7 +31,7 @@
           "first": 36,
           "last": 36,
           "kind": "kick",
-          "play_pitch": 60,
+          "play_pitch": 36,
           "gain": 0.66
         },
         {
@@ -47,53 +47,11 @@
           "kind": "hi_hat",
           "gain": 0.6
         }
-      ]
-    },
-    {
-      "id": 4,
-      "name": "Synth bass",
-      "kind": "bass"
-    },
-    {
-      "id": 5,
-      "name": "Low keys",
-      "kind": "keys"
-    },
-    {
-      "id": 6,
-      "name": "Lead call",
-      "kind": "lead"
-    },
-    {
-      "id": 7,
-      "name": "Inner keys I",
-      "kind": "keys"
-    },
-    {
-      "id": 8,
-      "name": "Inner keys II",
-      "kind": "keys"
-    },
-    {
-      "id": 9,
-      "name": "High keys",
-      "kind": "keys"
-    },
-    {
-      "id": 10,
-      "name": "Lead answer",
-      "kind": "lead"
-    }
-  ],
-  "tracks": [
-    {
-      "id": 1,
+      ],
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 1.0,
-      "instrument_id": 1,
-      "role": "percussion",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 36, "pitch": 36}}},
         {"position_beats": 0.125, "event": {"Off": {"id": 36}}},
@@ -171,12 +129,12 @@
     },
     {
       "id": 4,
+      "name": "Synth bass",
+      "kind": "bass",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.5,
-      "instrument_id": 4,
-      "role": "bass",
       "assignment_priority": 1,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 57, "pitch": 57}}},
@@ -231,12 +189,12 @@
     },
     {
       "id": 5,
+      "name": "Low keys",
+      "kind": "keys",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.32,
-      "instrument_id": 5,
-      "role": "chordal",
       "events": [
         {"position_beats": 0.5, "event": {"On": {"id": 57, "pitch": 57}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 57}}},
@@ -266,12 +224,12 @@
     },
     {
       "id": 6,
+      "name": "Lead call",
+      "kind": "lead",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.38,
-      "instrument_id": 6,
-      "role": "lead",
       "assignment_priority": 3,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 69, "pitch": 69}}},
@@ -294,12 +252,12 @@
     },
     {
       "id": 7,
+      "name": "Inner keys I",
+      "kind": "keys",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.32,
-      "instrument_id": 7,
-      "role": "chordal",
       "events": [
         {"position_beats": 0.5, "event": {"On": {"id": 60, "pitch": 60}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 60}}},
@@ -329,12 +287,12 @@
     },
     {
       "id": 8,
+      "name": "Inner keys II",
+      "kind": "keys",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.32,
-      "instrument_id": 8,
-      "role": "chordal",
       "events": [
         {"position_beats": 0.5, "event": {"On": {"id": 64, "pitch": 64}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 64}}},
@@ -364,12 +322,12 @@
     },
     {
       "id": 9,
+      "name": "High keys",
+      "kind": "keys",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.32,
-      "instrument_id": 9,
-      "role": "chordal",
       "events": [
         {"position_beats": 0.5, "event": {"On": {"id": 67, "pitch": 67}}},
         {"position_beats": 0.875, "event": {"Off": {"id": 67}}},
@@ -399,12 +357,12 @@
     },
     {
       "id": 10,
+      "name": "Lead answer",
+      "kind": "lead",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.38,
-      "instrument_id": 10,
-      "role": "lead",
       "assignment_priority": 2,
       "events": [
         {"position_beats": 4, "event": {"On": {"id": 69, "pitch": 69}}},

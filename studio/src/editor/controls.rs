@@ -42,7 +42,9 @@ impl Editor {
             });
         }
         ui.horizontal_wrapped(|ui| {
-            ui.heading(tab.title());
+            if tab != Tab::Character {
+                ui.heading(tab.title());
+            }
             if self.character_changed() {
                 ui.colored_label(GOLD, "Character unsaved");
             }
@@ -101,6 +103,9 @@ impl Editor {
             if let Some(b) = playhead {
                 ui.colored_label(ACCENT, format!("Beat {b:.2}"));
             }
+            if tab == Tab::Character && ui.button("Edit song").clicked() {
+                action = Action::EditSong;
+            }
             ui.weak("Space · play / stop");
         });
         if old_loop != (self.start, self.loop_end)
@@ -138,13 +143,14 @@ impl Editor {
                     velocity,
                 )
             } else {
-                Action::Note(
+                Action::note(
                     self.character
                         .profile
                         .instruments
                         .sound(slot.kind, song.tracks[self.track].resolved_role(slot.kind)),
                     pitch,
-                    velocity.gain(),
+                    1.,
+                    velocity,
                     0.35,
                 )
             }
@@ -167,16 +173,16 @@ impl Editor {
                 self.error.clear();
                 return Ok(());
             }
-            Action::Note(settings, pitch, gain, duration) => {
-                Preview::note(settings, pitch, gain, duration, rate)
+            Action::Note(settings, pitch, gain, velocity, duration) => {
+                Preview::note(*settings, pitch, gain, velocity, duration, rate)
             }
             Action::DesignTrack(id) => {
                 let settings = self.audition_sound(draft)?;
                 Preview::design_track(song, id, settings, rate, self.start)?
             }
-            Action::DesignNote(pitch, duration) => {
+            Action::DesignNote(pitch, velocity, duration) => {
                 let settings = self.audition_sound(draft)?;
-                Preview::design_note(settings, pitch, duration, rate)
+                Preview::design_note(settings, pitch, velocity, duration, rate)
             }
             Action::Song(solo) => {
                 let set = self.character.profile.instruments;
@@ -191,11 +197,14 @@ impl Editor {
                     song
                 };
                 let ids = source.tracks.iter().map(|t| t.id).collect();
-                let patches = if self.workspace.session_sound {
+                let mut patches = if self.workspace.session_sound {
                     self.mixer_overrides()
                 } else {
                     vec![]
                 };
+                if self.designer.linked_preview || self.designer.monitor.active() {
+                    patches.extend(self.preview_patches(draft, self.audition_sound(draft)?));
+                }
                 Preview::arrangement(
                     source,
                     rate,

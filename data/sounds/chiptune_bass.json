@@ -1,0 +1,23 @@
+{
+  "name": "Chiptune bass",
+  "settings": {
+    "amplitude": 0.3154786722400966,
+    "env": {
+      "attack_sec": 0.001,
+      "decay_sec": 0.09,
+      "release_sec": 0.04,
+      "sustain_level": 0.72
+    },
+    "filter": "Off",
+    "mode": "Monophonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Triangle",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

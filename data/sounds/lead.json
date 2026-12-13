@@ -12,7 +12,14 @@
     },
     "filter": "Off",
     "mode": "Legato",
-    "octave_shift": 1,
-    "waveform": "Square"
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Square",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
   }
 }

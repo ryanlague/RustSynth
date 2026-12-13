@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note_routes": [
     {
       "input": 1,
@@ -21,101 +21,16 @@
   "click_enabled": false,
   "click_solo": false,
   "selected_instrument": 1,
-  "instruments": [
-    {
-      "id": 1,
-      "name": "Lead voice",
-      "kind": "lead_voice"
-    },
-    {
-      "id": 2,
-      "name": "Walking bass",
-      "kind": "bass"
-    },
-    {
-      "id": 3,
-      "name": "Lower harmony",
-      "kind": "harmony_voice"
-    },
-    {
-      "id": 4,
-      "name": "Upper harmony",
-      "kind": "harmony_voice"
-    },
-    {
-      "id": 5,
-      "name": "Guitar counterline",
-      "kind": "guitar"
-    },
-    {
-      "id": 6,
-      "name": "Treble reply",
-      "kind": "pluck"
-    },
-    {
-      "id": 7,
-      "name": "Drum kit",
-      "kind": "kick",
-      "drum_map": [
-        {
-          "first": 36,
-          "last": 36,
-          "kind": "kick",
-          "play_pitch": 69,
-          "gain": 0.84
-        },
-        {
-          "first": 38,
-          "last": 38,
-          "kind": "snare",
-          "play_pitch": 108,
-          "gain": 0.52
-        },
-        {
-          "first": 42,
-          "last": 42,
-          "kind": "hi_hat",
-          "gain": 0.68
-        },
-        {
-          "first": 44,
-          "last": 44,
-          "kind": "hi_hat",
-          "gain": 0.26
-        },
-        {
-          "first": 47,
-          "last": 47,
-          "kind": "noise_tom",
-          "play_pitch": 65,
-          "gain": 1.0
-        },
-        {
-          "first": 48,
-          "last": 48,
-          "kind": "noise_tom",
-          "play_pitch": 72,
-          "gain": 0.88
-        },
-        {
-          "first": 50,
-          "last": 50,
-          "kind": "noise_tom",
-          "play_pitch": 77,
-          "gain": 0.78
-        }
-      ]
-    }
-  ],
+  "mixer_order": [1, 2, 3, 4, 5, 6, 7],
   "tracks": [
     {
       "id": 1,
+      "name": "Lead voice",
+      "kind": "lead_voice",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 1.0,
-      "instrument_id": 1,
-      "role": "lead",
       "assignment_priority": 3,
       "events": [
         {
@@ -751,12 +666,13 @@
     },
     {
       "id": 2,
+      "name": "Lower harmony",
+      "kind": "harmony_voice",
+      "mixer_slot": 3,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.4,
-      "instrument_id": 3,
-      "role": "chordal",
       "assignment_priority": 2,
       "events": [
         {
@@ -1273,12 +1189,13 @@
     },
     {
       "id": 3,
+      "name": "Upper harmony",
+      "kind": "harmony_voice",
+      "mixer_slot": 4,
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.3,
-      "instrument_id": 4,
-      "role": "chordal",
       "assignment_priority": 1,
       "events": [
         {
@@ -1727,12 +1644,13 @@
     },
     {
       "id": 4,
+      "name": "Walking bass",
+      "kind": "bass",
+      "mixer_slot": 2,
       "input": null,
       "muted": false,
       "solo": false,
       "volume": 0.52,
-      "instrument_id": 2,
-      "role": "bass",
       "events": [
         {
           "position_beats": 0,
@@ -2435,12 +2353,12 @@
     },
     {
       "id": 5,
+      "name": "Guitar counterline",
+      "kind": "guitar",
       "input": null,
       "muted": false,
       "solo": false,
       "volume": 0.38,
-      "instrument_id": 5,
-      "role": "chordal",
       "events": [
         {
           "position_beats": 0.5,
@@ -3143,12 +3061,12 @@
     },
     {
       "id": 6,
+      "name": "Treble reply",
+      "kind": "pluck",
       "input": null,
       "muted": false,
       "solo": false,
       "volume": 0.31,
-      "instrument_id": 6,
-      "role": "chordal",
       "events": [
         {
           "position_beats": 1.5,
@@ -3732,12 +3650,61 @@
     },
     {
       "id": 7,
+      "name": "Drum kit",
+      "kind": "kick",
+      "drum_map": [
+        {
+          "first": 36,
+          "last": 36,
+          "kind": "kick",
+          "play_pitch": 45,
+          "gain": 0.84
+        },
+        {
+          "first": 38,
+          "last": 38,
+          "kind": "snare",
+          "play_pitch": 108,
+          "gain": 0.52
+        },
+        {
+          "first": 42,
+          "last": 42,
+          "kind": "hi_hat",
+          "gain": 0.68
+        },
+        {
+          "first": 44,
+          "last": 44,
+          "kind": "hi_hat",
+          "gain": 0.26
+        },
+        {
+          "first": 47,
+          "last": 47,
+          "kind": "noise_tom",
+          "play_pitch": 65,
+          "gain": 1.0
+        },
+        {
+          "first": 48,
+          "last": 48,
+          "kind": "noise_tom",
+          "play_pitch": 72,
+          "gain": 0.88
+        },
+        {
+          "first": 50,
+          "last": 50,
+          "kind": "noise_tom",
+          "play_pitch": 77,
+          "gain": 0.78
+        }
+      ],
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.72,
-      "instrument_id": 7,
-      "role": "percussion",
       "events": [
         {"position_beats": 0.0, "event": {"On": {"id": 36, "pitch": 36}}},
         {"position_beats": 0.0, "event": {"On": {"id": 42, "pitch": 42}}},

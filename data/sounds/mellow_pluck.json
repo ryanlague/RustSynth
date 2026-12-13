@@ -1,0 +1,23 @@
+{
+  "name": "Mellow pluck",
+  "settings": {
+    "amplitude": 0.4456254690668728,
+    "env": {
+      "attack_sec": 0.004,
+      "decay_sec": 0.24,
+      "release_sec": 0.16,
+      "sustain_level": 0.15
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sine",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

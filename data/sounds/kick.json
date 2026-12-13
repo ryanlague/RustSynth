@@ -12,7 +12,14 @@
     },
     "filter": "Off",
     "mode": "Polyphonic",
-    "octave_shift": -2,
-    "waveform": "Kick"
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Kick",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
   }
 }

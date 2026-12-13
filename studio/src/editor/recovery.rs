@@ -19,9 +19,10 @@ struct Snapshot {
 impl Snapshot {
     fn read(path: &str) -> Result<Self, String> {
         let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        let s: Self =
+        let mut s: Self =
             serde_json::from_reader(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
         s.draft.song.validate()?;
+        s.draft.separate_tracks()?;
         s.profile.validate()?;
         s.kit.as_ref().ok_or("Missing character kit")?.validate()?;
         if !(1..=8).contains(&s.band.members.len()) {
@@ -158,7 +159,7 @@ impl Editor {
 #[test]
 fn recovery_round_trip_and_previous_version() {
     let mut editor = Editor::default();
-    editor.open(tracks::blank(44100), &[], None);
+    editor.open(tracks::blank(44100), &[], None).unwrap();
     let path = std::env::temp_dir().join(format!("studio-recovery-{}.json", std::process::id()));
     let path = path.to_str().unwrap();
     editor.recovery.enabled = true;

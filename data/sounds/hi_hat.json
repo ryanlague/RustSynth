@@ -13,6 +13,13 @@
     "filter": "Off",
     "mode": "Polyphonic",
     "octave_shift": 0,
-    "waveform": "WhiteNoise"
+    "oscillators": [
+      {
+        "waveform": "WhiteNoise",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
   }
 }

@@ -42,7 +42,7 @@ mod tests {
         for (category, expected) in [
             (protocol::catalog::Category::Songs, "hey_jude"),
             (protocol::catalog::Category::Characters, "Wren"),
-            (protocol::catalog::Category::Sounds, "marimba"),
+            (protocol::catalog::Category::Sounds, "Marimba"),
             (protocol::catalog::Category::DrumKits, "acoustic"),
             (protocol::catalog::Category::Bands, "default"),
             (protocol::catalog::Category::Mixers, "hey_jude"),

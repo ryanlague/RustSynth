@@ -6,5 +6,6 @@ pub struct Note {
     pub start_sec: f64,
     pub duration_sec: f64,
     pub amplitude: f64,
+    pub velocity: crate::looper::Velocity,
     pub env: Adsr,
 }

@@ -62,8 +62,22 @@ Saving from Sound Designer also makes the current sound reusable on its own.
 
 **Edit song** opens Song Editor. Use **Load** → **Browse songs** to switch
 songs or **New song** → **Start blank song** to start with a piano track.
-Add, duplicate, delete or reassign tracks here. Renaming an instrument affects
-every track that shares it.
+Use **Track** to select a part or **+ Add track** to create one.
+Edit **Track name** and **Type** directly. Type sets the instrument family
+and supplies the default sound role. An explicit Lead, Chords or Bass choice
+is preserved when switching between pitched types.
+Open **⋯** to duplicate or delete a track. **Duplicate track** makes an independent copy, including notes and drum
+mappings. Older shared instruments are separated when opened in Studio.
+Live mixer routing remains independent of these editing controls.
+
+**Sound role** defaults to **Auto**, which follows the track type. Select
+Lead, Chords or Bass to lock in a role from the current character.
+Chords can play a single melody. **Keep overlapping notes** lets notes ring
+together in any role, even on a monophonic character. Drum tracks use the kit.
+Open **Band priority** and drag tracks into **Featured** in order of importance.
+With two players, the conductor tries to separate the top two parts. Move a
+track back to **Normal** to use family preferences. Ranking leaves mixer order
+and volume unchanged.
 
 - **Song Editor** lets you select a track, set its role and volume, edit the
   tempo map, and quantize notes. Click an empty cell to add a note, drag a
@@ -86,7 +100,8 @@ every track that shares it.
   **Track** or **Preview song** playback, edit notes, levels and tempo or
   undo and redo changes without stopping. Clicking a key or note plays it
   over the preview. Invalid edits leave the last valid sequence playing.
-- **Sound Designer** lets you adjust the waveform, envelope, filter, gain,
+- **Sound Designer** opens on a character role. Use **+ Oscillator** to
+  layer more waveforms, then adjust the shared envelope, filter, gain,
   octave and voice mode while listening. **Sound** plays a single note.
   **Track** auditions a part matching the chosen character role. Switch to
   **Mixer synth** to audition any pitched track with a session synth.
@@ -143,7 +158,7 @@ The active Studio tab determines what **Save** and **Load** operate on.
 | --- | --- |
 | `data/songs/` | Notes, velocities, tempo, instruments and track assignments |
 | `data/mixers/` | Mixer settings and output routing |
-| `data/sounds/` | Individual patches (`settings`) and sound families (`voices`) |
+| `data/sounds/` | One synth sound per file (`settings`) |
 | `data/drum_kits/` | Component sounds, pitch overrides and reusable note mappings |
 | `data/characters/` | Stable IDs, preferred families, pitched roles and drum kits |
 | `data/bands/` | Lineups with a snapshot of each member’s character settings |
@@ -152,11 +167,14 @@ For sounds, kits, characters and bands, Studio derives the filename from the
 name by lowercasing and replacing each non-alphanumeric character with an
 underscore. For example, `Drum kit` becomes `drum_kit.json`.
 
-Each instrument kind needs exactly one default patch with an `instrument`
-field. A sound family overrides selected instruments and uses the default patch
-for the rest. To edit a whole family, edit its JSON. Sound Designer saves
-individual patches. Character Designer copies custom patches into the character.
-Reselect and save a patch to update that copy.
+Choose one sound each for Lead, Chords and Bass. All tracks with the same
+role use that sound, regardless of their instrument labels. Drums use the
+character’s kit and its note mappings. Preferred family guides track assignment only.
+
+Editing a sound creates a private copy for that role. Save the character to
+keep the edit. Save a sound in Sound Designer to reuse it elsewhere.
+Each instrument kind also needs one default sound with an `instrument` field
+for standalone mixer use.
 
 Keep the same `data/` tree on the conductor and all bandmates. Select a character
 with `--character <name>`. Keep its ID stable across devices. Restart the programs
@@ -197,8 +215,8 @@ Hold Shift for one octave up, or Control for one octave down. Holding both uses
 the normal octave. Releasing modifiers does not change notes already sounding.
 Overlapping pitches from different keys remain independently releasable.
 
-Choose Sine, Triangle, Square, Sawtooth, White noise, Filtered noise, Kick, or Acoustic piano from the
-waveform dropdown on a synth card, or press 1–8 for the selected card while playing.
+Choose Sine, Triangle, Square, Sawtooth, White noise, Filtered noise, or Kick from the
+waveform dropdown on a synth card, or press 1–7 for the selected card while playing.
 Changes affect that synth and its linked tracks without restarting envelopes.
 
 Use **Voice mode** to select Polyphonic (independent voices and chords),
@@ -208,9 +226,14 @@ synth. Changing it releases that synth’s live and track notes without stopping
 the shared transport or other synths. Release and press live keys again to play.
 Selecting the current mode has no effect.
 
-The ADSR sliders control the synth's live envelope setting: Attack and Decay
-range from 0–2 seconds, Sustain from 0–1, and Release from 0–3 seconds.
-Changes apply to new notes. Existing voices and release tails keep their settings;
+Choose **ADSR** or **ADDSR** in the envelope panel. ADSR is the default.
+Attack and the first decay each range from 0–2 seconds, Sustain from 0–1,
+and Release from 0–3 seconds. In ADDSR, **Decay 1** drops from the peak to
+**D1 level**, then **Decay 2** fades to Sustain over 0–10 seconds.
+Switch back to ADSR to bypass the second stage without losing its settings.
+Releasing a key during either decay starts the release at the current level.
+
+In the live mixer, changes apply to new notes. Existing voices and release tails keep their settings;
 connected legato notes preserve the current phrase's envelope. Returning
 monophonic notes use the envelope saved when their key was first pressed.
 Scheduled WAV notes continue to carry their own envelopes.
@@ -383,15 +406,15 @@ character ID, and each device looks up the character’s defaults locally.
 
 | Character | Lead | Chordal | Bass | Drum kit | Preferred family |
 | --- | --- | --- | --- | --- | --- |
-| Robin | `strings` | `strings` | `mellow` | `room` | `strings` |
-| Wren | `marimba` | `marimba` | `mellow` | `mallet` | `percussion` |
-| Finch | `chiptune` | `chiptune` | `chiptune` | `chiptune` | `synths` |
-| Lark | `strings` | `mellow` | `strings` | `room` | `voices` |
-| Sparrow | `music-box` | `music-box` | `marimba` | `toy` | `keys` |
-| Starling | `reed-organ` | `reed-organ` | `reed-organ` | `tight` | `keys` |
-| Oriole | `mellow` | `strings` | `mellow` | `soft` | `voices` |
-| Thrush | `mellow` | `strings` | `mellow` | `soft` | `strings` |
-| Linnet | `piano` | `piano` | `piano` | `acoustic` | `keys` |
+| Robin | `Strings lead` | `Strings` | `Mellow bass` | `room` | `strings` |
+| Wren | `Marimba` | `Marimba` | `Mellow bass` | `mallet` | `percussion` |
+| Finch | `Chiptune lead` | `Chiptune` | `Chiptune bass` | `chiptune` | `synths` |
+| Lark | `Strings lead` | `Mellow` | `Strings bass` | `room` | `voices` |
+| Sparrow | `Music box lead` | `Music box` | `Marimba bass` | `toy` | `keys` |
+| Starling | `Reed organ` | `Reed organ` | `Reed organ bass` | `tight` | `keys` |
+| Oriole | `Mellow lead` | `Strings` | `Mellow bass` | `soft` | `voices` |
+| Thrush | `Mellow lead` | `Strings` | `Mellow bass` | `soft` | `strings` |
+| Linnet | `Acoustic piano` | `Acoustic piano` | `Acoustic piano (custom)` | `acoustic` | `keys` |
 
 ### Play Für Elise
 
@@ -416,8 +439,11 @@ cargo run --release -p figurine -- --role bandmate --character Linnet
 ```
 
 In Studio, load `data/songs/fur_elise.json` or select
-**Acoustic piano** under **Instrument** to play it yourself. Key **8**
-switches just the waveform, preserving the current envelope and voice mode.
+**Acoustic piano** under **Instrument** to play it yourself. The piano uses
+12 sine layers and a brief hammer strike from filtered noise. In Sound Designer,
+solo oscillators 1, 2 and 3 together to hear the three unison strings.
+The second is 0.72 Hz sharp and the third is 0.43 Hz flat.
+Solo oscillator 13 to hear the hammer strike on its own.
 
 ### Play Bach’s Prelude No. 2 in C minor
 
@@ -563,7 +589,7 @@ Choose the instrument from **Instrument** on the synth card. Song Editor lets yo
 | Acoustic piano | Struck strings with a bright attack and a fading, slightly detuned resonance |
 | Pluck | Short triangle pluck |
 | Soft pad | Slow attack and long release |
-| Bass | Monophonic sawtooth, two octaves lower by default |
+| Bass | Monophonic sawtooth for bass lines |
 | Lead | Square-wave legato lead |
 | Kick | Low sine hit with a fast downward pitch sweep |
 | Hi-hat | Very short white-noise hit |
@@ -583,7 +609,8 @@ To create a separate preset instrument, click Add synth first, then choose its
 preset and name it. The default sounds are defined in `data/sounds/`.
 
 The **Octave shift** setting is independent for each synth, from −3 to +3 octaves.
-Bass and Kick default to −2, Lead to +1, and the other built-in presets to 0. Keyboard Shift and
+All built-in sounds and drum kits default to 0, so the song sets the register.
+Save a custom patch on a character to deliberately transpose a role. Keyboard Shift and
 Control add +1 and −1 on top of this setting. Changes affect new live notes and
 new playback events, leaving held notes at their original frequency. Loops store
 the played pitch before the synth's shift, so it is applied exactly once; routing
@@ -591,12 +618,82 @@ a track to another synth uses that synth's octave. Resulting pitches are limited
 to the MIDI note range 0–127. Plain white noise ignores pitch; filtered noise's
 band-pass follows the shifted frequency.
 
+## Layering oscillators
+
+Each voice can mix up to 16 independent oscillators. In Sound Designer,
+Drum Kit Editor or a mixer synth card, **+ Oscillator** copies the last waveform
+at 40% level, octave 0 and +7 cents. Try two sawtooths for a slow beating
+sound or a quieter sine one octave below a triangle for a fuller bass.
+
+**Amplitude**
+
+- **Level** sets each oscillator’s amplitude from 0 to 100%. If the sum
+  exceeds 100%, all levels scale down proportionally. Use 0% to mute
+  a layer while keeping its settings.
+- **Key tracking** adjusts a layer’s level by up to ±6 dB per octave from
+  middle C (C4). It follows the note after patch transposition, before
+  individual oscillator tuning. Zero keeps the same balance across keys.
+
+**Dynamics**
+
+- **Velocity** adds sensitivity to key velocity. At 0%, only the overall note
+  volume responds. At 100%, half velocity also halves this layer’s contribution.
+  Full velocity always gives the original tone.
+- **Damping** fades one layer. At a setting of 1 its amplitude falls to a
+  quarter after one second. Zero leaves the layer unchanged.
+
+**Tuning**
+
+- **Harmonic** multiplies the tuned frequency by a number from 1 to 32.
+- **Octave** shifts a layer by up to three octaves relative to the patch.
+- **Detune** adjusts tuning by up to 100 cents either way (one semitone).
+- **Offset** adds a fixed offset of up to ±100 Hz afterward.
+
+White noise ignores tuning. Filtered noise uses it for the center frequency.
+
+Each oscillator has its own card. The number, waveform selector, accent stripe and
+trace share the waveform’s color. Controls line up across cards and wrap on
+narrow screens. Each scope shows the live contribution of one oscillator across active
+voices, before the synth filter. **Scope auto zoom** magnifies quiet layers
+without changing the audio. Turn it off to compare layers on a shared scale.
+Traces align independently at rising zero crossings. Mixer cards show their keyboard and
+linked tracks. Designer previews combine voices using the displayed oscillator
+settings. Click **Oscillators** to collapse the list and pause capture.
+
+**Compact** shows the waveform, live scope and level on each card. Click the
+numbered arrow to expand or collapse any one card. Switching Compact on or
+off resets all cards to that view. These choices stay in Studio.
+
+In Sound Designer, **S** highlights soloed layers in gold. **M** mutes a
+layer. Muted layers and those excluded by a solo dim but remain editable. Solo several
+layers together or use **Clear S/M** to hear the full mix again. These
+buttons only affect previews. Saving keeps the complete patch.
+In **Preview song**, sound edits and oscillator solo/mute follow every
+instance of the instrument kind, even across roles. For example, changing
+Linnet’s bass in Für Elise lets you hear the edit on all six piano parts.
+Only the selected role or mixer synth is edited in the draft.
+Try the **Velocity** slider under **Level & audition** at 40 and 127,
+then press **Sound** at each setting to compare the tone.
+
+All oscillators share the note envelope, voice mode and synth filter.
+**Gain** scales the combined layers after normalization. **Fade** sets an
+exponential decay rate per second. **Treble** adds extra decay per kHz of
+note pitch. Set both rates to zero to leave decay entirely to the envelope
+and individual layers.
+Use **×** to remove any layer while keeping at least one. Keyboard waveform
+shortcuts change the first layer.
+Save the character to keep a pitched role, or save the drum kit first for drums.
+Studio reads older single-waveform and A/B patches. Each legacy `Piano`
+expands to 13 layers and counts toward the 16-layer limit. New files store only
+the active layers in the `oscillators` array. Rebuild the figurine binary
+with this engine before using the updated library on a Pi.
+
 ## Kick drum
 
 Choose **Kick** from the Preset dropdown for a low, decaying sine hit with a quick
-pitch drop. It starts two octaves below the played key, so A (C4 on the keyboard)
-produces a C2 body pitch near 65 Hz. Other keys tune the body; Shift and Control
-still work. The preset uses a 1 ms attack, 320 ms decay, zero sustain, and 120 ms
+pitch drop. The played key sets the body pitch. For example, MIDI note 36
+produces C2 near 65 Hz. Drum kits can map a trigger key to a different body
+pitch using `play_pitch`. The bundled kits map key 36 to A2 (MIDI 45). The preset uses a 1 ms attack, 320 ms decay, zero sustain, and 120 ms
 release. Tap keys in polyphonic mode for separate hits. Holding a key lets the
 hit decay to silence. **7** selects the Kick waveform without changing ADSR or
 octave settings; the preset configures the complete sound.
@@ -687,7 +784,7 @@ are included in saved projects; older projects start with solo off.
 Open **☰ → How to** in the top-right corner for keyboard controls. Close the
 help with **Close**, Escape, or a click outside the modal.
 
-Project format version 2 stores named instrument roles and `position_beats` for each note event. Version 1 files load using a built-in instrument chosen by synth name, matching preset, or waveform.
+Song file version 3 stores the name, instrument type and optional drum map on each track. Omitting `role` selects Auto. Optional mixer slots preserve shared routing. Versions 1 and 2 still load. The network and recovery snapshots keep their existing version 2 format.
 
 The main view displays save/load results. Loading leaves the loop stopped; press
 **Play** to hear the loaded recording.

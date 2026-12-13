@@ -46,21 +46,13 @@ impl Workspace {
         self.saved_kit = self.kit.clone();
     }
     pub fn component_sound(&self, set: InstrumentSet) -> SynthSettings {
-        set.sound(
-            match self.role {
-                TrackRole::Lead => InstrumentKind::LeadVoice,
-                TrackRole::Bass => InstrumentKind::Bass,
-                _ => InstrumentKind::Keys,
-            },
-            self.role,
-        )
+        set.pitched_voice(self.role)
+            .expect("pitched editor role")
+            .settings()
     }
     pub fn voice<'a>(&self, set: &'a mut InstrumentSet) -> &'a mut PitchedVoice {
-        match self.role {
-            TrackRole::Lead => &mut set.lead,
-            TrackRole::Bass => &mut set.bass,
-            _ => &mut set.chordal,
-        }
+        set.pitched_voice_mut(self.role)
+            .expect("pitched editor role")
     }
 
     pub fn sound(
@@ -72,15 +64,12 @@ impl Workspace {
         action: &mut Action,
     ) -> Result<(), String> {
         ui.horizontal_wrapped(|ui| {
-            for (role, label) in [
-                (TrackRole::Lead, "Lead"),
-                (TrackRole::Chordal, "Chords"),
-                (TrackRole::Bass, "Bass"),
-            ] {
+            for (role, label) in PITCHED_ROLES {
                 if ui
                     .selectable_label(!self.session_sound && self.role == role, label)
                     .clicked()
                 {
+                    designer.monitor = Default::default();
                     self.session_sound = false;
                     self.role = role;
                     *action = Action::Stop;
@@ -91,6 +80,7 @@ impl Workspace {
                 .selectable_label(self.session_sound, "Mixer synth")
                 .clicked()
             {
+                designer.monitor = Default::default();
                 self.session_sound = true;
                 *action = Action::Stop;
             }
@@ -99,11 +89,9 @@ impl Workspace {
             return designer.show(ui, &draft.song, &mut draft.patches, action);
         }
         let set = &mut profile.instruments;
+        let before = self.component_sound(*set);
         ui.horizontal_wrapped(|ui| {
             character::voice(ui, self.voice(set), &designer.library);
-            if ui.button("Reset to preset").clicked() {
-                self.voice(set).patch = None;
-            }
             let track = draft.song.tracks.iter().find(|t| {
                 draft
                     .song
@@ -119,10 +107,15 @@ impl Workspace {
                 *action = Action::DesignTrack(t.id);
             }
         });
-        ui.weak("Editing this role creates a patch inside the character. Save the character to keep it, or save the sound here to reuse it.");
+        ui.weak(
+            "Save the character to keep this role’s edits. Save the sound to reuse it elsewhere.",
+        );
         let mut patch = self.component_sound(*set);
+        if before.oscillators != patch.oscillators {
+            designer.monitor = Default::default();
+        }
         let original = patch;
-        designer.controls(ui, &mut patch, action);
+        designer.controls(ui, &mut patch, action, true);
         if patch != original {
             self.voice(set).patch = Some(patch);
         }
@@ -175,12 +168,12 @@ impl Workspace {
                 kit.pitches.insert(self.component, pitch);
             }
             if ui.button("▶ Component").clicked() {
-                *action = Action::Note(*patch, pitch, 1., 0.35);
+                *action = Action::note(*patch, pitch, 1., Velocity::default(), 0.35);
             }
         });
-        designer.controls(ui, patch, action);
-        if let Action::DesignNote(p, d) = *action {
-            *action = Action::Note(*patch, p, 1., d);
+        designer.controls(ui, patch, action, false);
+        if let Action::DesignNote(p, velocity, d) = *action {
+            *action = Action::note(*patch, p, 1., velocity, d);
         }
         ui.collapsing("Default MIDI mappings", |ui| {
             drums::Drums::mapping(
@@ -225,6 +218,8 @@ impl Editor {
         self.song_unsaved
     }
     pub fn enter(&mut self, tab: Tab) {
+        self.designer.linked_preview = false;
+        self.designer.monitor = Default::default();
         self.dragging = false;
         if tab != Tab::Sound {
             self.workspace.session_sound = false;
@@ -248,7 +243,130 @@ impl Editor {
             )
         }
     }
-    pub(super) fn audition_sound(&self, draft: &Draft) -> Result<SynthSettings, String> {
+    pub(super) fn selected_sound(&self, draft: &Draft) -> Result<SynthSettings, String> {
         self.target_sound(draft).ok_or("Select a sound".into())
+    }
+
+    pub(super) fn audition_sound(&self, draft: &Draft) -> Result<SynthSettings, String> {
+        Ok(self.designer.monitor.preview(self.selected_sound(draft)?))
+    }
+
+    pub(super) fn preview_patches(
+        &self,
+        draft: &Draft,
+        sound: SynthSettings,
+    ) -> Vec<(u8, SynthSettings)> {
+        // A role can cover several kinds, and one kind can span several roles.
+        let song = &draft.song;
+        let mut kinds = std::collections::BTreeSet::new();
+        if self.workspace.session_sound {
+            if let Some(instrument) = song.instrument(self.designer.target) {
+                kinds.insert(instrument.kind);
+            }
+        } else {
+            for track in &song.tracks {
+                if let Some(instrument) = song.instrument(track.instrument_id)
+                    && track.resolved_role(instrument.kind) == self.workspace.role
+                {
+                    kinds.insert(instrument.kind);
+                }
+            }
+        }
+        song.instruments
+            .iter()
+            .filter(|i| i.drum_map.is_empty() && kinds.contains(&i.kind))
+            .map(|i| (i.id, sound))
+            .collect()
+    }
+
+    pub(super) fn update_sound_preview(&self, output: &AudioOutput, previous: Option<u8>) {
+        let Some(draft) = self.draft.as_ref() else {
+            return;
+        };
+        let Ok(sound) = self.audition_sound(draft) else {
+            return;
+        };
+        let mut patches = self.preview_patches(draft, sound);
+        // When moving between mixer kinds, release the previous audition group.
+        if let Some(old) = previous.and_then(|id| draft.song.instrument(id))
+            && !patches.iter().any(|(id, _)| *id == old.id)
+        {
+            patches.extend(draft.patches.iter().copied().filter(|(id, _)| {
+                draft
+                    .song
+                    .instrument(*id)
+                    .is_some_and(|i| i.kind == old.kind && i.drum_map.is_empty())
+            }));
+        }
+        output.update_sounds(&patches, sound);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fur_elise_previews_the_same_edit_across_all_piano_roles() {
+        let mut editor = Editor::default();
+        let mut song = storage::songs::get("fur_elise").unwrap();
+        // Start every part together so a missed update is audible immediately.
+        let events = song.tracks[0].events.clone();
+        for track in &mut song.tracks {
+            track.events.clone_from(&events);
+        }
+        editor.open(song, &[], None).unwrap();
+        let draft = editor.draft.as_ref().unwrap();
+        let original = draft.clone();
+        let patch = InstrumentKind::Piano.preset().settings;
+        let mut silent = patch;
+        for layer in silent.oscillators.active_mut() {
+            layer.level = 0.;
+        }
+        let ids = draft.song.tracks.iter().map(|t| t.id).collect();
+        let mut mix = PreviewMix::default();
+        mix.replace(Some(
+            Preview::song(&draft.song, 44100, 0., &[(ids, editor.instruments())], &[]).unwrap(),
+        ));
+        for role in [TrackRole::Lead, TrackRole::Chordal, TrackRole::Bass] {
+            editor.workspace.role = role;
+            let patches = editor.preview_patches(draft, silent);
+            assert_eq!(patches.len(), 6);
+            let beat = mix.beat();
+            mix.update_sounds(&patches, silent);
+            assert_eq!(mix.beat(), beat);
+            assert!((0..128).all(|_| mix.next() == Some(0.)));
+            mix.update_sounds(&editor.preview_patches(draft, patch), patch);
+            assert!((0..128).any(|_| mix.next().unwrap().abs() > 0.001));
+        }
+        assert!(*draft == original);
+    }
+
+    #[test]
+    fn mixer_preview_links_matching_kinds_only() {
+        let mut editor = Editor::default();
+        editor
+            .open(storage::songs::get("dammit").unwrap(), &[], None)
+            .unwrap();
+        editor.workspace.session_sound = true;
+        let draft = editor.draft.as_ref().unwrap();
+        let guitars: Vec<_> = draft
+            .song
+            .instruments
+            .iter()
+            .filter(|i| i.kind == InstrumentKind::Guitar)
+            .map(|i| i.id)
+            .collect();
+        assert!(guitars.len() > 1);
+        editor.designer.target = guitars[0];
+        let sound = editor.audition_sound(draft).unwrap();
+        let patches = editor.preview_patches(draft, sound);
+        assert_eq!(
+            patches,
+            guitars
+                .into_iter()
+                .map(|id| (id, sound))
+                .collect::<Vec<_>>()
+        );
     }
 }

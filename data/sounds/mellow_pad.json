@@ -1,0 +1,23 @@
+{
+  "name": "Mellow pad",
+  "settings": {
+    "amplitude": 0.2654422221154942,
+    "env": {
+      "attack_sec": 0.22,
+      "decay_sec": 0.45,
+      "release_sec": 0.72,
+      "sustain_level": 0.6
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Triangle",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

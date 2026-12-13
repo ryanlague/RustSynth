@@ -1,0 +1,23 @@
+{
+  "name": "Marimba pluck",
+  "settings": {
+    "amplitude": 0.7062687723113772,
+    "env": {
+      "attack_sec": 0.001,
+      "decay_sec": 0.15,
+      "release_sec": 0.052,
+      "sustain_level": 0.0
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Triangle",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

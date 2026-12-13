@@ -1,0 +1,23 @@
+{
+  "name": "Mellow bass",
+  "settings": {
+    "amplitude": 0.3154786722400966,
+    "env": {
+      "attack_sec": 0.01,
+      "decay_sec": 0.2,
+      "release_sec": 0.12,
+      "sustain_level": 0.65
+    },
+    "filter": "Off",
+    "mode": "Monophonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Triangle",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

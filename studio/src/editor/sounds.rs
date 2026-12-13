@@ -1,35 +1,36 @@
 use super::*;
 use crate::{
-    envelope::Adsr,
     synth::{ToneFilter, VoiceMode},
-    synth_ui::WAVEFORM_SHORTCUTS,
-};
-use rust_synth_engine::{
-    instrument_set::{InstrumentSet, PitchedPreset},
-    instrument_type::TrackRole,
+    synth_ui::{LayerMonitor, envelope, oscillators},
 };
 use storage::sounds::Patches;
 #[cfg(test)]
 use storage::sounds::{patches, save};
 pub(super) struct Designer {
+    pub scopes: Option<crate::layer_scopes::LayerScopes>,
     pub library: Patches,
 
+    pub monitor: LayerMonitor,
+    pub linked_preview: bool,
     pub target: u8,
     track: Option<u8>,
     pitch: u8,
+    velocity: Velocity,
     duration: f64,
-    preset: PitchedPreset,
 }
 impl Default for Designer {
     fn default() -> Self {
         Self {
             library: Patches::new(),
+            scopes: None,
 
+            monitor: LayerMonitor::default(),
+            linked_preview: false,
             target: 0,
             track: None,
             pitch: 60,
+            velocity: Velocity::default(),
             duration: 0.6,
-            preset: PitchedPreset::default(),
         }
     }
 }
@@ -94,6 +95,7 @@ impl Designer {
         patches: &mut [(u8, SynthSettings)],
         action: &mut Action,
     ) -> Result<(), String> {
+        let old_target = self.target;
         let eligible = |i: &&crate::instrument::Instrument| i.drum_map.is_empty();
         if !song
             .instruments
@@ -122,49 +124,42 @@ impl Designer {
             .unwrap()
             .1;
 
+        let previous = patch.oscillators;
         panel(ui, "Sound library", |ui| {
             ui.horizontal_wrapped(|ui| {
-                egui::ComboBox::from_id_salt("sounds")
-                    .selected_text("Saved sounds")
-                    .show_ui(ui, |ui| {
-                        for (name, settings) in &self.library {
-                            if ui.selectable_label(settings == patch, name).clicked() {
-                                *patch = *settings;
-                            }
-                        }
-                    });
-                if TrackRole::for_instrument(kind) != TrackRole::Percussion {
-                    egui::ComboBox::from_id_salt("variation")
-                        .selected_text(self.preset.name())
-                        .show_ui(ui, |ui| {
-                            for p in PitchedPreset::all() {
-                                ui.selectable_value(&mut self.preset, p, p.name());
-                            }
-                        });
-                    if ui
-                        .button(format!("Load for {}", kind.preset().name))
-                        .clicked()
-                    {
-                        *patch = InstrumentSet::default()
-                            .with_pitched_preset(self.preset)
-                            .sound(kind, TrackRole::for_instrument(kind));
-                    }
-                }
+                ui.label(format!("Sound for {}", kind.preset().name));
+                sound_picker::mixer(ui, patch, &self.library);
             });
             ui.weak("Save a sound to reuse it in other songs or characters.");
         });
-        self.controls(ui, patch, action);
+        if previous != patch.oscillators || old_target != self.target {
+            self.monitor = Default::default();
+        }
+        self.controls(ui, patch, action, true);
         Ok(())
     }
-    pub fn controls(&mut self, ui: &mut egui::Ui, patch: &mut SynthSettings, action: &mut Action) {
+    pub fn controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        patch: &mut SynthSettings,
+        action: &mut Action,
+        monitor: bool,
+    ) {
+        ui.add_space(7.);
+        egui::Frame::group(ui.style())
+            .fill(Color32::from_rgb(32, 36, 42))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                oscillators(
+                    ui,
+                    patch,
+                    monitor.then_some(&mut self.monitor),
+                    self.scopes.as_ref(),
+                    None,
+                );
+            });
         ui.columns(2, |cols| {
-            panel(&mut cols[0], "Oscillator", |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (_, wave) in WAVEFORM_SHORTCUTS {
-                        ui.selectable_value(&mut patch.waveform, wave, wave.name());
-                    }
-                });
-                ui.separator();
+            panel(&mut cols[0], "Shared voice", |ui| {
                 ui.horizontal_wrapped(|ui| {
                     for mode in [
                         VoiceMode::Polyphonic,
@@ -179,7 +174,7 @@ impl Designer {
                         &mut patch.octave_shift,
                         config::MIN_OCTAVE_SHIFT..=config::MAX_OCTAVE_SHIFT,
                     )
-                    .text("Octaves"),
+                    .text("Patch octave"),
                 );
                 ui.separator();
                 ui.strong("Tone filter");
@@ -206,38 +201,9 @@ impl Designer {
                 }
             });
             panel(&mut cols[1], "Envelope", |ui| {
-                let e = patch.env;
-                let (mut a, mut d, mut s, mut r) = (
-                    e.attack_sec(),
-                    e.decay_sec(),
-                    e.sustain_level(),
-                    e.release_sec(),
-                );
-                for (v, max, name) in [
-                    (&mut a, config::MAX_ATTACK_SEC, "Attack"),
-                    (&mut d, config::MAX_DECAY_SEC, "Decay"),
-                    (&mut s, 1.0, "Sustain"),
-                    (&mut r, config::MAX_RELEASE_SEC, "Release"),
-                ] {
-                    ui.add(egui::Slider::new(v, 0.0..=max).max_decimals(3).text(name));
-                }
-                patch.env = Adsr::new(a, d, s, r);
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 80.),
-                    egui::Sense::hover(),
-                );
-                let bounds = rect.shrink(6.);
-                ui.painter()
-                    .rect_filled(rect, 5., egui::Color32::from_gray(20));
-                let end = a + d + 0.4;
-                let path =
-                    [(0., 0.), (a, 1.), (a + d, s), (end, s), (end + r, 0.)].map(|(x, y)| {
-                        egui::pos2(
-                            bounds.left() + bounds.width() * (x / (end + r)) as f32,
-                            bounds.bottom() - bounds.height() * y as f32,
-                        )
-                    });
-                ui.painter().line(path.to_vec(), (2., ACCENT));
+                ui.horizontal(|ui| envelope::mode(ui, &mut patch.env));
+                envelope::sliders(ui, &mut patch.env);
+                envelope::graph(ui, patch.env, ACCENT);
             });
         });
         panel(ui, "Level & audition", |ui| {
@@ -257,10 +223,10 @@ impl Designer {
                     .clicked()
                 {
                     let reference = InstrumentKind::Piano.preset().settings;
-                    let target = energy(reference, self.pitch, self.duration);
+                    let target = energy(reference, self.pitch, self.velocity, self.duration);
                     let mut full = *patch;
                     full.amplitude = 1.;
-                    let measured = energy(full, self.pitch, self.duration);
+                    let measured = energy(full, self.pitch, self.velocity, self.duration);
                     if measured > 0.0 {
                         let gain = (target / measured).sqrt();
                         patch.amplitude = gain.min(config::MAX_SYNTH_AMPLITUDE);
@@ -281,15 +247,23 @@ impl Designer {
                 ui.label("MIDI");
                 ui.add(egui::DragValue::new(&mut self.pitch).range(0..=127));
                 ui.label(pitch_name(self.pitch));
+                let mut velocity = self.velocity.value();
+                if ui
+                    .add(egui::Slider::new(&mut velocity, 1..=Velocity::MAX).text("Velocity"))
+                    .changed()
+                {
+                    self.velocity = Velocity::new(velocity).expect("slider range");
+                }
                 ui.add(egui::Slider::new(&mut self.duration, 0.05..=3.).suffix(" s"));
                 if ui.button("▶ Sound").clicked() {
-                    *action = Action::DesignNote(self.pitch, self.duration);
+                    *action = Action::DesignNote(self.pitch, self.velocity, self.duration);
                 }
                 if ui.button("▶ Piano").clicked() {
-                    *action = Action::Note(
+                    *action = Action::note(
                         InstrumentKind::Piano.preset().settings,
                         self.pitch,
                         1.,
+                        self.velocity,
                         self.duration,
                     );
                 }
@@ -297,9 +271,9 @@ impl Designer {
         });
     }
 }
-fn energy(settings: SynthSettings, key: u8, duration: f64) -> f64 {
+fn energy(settings: SynthSettings, key: u8, velocity: Velocity, duration: f64) -> f64 {
     let rate = config::LIVE_SAMPLE_RATE;
-    let mut preview = Preview::note(settings, key, 1., duration, rate);
+    let mut preview = Preview::note(settings, key, 1., velocity, duration, rate);
     (0..((duration + settings.env.release_sec()) * f64::from(rate)) as usize)
         .map(|_| f64::from(preview.next()).powi(2))
         .sum()
@@ -314,6 +288,22 @@ mod tests {
         let path = file.to_str().unwrap();
         let mut patch = InstrumentKind::Lead.preset().settings;
         patch.filter = ToneFilter::LowPass(850.);
+        patch.env = patch.env.with_second_decay(crate::envelope::SecondDecay {
+            enabled: true,
+            start_level: 0.95,
+            duration_sec: 4.,
+        });
+        patch
+            .oscillators
+            .add(rust_synth_engine::oscillator::OscillatorSettings {
+                waveform: crate::waveform::Waveform::Triangle,
+                level: 41.,
+                octave: -1,
+                detune_cents: 9,
+                key_track_db_per_octave: -1.5,
+                ..Default::default()
+            })
+            .unwrap();
         let library = save(path, "Velvet", patch).unwrap();
         assert_eq!(library, patches(path).unwrap());
         patch.amplitude = 0.5;
@@ -331,10 +321,10 @@ mod tests {
     #[test]
     fn filter_controls_change_the_audible_signal() {
         let mut p = InstrumentKind::Keys.preset().settings;
-        let original = energy(p, 69, 0.25);
+        let original = energy(p, 69, Velocity::default(), 0.25);
         p.filter = ToneFilter::HighPass(3000.);
-        assert!(energy(p, 69, 0.25) < original * 0.1);
+        assert!(energy(p, 69, Velocity::default(), 0.25) < original * 0.1);
         p.filter = ToneFilter::LowPass(80.);
-        assert!(energy(p, 69, 0.25) < original * 0.1);
+        assert!(energy(p, 69, Velocity::default(), 0.25) < original * 0.1);
     }
 }

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note_routes": [
     {
       "input": 1,
@@ -26,41 +26,15 @@
   "click_enabled": false,
   "click_solo": false,
   "selected_instrument": 1,
-  "instruments": [
-    {
-      "id": 1,
-      "name": "Treble accents",
-      "kind": "piano"
-    },
-    {
-      "id": 2,
-      "name": "Upper motion",
-      "kind": "piano"
-    },
-    {
-      "id": 3,
-      "name": "Inner voices",
-      "kind": "piano"
-    },
-    {
-      "id": 4,
-      "name": "Lower motion",
-      "kind": "piano"
-    },
-    {
-      "id": 5,
-      "name": "Bass line",
-      "kind": "piano"
-    }
-  ],
   "tracks": [
     {
       "id": 1,
+      "name": "Treble accents",
+      "kind": "piano",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.81,
-      "instrument_id": 1,
       "role": "lead",
       "requires_polyphony": true,
       "assignment_priority": 5,
@@ -371,11 +345,12 @@
     },
     {
       "id": 2,
+      "name": "Upper motion",
+      "kind": "piano",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.7,
-      "instrument_id": 2,
       "role": "lead",
       "requires_polyphony": true,
       "assignment_priority": 2,
@@ -976,12 +951,12 @@
     },
     {
       "id": 3,
+      "name": "Inner voices",
+      "kind": "piano",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.66,
-      "instrument_id": 3,
-      "role": "chordal",
       "assignment_priority": 1,
       "events": [
         {"position_beats": 0.5, "event": {"On": {"id": 62, "pitch": 62}}},
@@ -1528,12 +1503,12 @@
     },
     {
       "id": 4,
+      "name": "Lower motion",
+      "kind": "piano",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.62,
-      "instrument_id": 4,
-      "role": "chordal",
       "assignment_priority": 3,
       "events": [
         {"position_beats": 0.25, "event": {"On": {"id": 55, "pitch": 55}}},
@@ -2042,11 +2017,12 @@
     },
     {
       "id": 5,
+      "name": "Bass line",
+      "kind": "piano",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.72,
-      "instrument_id": 5,
       "role": "bass",
       "requires_polyphony": true,
       "assignment_priority": 4,

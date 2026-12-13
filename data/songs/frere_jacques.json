@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note_routes": [
     {
       "input": 1,
@@ -21,37 +21,15 @@
   "click_enabled": false,
   "click_solo": false,
   "selected_instrument": 1,
-  "instruments": [
-    {
-      "id": 1,
-      "name": "First voice",
-      "kind": "lead_voice"
-    },
-    {
-      "id": 2,
-      "name": "Second voice",
-      "kind": "harmony_voice"
-    },
-    {
-      "id": 3,
-      "name": "Third voice",
-      "kind": "pluck"
-    },
-    {
-      "id": 4,
-      "name": "Fourth voice",
-      "kind": "keys"
-    }
-  ],
   "tracks": [
     {
       "id": 1,
+      "name": "First voice",
+      "kind": "lead_voice",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.39,
-      "instrument_id": 1,
-      "role": "lead",
       "assignment_priority": 4,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 60, "pitch": 60}}},
@@ -122,11 +100,12 @@
     },
     {
       "id": 2,
+      "name": "Second voice",
+      "kind": "harmony_voice",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.33,
-      "instrument_id": 2,
       "role": "lead",
       "assignment_priority": 3,
       "events": [
@@ -198,11 +177,12 @@
     },
     {
       "id": 3,
+      "name": "Third voice",
+      "kind": "pluck",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.31,
-      "instrument_id": 3,
       "role": "lead",
       "assignment_priority": 2,
       "events": [
@@ -274,11 +254,12 @@
     },
     {
       "id": 4,
+      "name": "Fourth voice",
+      "kind": "keys",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.28,
-      "instrument_id": 4,
       "role": "lead",
       "assignment_priority": 1,
       "events": [

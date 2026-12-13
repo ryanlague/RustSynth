@@ -1,0 +1,23 @@
+{
+  "name": "Strings pad",
+  "settings": {
+    "amplitude": 0.22334179607548157,
+    "env": {
+      "attack_sec": 0.18,
+      "decay_sec": 0.36,
+      "release_sec": 0.52,
+      "sustain_level": 0.52
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "Music box pad",
+  "settings": {
+    "amplitude": 0.2505936168136361,
+    "env": {
+      "attack_sec": 0.006,
+      "decay_sec": 0.92,
+      "release_sec": 0.42,
+      "sustain_level": 0.12
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sine",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

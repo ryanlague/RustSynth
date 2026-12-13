@@ -10,6 +10,7 @@ mod audio_settings_ui;
 mod bluetooth_monitor;
 mod editor;
 mod keyboard;
+mod layer_scopes;
 mod live;
 mod mixer_ui;
 mod output_buffer;

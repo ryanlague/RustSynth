@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note_routes": [
     {
       "input": 1,
@@ -21,59 +21,11 @@
   "click_enabled": false,
   "click_solo": false,
   "selected_instrument": 6,
-  "instruments": [
-    {
-      "id": 1,
-      "name": "Plucked octave",
-      "kind": "pluck"
-    },
-    {
-      "id": 4,
-      "name": "Dreidel kit",
-      "kind": "kick",
-      "drum_map": [
-        {
-          "first": 36,
-          "last": 36,
-          "kind": "kick",
-          "play_pitch": 62,
-          "gain": 0.78
-        },
-        {
-          "first": 38,
-          "last": 38,
-          "kind": "snare",
-          "play_pitch": 69,
-          "gain": 0.55
-        },
-        {
-          "first": 42,
-          "last": 42,
-          "kind": "hi_hat",
-          "gain": 0.7
-        }
-      ]
-    },
-    {
-      "id": 5,
-      "name": "Bass",
-      "kind": "bass"
-    },
-    {
-      "id": 6,
-      "name": "Dreidel melody",
-      "kind": "lead"
-    },
-    {
-      "id": 7,
-      "name": "Lower harmony",
-      "kind": "lead"
-    }
-  ],
   "tracks": [
     {
       "id": 1,
-      "instrument_id": 1,
+      "name": "Plucked octave",
+      "kind": "pluck",
       "input": 1,
       "muted": false,
       "solo": false,
@@ -510,7 +462,31 @@
     },
     {
       "id": 5,
-      "instrument_id": 4,
+      "name": "Dreidel kit",
+      "kind": "kick",
+      "drum_map": [
+        {
+          "first": 36,
+          "last": 36,
+          "kind": "kick",
+          "play_pitch": 38,
+          "gain": 0.78
+        },
+        {
+          "first": 38,
+          "last": 38,
+          "kind": "snare",
+          "play_pitch": 69,
+          "gain": 0.55
+        },
+        {
+          "first": 42,
+          "last": 42,
+          "kind": "hi_hat",
+          "gain": 0.7
+        }
+      ],
+      "mixer_slot": 4,
       "input": 1,
       "muted": false,
       "solo": false,
@@ -1099,7 +1075,9 @@
     },
     {
       "id": 6,
-      "instrument_id": 5,
+      "name": "Bass",
+      "kind": "bass",
+      "mixer_slot": 5,
       "input": 1,
       "muted": false,
       "solo": false,
@@ -1297,7 +1275,9 @@
     },
     {
       "id": 7,
-      "instrument_id": 6,
+      "name": "Dreidel melody",
+      "kind": "lead",
+      "mixer_slot": 6,
       "input": 1,
       "muted": false,
       "solo": false,
@@ -1734,7 +1714,9 @@
     },
     {
       "id": 8,
-      "instrument_id": 7,
+      "name": "Lower harmony",
+      "kind": "lead",
+      "mixer_slot": 7,
       "input": 1,
       "muted": false,
       "solo": false,

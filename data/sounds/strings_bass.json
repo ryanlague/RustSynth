@@ -1,0 +1,23 @@
+{
+  "name": "Strings bass",
+  "settings": {
+    "amplitude": 0.28117066259517454,
+    "env": {
+      "attack_sec": 0.045,
+      "decay_sec": 0.24,
+      "release_sec": 0.21,
+      "sustain_level": 0.64
+    },
+    "filter": "Off",
+    "mode": "Monophonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

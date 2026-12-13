@@ -24,7 +24,7 @@ mod tests {
         assert!(!song.tracks.is_empty());
         assert!(songs::names().unwrap().contains(&"hey_jude".into()));
         assert!(mixers::get("hey_jude").is_ok());
-        assert_eq!(sounds::get("marimba").unwrap().name, "marimba");
+        assert_eq!(sounds::get("Marimba").unwrap().name, "Marimba");
         assert_eq!(drum_kits::get("acoustic").unwrap().name, "acoustic");
         assert_eq!(characters::get("Wren").unwrap().id, 2);
         assert!(!bands::get("default").unwrap().members.is_empty());

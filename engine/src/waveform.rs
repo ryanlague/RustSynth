@@ -1,5 +1,3 @@
-mod piano;
-
 use crate::filter::BandPass;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -51,7 +49,6 @@ pub enum Waveform {
     WhiteNoise,
     FilteredNoise,
     Kick,
-    Piano,
 }
 
 impl Waveform {
@@ -64,20 +61,11 @@ impl Waveform {
             Self::WhiteNoise => "White noise",
             Self::FilteredNoise => "Filtered noise",
             Self::Kick => "Kick",
-            Self::Piano => "Acoustic piano",
         }
     }
 
-    pub(crate) fn calculate(
-        &self,
-        phase: f64,
-        frequency: f64,
-        time: f64,
-        sample_rate: u32,
-        noise: &mut Noise,
-    ) -> f64 {
+    pub(crate) fn calculate(&self, phase: f64, noise: &mut Noise) -> f64 {
         match self {
-            Waveform::Piano => piano::sample(phase, frequency, time, sample_rate),
             Waveform::Sine | Waveform::Kick => phase.sin(),
             Waveform::WhiteNoise => noise.next_sample(),
             Waveform::FilteredNoise => {
@@ -143,11 +131,8 @@ mod tests {
         let mut correlation = 0.0;
         let mut previous = 0.0;
         for index in 0..16_384 {
-            let sample = Waveform::WhiteNoise.calculate(0.0, 440.0, 0.0, 44100, &mut a);
-            assert_eq!(
-                sample,
-                Waveform::WhiteNoise.calculate(index as f64, 440.0, 0.0, 44100, &mut b)
-            );
+            let sample = Waveform::WhiteNoise.calculate(0.0, &mut a);
+            assert_eq!(sample, Waveform::WhiteNoise.calculate(index as f64, &mut b));
             assert!((-1.0..1.0).contains(&sample));
             sum += sample;
             energy += sample * sample;

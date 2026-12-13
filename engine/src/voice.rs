@@ -1,34 +1,28 @@
 use crate::{
     envelope::Adsr,
     note::Note,
-    waveform::{Noise, Waveform},
+    oscillator::{OscillatorBank, OscillatorMixer},
 };
 
 pub(crate) struct Voice {
     pub(crate) active: bool,
-    frequency: f64,
     amplitude: f64,
-    phase: f64,
-    waveform: Waveform,
+    oscillators: OscillatorMixer,
     elapsed_samples: usize,
     note_off_sec: f64,
     env: Adsr,
-    noise: Noise,
     pub(crate) audio_error: Option<crate::audio_error::AudioError>,
 }
 
 impl Voice {
-    pub(crate) fn new(frequency: f64, amplitude: f64, waveform: Waveform) -> Self {
+    pub(crate) fn new(bank: impl Into<OscillatorBank>) -> Self {
         Self {
             active: false,
-            frequency,
-            amplitude,
-            phase: 0.0,
-            waveform,
+            amplitude: 0.,
+            oscillators: OscillatorMixer::new(bank.into()),
             elapsed_samples: 0,
             note_off_sec: 0.0,
             env: Adsr::new(0.0, 0.0, 1.0, 0.0),
-            noise: Noise::new(),
             audio_error: None,
         }
     }
@@ -37,23 +31,21 @@ impl Voice {
         self.active && self.elapsed_samples > 0
     }
 
-    pub(crate) fn waveform(&self) -> Waveform {
-        self.waveform
+    pub(crate) fn copy_oscillators(&mut self, other: &Self) {
+        self.set_oscillators(other.oscillators.settings());
     }
 
-    pub(crate) fn set_waveform(&mut self, waveform: Waveform) {
-        if self.waveform != waveform {
-            self.noise.reset_filter();
-        }
-        self.waveform = waveform;
+    pub(crate) fn set_oscillators(&mut self, bank: OscillatorBank) {
+        self.oscillators.set_bank(bank);
     }
 
     pub(crate) fn set_frequency(&mut self, frequency: f64) {
-        self.frequency = frequency;
+        self.oscillators.set_frequency(frequency);
     }
 
-    pub(crate) fn set_amplitude(&mut self, amplitude: f64) {
-        self.amplitude = amplitude;
+    pub(crate) fn set_dynamics(&mut self, note: &Note, global_amplitude: f64) {
+        self.amplitude = note.amplitude * note.velocity.gain() * global_amplitude;
+        self.oscillators.set_note(note.frequency, note.velocity);
     }
 
     pub(crate) fn set_envelope(&mut self, env: Adsr) {
@@ -61,17 +53,10 @@ impl Voice {
     }
 
     pub(crate) fn oscillator_position(&self) -> Option<(f64, f64)> {
-        if self.active
-            && self.frequency > 0.0
-            && !matches!(
-                self.waveform,
-                Waveform::WhiteNoise | Waveform::FilteredNoise | Waveform::Kick
-            )
-        {
-            Some((self.frequency, self.phase))
-        } else {
-            None
+        if !self.active {
+            return None;
         }
+        self.oscillators.lowest_position()
     }
 
     pub(crate) fn release(&mut self, sample_rate: u32) {
@@ -84,13 +69,11 @@ impl Voice {
     }
 
     pub(crate) fn start(&mut self, note: &Note, global_amplitude: f64) {
-        self.frequency = note.frequency;
-        self.amplitude = note.amplitude * global_amplitude;
+        self.set_dynamics(note, global_amplitude);
         self.note_off_sec = note.duration_sec;
         self.set_envelope(note.env);
 
-        self.noise.reset_filter();
-        self.phase = 0.0;
+        self.oscillators.reset();
         self.elapsed_samples = 0;
         self.active = true;
     }
@@ -100,43 +83,35 @@ impl Voice {
         self.note_off_sec = f64::INFINITY;
     }
 
+    #[cfg(test)]
     pub(crate) fn next_sample(&mut self, sample_rate: u32) -> f64 {
+        self.render(sample_rate, 1., &mut ())
+    }
+
+    pub(crate) fn render(
+        &mut self,
+        sample_rate: u32,
+        weight: f64,
+        tap: &mut impl crate::oscillator::LayerTap,
+    ) -> f64 {
         if !self.active {
-            0.0
-        } else {
-            let time = self.elapsed_samples as f64 / sample_rate as f64;
-
-            if time >= self.note_off_sec + self.env.release_sec() {
-                self.active = false;
-                return 0.0;
-            }
-
-            if self.waveform == Waveform::FilteredNoise
-                && let Err(error) = self.noise.tune(self.frequency, sample_rate)
-            {
-                self.audio_error = Some(error);
-            }
-            let gain = self.env.gain(time, self.note_off_sec);
-            let sample = self.waveform.calculate(
-                self.phase,
-                self.frequency,
-                time,
-                sample_rate,
-                &mut self.noise,
-            ) * (self.amplitude * gain);
-
-            let frequency = self.waveform.frequency_at(self.frequency, time);
-            let phase_step = std::f64::consts::TAU * frequency / sample_rate as f64;
-            self.phase = (self.phase + phase_step) % std::f64::consts::TAU;
-            self.elapsed_samples += 1;
-
-            sample
+            return 0.;
         }
+        let time = self.elapsed_samples as f64 / f64::from(sample_rate);
+        if time >= self.note_off_sec + self.env.release_sec() {
+            self.active = false;
+            return 0.;
+        }
+        let gain = self.amplitude * self.env.gain(time, self.note_off_sec);
+        let sample =
+            self.oscillators
+                .render(time, sample_rate, &mut self.audio_error, gain * weight, tap);
+        self.elapsed_samples += 1;
+        sample * gain
     }
 
     pub(crate) fn transition(&mut self, note: &Note, global_amplitude: f64, sample_rate: u32) {
-        self.frequency = note.frequency;
-        self.amplitude = note.amplitude * global_amplitude;
+        self.set_dynamics(note, global_amplitude);
 
         let elapsed = self.elapsed_samples as f64 / sample_rate as f64;
         self.note_off_sec = elapsed + note.duration_sec;
@@ -151,6 +126,7 @@ impl Voice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::waveform::Waveform;
 
     #[test]
     fn kick_retriggers_consistently_and_decays_while_held() {
@@ -163,9 +139,10 @@ mod tests {
             start_sec: 0.0,
             duration_sec: 0.0,
             amplitude: 0.5,
+            velocity: Default::default(),
             env: preset.settings.env,
         };
-        let mut voice = Voice::new(0.0, 0.0, Waveform::Kick);
+        let mut voice = Voice::new(Waveform::Kick);
         voice.start_held(&note, 0.25);
         let first: Vec<_> = (0..24_000).map(|_| voice.next_sample(48_000)).collect();
         assert!(
@@ -184,12 +161,13 @@ mod tests {
     #[test]
     fn noise_percussion_decays_to_silence_while_held_and_releases_normally() {
         for waveform in [Waveform::WhiteNoise, Waveform::FilteredNoise] {
-            let mut voice = Voice::new(0.0, 0.0, waveform);
+            let mut voice = Voice::new(waveform);
             let note = Note {
                 frequency: 440.0,
                 start_sec: 0.0,
                 duration_sec: 0.0,
                 amplitude: 0.5,
+                velocity: Default::default(),
                 env: Adsr::new(0.0, 0.02, 0.0, 0.01),
             };
             voice.start_held(&note, 0.25);

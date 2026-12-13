@@ -1,0 +1,23 @@
+{
+  "name": "Mellow lead",
+  "settings": {
+    "amplitude": 0.23657562948074023,
+    "env": {
+      "attack_sec": 0.018,
+      "decay_sec": 0.16,
+      "release_sec": 0.22,
+      "sustain_level": 0.72
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sine",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

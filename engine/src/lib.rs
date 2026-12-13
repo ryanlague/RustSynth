@@ -18,6 +18,7 @@ pub mod looper;
 pub mod metronome;
 pub mod mixer;
 pub mod note;
+pub mod oscillator;
 pub mod oscilloscope;
 pub mod presets;
 pub mod song;

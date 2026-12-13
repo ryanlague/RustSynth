@@ -28,6 +28,7 @@ pub fn demo_1() -> Vec<Note> {
             start_sec,
             duration_sec,
             amplitude,
+            velocity: Default::default(),
             env: Adsr::new(0.01, 0.1, 0.7, 0.2),
         })
         .collect()

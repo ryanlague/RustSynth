@@ -98,9 +98,9 @@ mod tests {
         assert_eq!(
             table.lines().skip(3).collect::<Vec<_>>(),
             [
-                "Wren    marimba  voices      2      Lower harmony",
-                "Wren    marimba  voices      3      Upper harmony",
-                "Wren 2  marimba  voices      3      Upper harmony",
+                "Wren    Marimba      voices      2      Lower harmony",
+                "Wren    Marimba      voices      3      Upper harmony",
+                "Wren 2  Marimba      voices      3      Upper harmony",
             ]
         );
     }

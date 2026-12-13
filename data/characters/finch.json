@@ -4,16 +4,16 @@
   "instruments": {
     "bass": {
       "mode": "Monophonic",
-      "preset": "chiptune"
+      "preset": "Chiptune bass"
     },
     "chordal": {
       "mode": "Polyphonic",
-      "preset": "chiptune"
+      "preset": "Chiptune"
     },
     "drums": "chiptune",
     "lead": {
       "mode": "Legato",
-      "preset": "chiptune"
+      "preset": "Chiptune lead"
     }
   },
   "name": "Finch"

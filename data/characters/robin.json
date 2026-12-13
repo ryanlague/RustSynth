@@ -4,16 +4,16 @@
   "instruments": {
     "bass": {
       "mode": "Monophonic",
-      "preset": "mellow"
+      "preset": "Mellow bass"
     },
     "chordal": {
       "mode": "Polyphonic",
-      "preset": "strings"
+      "preset": "Strings"
     },
     "drums": "room",
     "lead": {
       "mode": "Legato",
-      "preset": "strings"
+      "preset": "Strings lead"
     }
   },
   "name": "Robin"

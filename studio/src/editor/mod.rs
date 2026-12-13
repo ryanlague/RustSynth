@@ -8,6 +8,7 @@ mod library;
 mod preview;
 mod recovery;
 mod roll;
+mod sound_picker;
 mod sounds;
 mod tracks;
 mod workspace;
@@ -28,18 +29,23 @@ use rust_synth_engine::{
     instrument_type::TrackRole,
     storage,
 };
+const PITCHED_ROLES: [(TrackRole, &str); 3] = [
+    (TrackRole::Lead, "Lead"),
+    (TrackRole::Chordal, "Chords"),
+    (TrackRole::Bass, "Bass"),
+];
 const ACCENT: Color32 = Color32::from_rgb(96, 210, 182);
 const GOLD: Color32 = Color32::from_rgb(248, 192, 102);
 
 fn pitch_name(key: u8) -> String {
+    format!("{} · {key}", note_name(key))
+}
+
+fn note_name(key: u8) -> String {
     let names = [
         "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
     ];
-    format!(
-        "{}{} · {key}",
-        names[(key % 12) as usize],
-        i16::from(key) / 12 - 1
-    )
+    format!("{}{}", names[(key % 12) as usize], i16::from(key) / 12 - 1)
 }
 fn kit_picker(ui: &mut egui::Ui, kit: &mut DrumKit) {
     egui::ComboBox::from_id_salt("kit")
@@ -87,10 +93,10 @@ enum Action {
     None,
     Stop,
     Key(u8, u8, Velocity),
-    Note(SynthSettings, u8, f64, f64),
+    Note(Box<SynthSettings>, u8, f64, Velocity, f64),
     Song(bool),
     DesignTrack(u8),
-    DesignNote(u8, f64),
+    DesignNote(u8, Velocity, f64),
     Band(Option<usize>),
     EditCharacter,
     EditVoice(TrackRole),
@@ -99,6 +105,19 @@ enum Action {
     ApplyCharacter,
     Message(String),
 }
+
+impl Action {
+    fn note(
+        settings: SynthSettings,
+        pitch: u8,
+        gain: f64,
+        velocity: Velocity,
+        duration: f64,
+    ) -> Self {
+        Self::Note(Box::new(settings), pitch, gain, velocity, duration)
+    }
+}
+
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Draft {
     pub song: Song,
@@ -148,31 +167,43 @@ impl Editor {
         synths: &[NamedSynth],
         selected: Option<u8>,
         tab: Tab,
-    ) {
+    ) -> Result<(), String> {
         let was_open = self.initialized;
         let saved = self.saved_song.take();
-        self.open(song, synths, selected);
+        if let Err(error) = self.open(song, synths, selected) {
+            self.saved_song = saved;
+            return Err(error);
+        }
         if was_open {
             self.saved_song = saved;
             self.song_unsaved = self.draft.as_ref().map(|d| &d.song) != self.saved_song.as_ref();
         }
         self.enter(tab);
+        Ok(())
     }
-    pub fn open(&mut self, song: Song, synths: &[NamedSynth], selected: Option<u8>) {
+    pub fn open(
+        &mut self,
+        song: Song,
+        synths: &[NamedSynth],
+        selected: Option<u8>,
+    ) -> Result<(), String> {
+        let mut draft = Draft {
+            song,
+            kit: self.instruments().drums,
+            patches: synths.iter().map(|s| (s.id, s.settings)).collect(),
+        };
+        draft.separate_tracks()?;
         if self.mixer_defaults.is_empty() {
             self.remember_mixer_defaults(synths);
         }
-        self.track = song
+        self.track = draft
+            .song
             .tracks
             .iter()
             .position(|t| Some(t.id) == selected)
             .unwrap_or(0);
-        self.designer.focus(&song, selected);
-        self.draft = Some(Draft {
-            song,
-            kit: self.instruments().drums,
-            patches: synths.iter().map(|s| (s.id, s.settings)).collect(),
-        });
+        self.designer.focus(&draft.song, selected);
+        self.draft = Some(draft);
         self.tracks = Default::default();
         self.start = 0.;
         self.dirty = false;
@@ -199,6 +230,7 @@ impl Editor {
         if let Err(e) = self.band.refresh() {
             self.error = format!("Cannot load characters · {e}");
         }
+        Ok(())
     }
     pub fn initialize_character(&mut self) {
         if !self.initialized {
@@ -268,13 +300,20 @@ impl Editor {
                 let Some(i) = draft.song.instrument(*id) else {
                     return false;
                 };
-                let initial = self
+                if let Some((_, _, initial)) = self
                     .mixer_defaults
                     .iter()
                     .find(|(slot, kind, _)| slot == id && *kind == i.kind)
-                    .map(|(_, _, settings)| *settings)
-                    .unwrap_or(i.kind.preset().settings);
-                initial != *s
+                {
+                    return initial != s;
+                }
+                // A new track can start with the instrument default or inherit a
+                // character tone from its source. Neither is an explicit mixer edit.
+                *s != i.kind.preset().settings
+                    && !self
+                        .mixer_defaults
+                        .iter()
+                        .any(|(_, kind, initial)| *kind == i.kind && initial == s)
             })
             .collect()
     }
@@ -299,6 +338,7 @@ impl Editor {
         let input = ui.input(|i| !i.events.is_empty() || i.pointer.primary_down());
         let mut action = Action::None;
         let playhead = output.and_then(AudioOutput::preview_beat);
+        self.designer.scopes = output.map(|out| out.layers.clone());
         let old_stack = self.stack(tab);
         let old_kit = self.instruments().drums;
         if !self.error.is_empty() {
@@ -309,49 +349,44 @@ impl Editor {
         }
         ui.separator();
         let target = self.designer.target;
+        let monitor = self.designer.monitor;
+        if restored {
+            self.designer.monitor = Default::default();
+        }
         let draft = self.draft.as_mut().unwrap();
         let old_count = draft.song.tracks.len();
         let result = match tab {
             Tab::Song => {
                 self.roll.tempo(ui, &mut draft.song);
-                let old = self.track;
-                ui.horizontal_wrapped(|ui| {
-                    for (idx, t) in draft.song.tracks.iter().enumerate() {
-                        let name = draft
-                            .song
-                            .instrument(t.instrument_id)
-                            .map_or("?", |i| i.label());
-                        ui.selectable_value(&mut self.track, idx, format!("{} · {name}", t.id));
-                    }
-                });
+                let selected = |song: &Song, index: usize| {
+                    let track = song.tracks.get(index)?;
+                    Some((track.id, song.instrument(track.instrument_id)?.kind))
+                };
+                let old = selected(&draft.song, self.track);
                 self.tracks
                     .show(
                         ui,
-                        &mut draft.song,
+                        draft,
                         &mut self.track,
-                        self.character.profile.instruments.drums,
+                        &self.character.profile.instruments,
+                        &self.designer.library,
                     )
-                    .and_then(|structure| {
-                        if structure {
+                    .and_then(|restart| {
+                        if restart {
                             draft.sync_patches();
                             Self::stop(output);
                         }
                         let song = &mut draft.song;
                         if song.tracks.is_empty() {
-                            ui.weak("Choose an instrument and add a track.");
+                            ui.weak("Choose + Add track to start writing notes.");
                             return Ok(());
                         }
-                        if old != self.track || structure {
+                        if old != selected(song, self.track) {
                             self.roll.focus(&song.tracks[self.track]);
                             self.designer.focus(song, Some(song.tracks[self.track].id));
                         }
 
-                        let role = song.tracks[self.track].role;
-                        let result = self.roll.show(ui, song, self.track, playhead, &mut action);
-                        if role != song.tracks[self.track].role {
-                            Self::stop(output);
-                        }
-                        result
+                        self.roll.show(ui, song, self.track, playhead, &mut action)
                     })
             }
             Tab::Drums => {
@@ -401,31 +436,24 @@ impl Editor {
         if old_kit != self.instruments().drums && self.workspace.kit == self.workspace.saved_kit {
             self.workspace.set_kit(self.instruments().drums);
         }
-        if old_stack != self.stack(tab) {
+        let switched = old_stack != self.stack(tab);
+        if switched {
+            self.designer.linked_preview = false;
             self.checkpoint(tab);
             Self::stop(output);
         }
         let edited = restored || (input && self.record(tab));
         self.dragging = (self.dragging || edited) && ui.input(|i| i.pointer.primary_down());
         let draft = self.draft.as_ref().unwrap();
-        if tab == Tab::Sound
-            && (edited || target != self.designer.target)
-            && let Some(out) = output
-            && let Ok(sound) = self.audition_sound(draft)
+        if !switched
+            && tab == Tab::Sound
+            && (edited || target != self.designer.target || monitor != self.designer.monitor)
         {
-            if self.workspace.session_sound {
-                out.update_sounds(&draft.patches, sound);
-            } else {
-                let patches: Vec<_> = draft
-                    .song
-                    .tracks
-                    .iter()
-                    .filter_map(|t| {
-                        let i = draft.song.instrument(t.instrument_id)?;
-                        (t.resolved_role(i.kind) == self.workspace.role).then_some((i.id, sound))
-                    })
-                    .collect();
-                out.update_sounds(&patches, sound);
+            self.designer.linked_preview = true;
+            if let Some(out) = output {
+                let previous = (self.workspace.session_sound && target != self.designer.target)
+                    .then_some(target);
+                self.update_sound_preview(out, previous);
             }
         }
         if edited && !matches!(tab, Tab::Song | Tab::Sound) {

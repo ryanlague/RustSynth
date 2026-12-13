@@ -4,16 +4,16 @@
   "instruments": {
     "bass": {
       "mode": "Monophonic",
-      "preset": "marimba"
+      "preset": "Marimba bass"
     },
     "chordal": {
       "mode": "Polyphonic",
-      "preset": "music-box"
+      "preset": "Music box"
     },
     "drums": "toy",
     "lead": {
       "mode": "Monophonic",
-      "preset": "music-box"
+      "preset": "Music box lead"
     }
   },
   "name": "Sparrow"

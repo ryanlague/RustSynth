@@ -5,7 +5,7 @@
       "gain": 0.7,
       "kind": "kick",
       "last": 36,
-      "play_pitch": 69
+      "play_pitch": 45
     },
     {
       "first": 38,
@@ -43,7 +43,14 @@
       "filter": "Off",
       "mode": "Polyphonic",
       "octave_shift": 0,
-      "waveform": "FilteredNoise"
+      "oscillators": [
+        {
+          "waveform": "FilteredNoise",
+          "level": 100,
+          "octave": 0,
+          "detune_cents": 0
+        }
+      ]
     },
     "kick": {
       "amplitude": 0.5,
@@ -55,8 +62,15 @@
       },
       "filter": "Off",
       "mode": "Polyphonic",
-      "octave_shift": -2,
-      "waveform": "Kick"
+      "octave_shift": 0,
+      "oscillators": [
+        {
+          "waveform": "Kick",
+          "level": 100,
+          "octave": 0,
+          "detune_cents": 0
+        }
+      ]
     },
     "noise_tom": {
       "amplitude": 0.5,
@@ -69,7 +83,14 @@
       "filter": "Off",
       "mode": "Polyphonic",
       "octave_shift": 0,
-      "waveform": "FilteredNoise"
+      "oscillators": [
+        {
+          "waveform": "FilteredNoise",
+          "level": 100,
+          "octave": 0,
+          "detune_cents": 0
+        }
+      ]
     },
     "snare": {
       "amplitude": 0.5,
@@ -82,7 +103,14 @@
       "filter": "Off",
       "mode": "Polyphonic",
       "octave_shift": 0,
-      "waveform": "FilteredNoise"
+      "oscillators": [
+        {
+          "waveform": "FilteredNoise",
+          "level": 100,
+          "octave": 0,
+          "detune_cents": 0
+        }
+      ]
     }
   }
 }

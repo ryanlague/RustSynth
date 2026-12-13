@@ -1,0 +1,23 @@
+{
+  "name": "Chiptune lead",
+  "settings": {
+    "amplitude": 0.1990535852767486,
+    "env": {
+      "attack_sec": 0.002,
+      "decay_sec": 0.08,
+      "release_sec": 0.055,
+      "sustain_level": 0.53
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Square",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

@@ -224,8 +224,8 @@ impl SynthApp {
                 settings: SynthSettings {
                     amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
                     filter: Default::default(),
+                    oscillators: waveform.into(),
                     octave_shift: 0,
-                    waveform,
                     mode: voice_mode,
                     env,
                 },
@@ -264,11 +264,20 @@ impl SynthApp {
                 self.pending_edit = None;
                 match reply {
                     Ok(song) => {
-                        if let Page::Edit(tab) = self.page {
-                            self.editor
-                                .open_session(*song, &self.synths, self.selected_track, tab);
+                        if let Page::Edit(tab) = self.page
+                            && let Err(error) = self.editor.open_session(
+                                *song,
+                                &self.synths,
+                                self.selected_track,
+                                tab,
+                            )
+                        {
+                            self.page = Page::Main;
+                            self.project_error = true;
+                            self.project_message = error;
+                        } else {
+                            self.project_message.clear();
                         }
-                        self.project_message.clear();
                     }
                     Err(e) => {
                         self.page = Page::Main;
@@ -346,7 +355,7 @@ impl SynthApp {
         if let Some((path, song)) = startup {
             self.editor.initialize_character();
             self.install_project(song.clone(), None)?;
-            self.editor.open(song, &self.synths, None);
+            self.editor.open(song, &self.synths, None)?;
             self.project_path = path;
         }
         self.open_tab(Tab::Character)
@@ -379,7 +388,7 @@ impl SynthApp {
     fn load_project(&mut self, path: &str) -> Result<(), String> {
         let song = songs::read(path).map_err(|e| format!("{path}: {e}"))?;
         self.install_project(song.clone(), None)?;
-        self.editor.open(song, &self.synths, None);
+        self.editor.open(song, &self.synths, None)?;
         self.page = Page::Edit(Tab::Song);
         Ok(())
     }
@@ -418,7 +427,7 @@ impl SynthApp {
             set,
         )?;
         for &(id, settings) in patches.unwrap_or_default() {
-            replacement.handle(SynthEvent::EditSynth { id, settings });
+            replacement.edit_synth(id, settings);
         }
         let channels = if let Some((mixer, channels)) = prepared_output {
             replacement.set_output_mixer(channels, mixer);
@@ -691,7 +700,7 @@ impl SynthApp {
         if ui.button("Add synth").clicked() {
             self.add_synth();
         }
-        ui.weak("All synth settings are shown below. Select a card for 1–8 waveform shortcuts.");
+        ui.weak("All synth settings are shown below. Keys 1–7 change the first oscillator on the selected card.");
         let mut select = None;
         let mut edits = Vec::new();
         let scopes = self.loop_monitor.read_scopes();
@@ -730,6 +739,7 @@ impl SynthApp {
                                 &self.note_routes,
                                 synth.id == self.selected_synth,
                                 &trace.samples,
+                                self.audio_output.as_ref().map(|out| &out.layers),
                             ) {
                                 select = Some(synth.id);
                             }
@@ -741,7 +751,10 @@ impl SynthApp {
                 });
             });
         for (id, settings) in edits {
-            self.send_event(SynthEvent::EditSynth { id, settings });
+            self.send_event(SynthEvent::EditSynth {
+                id,
+                settings: Box::new(settings),
+            });
         }
         if let Some(id) = select {
             self.select_synth(id);
@@ -759,7 +772,7 @@ impl SynthApp {
             *self.selected_settings_mut() = settings;
             self.send_event(SynthEvent::EditSynth {
                 id: self.selected_synth,
-                settings,
+                settings: Box::new(settings),
             });
         }
     }
@@ -782,8 +795,8 @@ impl SynthApp {
 
     fn set_waveform(&mut self, waveform: Waveform) {
         let settings = self.selected_settings_mut();
-        if settings.waveform != waveform {
-            settings.waveform = waveform;
+        if settings.oscillators.first_waveform() != waveform {
+            settings.oscillators.set_first_waveform(waveform);
             self.send_event(SynthEvent::SetWaveform(waveform));
         }
     }
@@ -827,7 +840,7 @@ impl SynthApp {
         let settings = self.selected_settings();
         let mut track = LoopTrack::new(
             id,
-            settings.waveform,
+            settings.oscillators,
             settings.mode,
             settings.env,
             self.loop_status.sample_rate,
@@ -1136,7 +1149,6 @@ impl SynthApp {
                         {
                             result = self.open_tab(Tab::Character);
                         }
-                        ui.strong(self.editor.character_name());
                         if home {
                             ui.separator();
                             ui.weak("Song");
@@ -1146,6 +1158,8 @@ impl SynthApp {
                                     .unwrap_or_default()
                                     .to_string_lossy(),
                             );
+                        } else {
+                            ui.strong(self.editor.character_name());
                         }
                         if let Page::Edit(tab) = self.page
                             && !home
@@ -1422,6 +1436,9 @@ impl SynthApp {
                 });
         });
 
+        if let Some(output) = &self.audio_output {
+            output.layers.finish_pass(ctx.cumulative_pass_nr());
+        }
         let modal_was_open = self.show_how_to || self.file_dialog.is_some();
         self.file_modal(ctx);
 
@@ -1434,7 +1451,7 @@ impl SynthApp {
                 ui.monospace("White keys   A  S  D  F  G  H  J  K  L  ;  '");
                 ui.label("Shift: octave up. Control: octave down. Hold multiple keys for chords.");
                 ui.label("Lower Keys: Z X C V B N M , . / play C D E F G A B C D E. Both inputs use Shift/Control for octave changes.");
-                ui.label("Add and configure inputs in Inputs, then connect each to the desired synths. Track selection only changes what you edit. Keys 1–8 select a waveform.");
+                ui.label("Add and configure inputs in Inputs, then connect each to the desired synths. Track selection only changes what you edit. Keys 1–7 change oscillator 1’s waveform.");
                 ui.label("Escape closes this help. On the audio settings page, Escape returns to the synth. On the main page, outside menus and help, Escape exits the app.");
                 ui.add_space(8.0);
                 if ui.button("Close").clicked() {
@@ -1474,10 +1491,12 @@ impl SynthApp {
             || ctx.wants_keyboard_input()
             || egui::Popup::is_any_open(ctx)
             || self.pending_load.is_some();
-        let previous = self.selected_settings().waveform;
+        let previous = self.selected_settings().oscillators.first_waveform();
         let held_before = self.keys.held_count();
         let close = self.handle_input(&events, focused, captured);
-        if previous != self.selected_settings().waveform || held_before != self.keys.held_count() {
+        if previous != self.selected_settings().oscillators.first_waveform()
+            || held_before != self.keys.held_count()
+        {
             ctx.request_repaint();
         }
         if closing || close {
@@ -1540,6 +1559,321 @@ mod tests {
     use std::sync::mpsc;
 
     #[test]
+    fn oscillator_actions_stay_on_the_right_at_different_editor_widths() {
+        let mut patch = InstrumentKind::Piano.preset().settings;
+        patch.oscillators.active_mut()[0].key_track_db_per_octave = 0.;
+        patch.oscillators.active_mut()[1].waveform = Waveform::FilteredNoise;
+        let mut monitor = crate::synth_ui::LayerMonitor::default();
+        let scopes = crate::layer_scopes::LayerScopes::default();
+        for width in [480., 600., 960., 1240., 1440.] {
+            let ctx = egui::Context::default();
+            let mut draw = || {
+                ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 700.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            crate::synth_ui::oscillators(
+                                ui,
+                                &mut patch,
+                                Some(&mut monitor),
+                                Some(&scopes),
+                                None,
+                            );
+                        });
+                    },
+                )
+            };
+            draw();
+            let frame = draw();
+            let wave = text_position(&frame, "Sine");
+            let paths = frame
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Path(path) if path.points.len() > 100 => Some(path),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert!(paths.len() >= 2);
+            assert_eq!(paths[0].points[0].x, paths[1].points[0].x);
+            assert!(paths[0].points.last().unwrap().x - paths[0].points[0].x >= 200.);
+            assert_ne!(paths[0].stroke.color, paths[1].stroke.color);
+            let first = text_position(&frame, "76.0%");
+            if width >= 900. {
+                let second = text_position(&frame, "14.0%");
+                assert!((first.x - second.x).abs() < 1.);
+                assert!(second.y > first.y);
+            }
+            let solo = text_position(&frame, "S");
+            let mute = text_position(&frame, "M");
+            let remove = text_position(&frame, "×");
+            assert!(wave.x < solo.x && solo.x < mute.x && mute.x < remove.x);
+            assert!((wave.y - solo.y).abs() < 3. && (wave.y - mute.y).abs() < 3.);
+            assert!(
+                (width - 100. ..width).contains(&solo.x) && remove.x < width,
+                "{width} {solo:?} {remove:?}"
+            );
+            let tuning = text_position(&frame, "0.00 Hz");
+            let tracking = text_position(&frame, "Key tracking");
+            assert!(tracking.x < width);
+            for (label, value) in [
+                ("Level", first),
+                ("Offset", tuning),
+                ("Key tracking", text_position(&frame, "0.0 dB/oct")),
+            ] {
+                let caption = text_position(&frame, label);
+                assert!(caption.y < value.y);
+                assert!(
+                    (caption.x - value.x).abs() < 2.,
+                    "{width} {label} {caption:?} {value:?}"
+                );
+            }
+            for label in ["AMPLITUDE", "DYNAMICS", "TUNING"] {
+                text_position(&frame, label);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_cards_expand_independently_and_keep_monitor_controls() {
+        let ctx = egui::Context::default();
+        let scopes = crate::layer_scopes::LayerScopes::default();
+        let mut monitor = crate::synth_ui::LayerMonitor::default();
+        let original = InstrumentKind::Piano.preset().settings;
+        let mut patch = original;
+        let mut draw = |events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960., 960.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        crate::synth_ui::oscillators(
+                            ui,
+                            &mut patch,
+                            Some(&mut monitor),
+                            Some(&scopes),
+                            None,
+                        );
+                    });
+                },
+            )
+        };
+        let mut press = |label: &str| {
+            draw(vec![]);
+            let frame = draw(vec![]);
+            let pos = text_position(&frame, label);
+            let button = |pressed| Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            draw(vec![Event::PointerMoved(pos)]);
+            draw(vec![button(true)]);
+            draw(vec![button(false)]);
+            draw(vec![])
+        };
+
+        let compact = press("Compact");
+        text_position(&compact, "▶ 4");
+        text_position(&compact, "76.0%");
+        assert!(
+            !compact
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.job.text=="TUNING"))
+        );
+        assert!(
+            compact
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Path(path) if path.points.len()>100))
+        );
+        let expanded = press("▶ 2");
+        text_position(&expanded, "▶ 1");
+        text_position(&expanded, "▼ 2");
+        text_position(&expanded, "▶ 3");
+        text_position(&expanded, "TUNING");
+        let solo = press("S");
+        assert!(solo.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.stroke.color == egui::Color32::from_rgb(248,192,102))));
+        press("M");
+        let muted = press("▶ 1");
+        text_position(&muted, "▼ 1");
+        text_position(&muted, "▼ 2");
+        press("Clear S/M");
+        press("▼ 1");
+        let removed = press("×");
+        text_position(&removed, "▼ 1");
+        text_position(&removed, "▶ 2");
+        text_position(&removed, "14.0%");
+        let mut expected = original;
+        expected.oscillators.remove(0).unwrap();
+        assert_eq!(expected, patch);
+        assert!(!monitor.active());
+    }
+
+    #[test]
+    fn dragging_the_level_edits_only_one_oscillator() {
+        let ctx = egui::Context::default();
+        let mut patch = InstrumentKind::Piano.preset().settings;
+        let mut expected = patch;
+        let mut draw = |events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960., 700.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        crate::synth_ui::oscillators(ui, &mut patch, None, None, None);
+                    });
+                },
+            )
+        };
+        draw(vec![]);
+        let start = text_position(&draw(vec![]), "76.0%");
+        let end = start + egui::vec2(25., 0.);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        draw(vec![Event::PointerMoved(start)]);
+        draw(vec![button(start, true)]);
+        draw(vec![Event::PointerMoved(end)]);
+        draw(vec![button(end, false)]);
+        let level = patch.oscillators.active()[0].level;
+        assert!(level > expected.oscillators.active()[0].level);
+        expected.oscillators.active_mut()[0].level = level;
+        assert_eq!(patch, expected);
+    }
+
+    #[test]
+    fn collapsed_piano_shows_only_its_waveform_count() {
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.animation_time = 0.);
+        let mut patch = InstrumentKind::Piano.preset().settings;
+        let scopes = crate::layer_scopes::LayerScopes::default();
+        let mut draw = |events| {
+            ctx.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        crate::synth_ui::oscillators(ui, &mut patch, None, Some(&scopes), None);
+                    });
+                    scopes.finish_pass(ctx.cumulative_pass_nr());
+                },
+            )
+        };
+        draw(vec![]);
+        assert!(scopes.capture().is_some());
+        let pos = text_position(&draw(vec![]), "Oscillators");
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        draw(vec![Event::PointerMoved(pos), button(true)]);
+        draw(vec![button(false)]);
+        let frame = draw(vec![]);
+        text_position(&frame, "12 × Sine · 1 × Filtered noise");
+        assert!(scopes.capture().is_none());
+        assert!(!frame.shapes.iter().any(
+            |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.job.text == "+ Oscillator")
+        ));
+    }
+
+    #[test]
+    fn oscillator_controls_stop_at_capacity_and_can_remove_the_first_layer() {
+        let (sender, _receiver) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(48000),
+            Adsr::default(),
+        );
+        app.synth_expanded = true;
+        let ctx = egui::Context::default();
+        let press = |app: &mut SynthApp, label: &str| {
+            draw(app, &ctx, vec![]);
+            let output = draw(app, &ctx, vec![]);
+            click(app, &ctx, text_position(&output, label));
+        };
+        for count in 2..=config::MAX_OSCILLATORS {
+            press(&mut app, "+ Oscillator");
+            assert_eq!(app.selected_settings().oscillators.active().len(), count);
+        }
+        let full = app.selected_settings().oscillators;
+        press(&mut app, "+ Oscillator");
+        assert_eq!(app.selected_settings().oscillators, full);
+        press(&mut app, "×");
+        assert_eq!(
+            app.selected_settings().oscillators.active(),
+            &full.active()[1..]
+        );
+        press(&mut app, "+ Oscillator");
+        assert_eq!(
+            app.selected_settings().oscillators.active().len(),
+            config::MAX_OSCILLATORS
+        );
+    }
+
+    #[test]
+    fn choosing_a_sound_changes_only_the_selected_role() {
+        let (sender, _rx) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(44100),
+            Adsr::default(),
+        );
+        app.editor
+            .open(songs::get("fur_elise").unwrap(), &app.synths, None)
+            .unwrap();
+        app.open_tab(Tab::Character).unwrap();
+        app.editor
+            .load_item(Tab::Character, "Linnet", None)
+            .unwrap();
+        let ctx = egui::Context::default();
+        let mut press = |label: &str| {
+            draw(&mut app, &ctx, vec![]);
+            let frame = draw(&mut app, &ctx, vec![]);
+            click(&mut app, &ctx, text_position(&frame, label));
+            app.editor.instruments()
+        };
+        let original = press("Acoustic piano");
+        let updated = press("Chiptune");
+        assert_eq!(updated.lead.name(), "Chiptune");
+        assert_eq!(updated.lead.settings().mode, original.lead.settings().mode);
+        assert_eq!(updated.chordal, original.chordal);
+        assert_eq!(updated.bass, original.bass);
+        assert_eq!(updated.drums, original.drums);
+    }
+
+    #[test]
     fn startup_opens_the_named_song_on_the_character_and_drills_into_its_sounds() {
         let (sender, rx) = mpsc::channel();
         let mut app = SynthApp::new(
@@ -1570,11 +1904,32 @@ mod tests {
         let press = |app: &mut SynthApp, label: &str| {
             draw(app, &ctx, vec![]);
             let frame = draw(app, &ctx, vec![]);
-            click(app, &ctx, text_position(&frame, label));
+            let pos = text_position(&frame, label);
+            // Move before pressing so a jump between rows isn't a drag on the scroll area.
+            draw(app, &ctx, vec![Event::PointerMoved(pos)]);
+            click(app, &ctx, pos);
         };
         press(&mut app, "Edit Bass");
         assert!(app.page == Page::Edit(Tab::Sound));
         let original = app.editor.instruments();
+        press(&mut app, "S");
+        press(&mut app, "Clear S/M");
+        press(&mut app, "M");
+        press(&mut app, "Clear S/M");
+        assert_eq!(app.editor.instruments(), original);
+        press(&mut app, "+ Oscillator");
+        let edited = app.editor.instruments().bass.patch.unwrap();
+        let previous = original.sound(
+            InstrumentKind::Bass,
+            rust_synth_engine::instrument_type::TrackRole::Bass,
+        );
+        assert_eq!(
+            edited.oscillators.active().len(),
+            previous.oscillators.active().len() + 1
+        );
+        press(&mut app, "Undo");
+        assert_eq!(app.editor.instruments().bass, original.bass);
+        press(&mut app, "Redo");
         press(&mut app, "Low-pass");
         assert_ne!(app.editor.instruments().bass, original.bass);
         assert_eq!(app.editor.instruments().lead, original.lead);
@@ -1727,16 +2082,22 @@ mod tests {
             receiver.try_recv().unwrap(),
             SynthEvent::EditSynth {
                 id: 2,
-                settings: SynthSettings {
-                    waveform: Waveform::Square,
-                    ..
-                }
-            }
+                settings
+            } if settings.oscillators.first_waveform()==Waveform::Square
         ));
         assert_eq!(app.selected_synth, 1);
-        assert_eq!(app.selected_settings().waveform, Waveform::Sine);
-        assert_eq!(app.synths[0].settings.waveform, Waveform::Sine);
-        assert_eq!(app.synths[1].settings.waveform, Waveform::Square);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Sine
+        );
+        assert_eq!(
+            app.synths[0].settings.oscillators.first_waveform(),
+            Waveform::Sine
+        );
+        assert_eq!(
+            app.synths[1].settings.oscillators.first_waveform(),
+            Waveform::Square
+        );
         assert!(receiver.try_recv().is_err());
     }
 
@@ -1952,6 +2313,123 @@ mod tests {
     }
 
     #[test]
+    fn duplicated_tracks_have_independent_names_types_and_roles() {
+        use rust_synth_engine::instrument_type::TrackRole;
+        let (sender, _rx) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(44100),
+            Adsr::default(),
+        );
+        let song = songs::get("fur_elise").unwrap();
+        app.editor.open(song.clone(), &app.synths, None).unwrap();
+        app.editor.load_item(Tab::Character, "Robin", None).unwrap();
+        app.open_tab(Tab::Song).unwrap();
+        for width in [620., 1080.] {
+            let ctx = egui::Context::default();
+            let mut layout = || {
+                ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 780.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ctx| app.update_ui(ctx),
+                )
+            };
+            layout();
+            let frame = layout();
+            let volume = text_position(&frame, "Volume");
+            let track = text_position(&frame, "Track");
+            if width > 1000. {
+                assert!(volume.x > width / 2.);
+                assert!((volume.y - track.y).abs() < 6.);
+                text_position(&frame, "Band priority");
+            } else {
+                assert!(volume.y > text_position(&frame, "Keep overlapping notes").y);
+            }
+            text_position(&frame, "1/16");
+        }
+        let original = app.editor.instruments();
+        let ctx = egui::Context::default();
+        let press = |app: &mut SynthApp, label: &str| {
+            draw(app, &ctx, vec![]);
+            let frame = draw(app, &ctx, vec![]);
+            click(app, &ctx, text_position(&frame, label));
+        };
+        press(&mut app, "Bass");
+        let frame = draw(&mut app, &ctx, vec![]);
+        text_position(&frame, "Mellow bass");
+        text_position(&frame, "· Monophonic");
+        press(&mut app, "Keep overlapping notes");
+        text_position(&draw(&mut app, &ctx, vec![]), "· Polyphonic");
+        press(&mut app, "Band priority");
+        // Let the centered modal settle before locating its drag handles.
+        for _ in 0..6 {
+            draw(&mut app, &ctx, vec![]);
+        }
+        let frame = draw(&mut app, &ctx, vec![]);
+        let from = text_position(&frame, "☰   1 · Melody I");
+        let to = text_position(&frame, "☰   2 · Melody II") - egui::vec2(0., 5.);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        draw(
+            &mut app,
+            &ctx,
+            vec![Event::PointerMoved(from), button(from, true)],
+        );
+        draw(&mut app, &ctx, vec![Event::PointerMoved(to)]);
+        draw(&mut app, &ctx, vec![button(to, false)]);
+        let ranked = &app.editor.draft.as_ref().unwrap().song.tracks;
+        assert_eq!(ranked[0].id, 1);
+        assert_eq!(ranked[0].assignment_priority, 3);
+        assert_eq!(ranked[1].assignment_priority, 2);
+        press(&mut app, "Done");
+        press(&mut app, "⋯");
+        press(&mut app, "Duplicate track");
+        press(&mut app, "Piano");
+        press(&mut app, "Guitar");
+        press(&mut app, "Auto · Chords");
+        assert_eq!(app.editor.draft.as_ref().unwrap().song.tracks[1].role, None);
+        press(&mut app, "Chords");
+        let edited = &app.editor.draft.as_ref().unwrap().song;
+        let tracks = &edited.tracks;
+        assert_eq!(tracks.len(), song.tracks.len() + 1);
+        assert_eq!(tracks[0].role, Some(TrackRole::Bass));
+        assert!(tracks[0].requires_polyphony);
+        assert_ne!(tracks[0].instrument_id, tracks[1].instrument_id);
+        assert_eq!(tracks[1].role, Some(TrackRole::Chordal));
+        assert!(tracks[1].events == song.tracks[0].events);
+        let source = edited.track_instrument(tracks[0].id).unwrap();
+        let copy = edited.track_instrument(tracks[1].id).unwrap();
+        assert_eq!(source.name, "Melody I");
+        assert_eq!(source.kind, InstrumentKind::Piano);
+        assert_eq!(copy.name, "Melody I copy");
+        assert_eq!(copy.kind, InstrumentKind::Guitar);
+        edited.validate().unwrap();
+        assert_eq!(app.editor.instruments(), original);
+        let edited = edited.clone();
+        for _ in 0..4 {
+            press(&mut app, "Undo");
+        }
+        let restored = &app.editor.draft.as_ref().unwrap().song;
+        assert_eq!(restored.tracks.len(), song.tracks.len());
+        assert_eq!(restored.instruments.len(), song.instruments.len());
+        for _ in 0..4 {
+            press(&mut app, "Redo");
+        }
+        assert!(app.editor.draft.as_ref().unwrap().song == edited);
+    }
+
+    #[test]
     fn studio_edits_a_note_undoes_and_applies_changes_through_the_tabs() {
         let (sender, rx) = mpsc::channel();
         let mut app = SynthApp::new(
@@ -2028,7 +2506,14 @@ mod tests {
             for op in ["Load", "Save"] {
                 press(&mut app, op);
                 let frame = draw(&mut app, &ctx, vec![]);
-                text_position(&frame, &format!("{op} {kind}"));
+                if op == "Save" && kind == "sound" {
+                    text_position(&frame, "Save new sound");
+                    press(&mut app, "Replace an existing sound…");
+                    press(&mut app, "Chiptune");
+                    text_position(&draw(&mut app, &ctx, vec![]), "Replace sound");
+                } else {
+                    text_position(&frame, &format!("{op} {kind}"));
+                }
                 assert!(!frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text.contains("mixer profile"))));
                 press(&mut app, "Cancel");
                 assert!(app.file_dialog.is_none());
@@ -2247,7 +2732,10 @@ mod tests {
             row_text_position(&output, "▶ Synths", "Triangle sound"),
         );
         assert_eq!(app.selected_synth, 2);
-        assert_eq!(app.selected_settings().waveform, Waveform::Triangle);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Triangle
+        );
         assert!(matches!(
             receiver.try_recv().unwrap(),
             SynthEvent::SelectSynth(2)
@@ -2258,7 +2746,10 @@ mod tests {
         assert!(app.synth_expanded);
         let output = draw(&mut app, &ctx, vec![]);
         text_position(&output, "Waveform");
-        assert_eq!(app.selected_settings().waveform, Waveform::Triangle);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Triangle
+        );
     }
 
     #[test]
@@ -2312,7 +2803,10 @@ mod tests {
         let output = draw(&mut app, &ctx, vec![]);
         click(&mut app, &ctx, text_position(&output, "Track 2"));
         assert_eq!(app.selected_track, Some(2));
-        assert_eq!(app.selected_settings().waveform, Waveform::Triangle);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Triangle
+        );
         assert!(matches!(
             receiver.try_recv().unwrap(),
             SynthEvent::SelectSynth(2)
@@ -2337,11 +2831,14 @@ mod tests {
         click(&mut app, &ctx, text_position(&output, "Sine keys"));
         let output = draw(&mut app, &ctx, vec![]);
         click(&mut app, &ctx, text_position(&output, "Kick"));
-        assert_eq!(app.selected_settings().waveform, Waveform::Kick);
-        assert_eq!(app.selected_settings().octave_shift, -2);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Kick
+        );
+        assert_eq!(app.selected_settings().octave_shift, 0);
         assert_eq!(app.selected_settings().env.sustain_level(), 0.0);
         assert!(
-            matches!(receiver.try_recv(), Ok(SynthEvent::EditSynth {settings,..}) if settings.waveform == Waveform::Kick)
+            matches!(receiver.try_recv(), Ok(SynthEvent::EditSynth {settings,..}) if settings.oscillators.first_waveform() == Waveform::Kick)
         );
     }
 
@@ -2385,6 +2882,7 @@ mod tests {
         app.select_synth(2);
         assert_eq!(app.selected_settings().octave_shift, custom_shift);
         let ctx = egui::Context::default();
+        collapse_oscillators(&mut app, &ctx);
         draw(&mut app, &ctx, vec![]);
         let output = draw(&mut app, &ctx, vec![]);
         text_position(&output, "Octave shift");
@@ -2444,10 +2942,10 @@ mod tests {
         let SynthEvent::EditSynth { settings, .. } = event else {
             panic!("Expected one atomic settings update");
         };
-        assert_eq!(settings.waveform, Waveform::WhiteNoise);
+        assert_eq!(settings.oscillators.first_waveform(), Waveform::WhiteNoise);
         assert_eq!(settings.env.sustain_level(), 0.0);
         assert_eq!(app.selected_settings().env, settings.env);
-        assert_eq!(app.synths[0].settings, settings);
+        assert_eq!(app.synths[0].settings, *settings);
         assert_eq!(app.synths[0].name, "Synth 1");
         assert!(receiver.try_recv().is_err());
         let output = draw(&mut app, &ctx, vec![]);
@@ -2520,10 +3018,16 @@ mod tests {
         engine.publish_status();
         assert_eq!(app.loop_monitor.read_tracks()[0].synth_id, 2);
         app.select_synth(1);
-        assert_eq!(app.selected_settings().waveform, Waveform::Sine);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Sine
+        );
         engine.handle(receiver.try_recv().unwrap());
         app.select_synth(2);
-        assert_eq!(app.selected_settings().waveform, Waveform::WhiteNoise);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::WhiteNoise
+        );
         engine.handle(receiver.try_recv().unwrap());
         assert_eq!(app.synths[1].name, "Noise");
     }
@@ -2722,7 +3226,10 @@ mod tests {
         );
         app.synth_expanded = true;
         app.inputs_expanded = true;
-        assert_eq!(app.selected_settings().waveform, Waveform::Triangle);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Triangle
+        );
         app.set_waveform(Waveform::Triangle);
         assert!(receiver.try_recv().is_err());
         app.set_waveform(Waveform::Square);
@@ -2731,7 +3238,10 @@ mod tests {
             Ok(SynthEvent::SetWaveform(Waveform::Square))
         ));
         app.handle_input(&[key(Key::Num4, true)], true, false);
-        assert_eq!(app.selected_settings().waveform, Waveform::Sawtooth);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Sawtooth
+        );
         assert!(matches!(
             receiver.try_recv(),
             Ok(SynthEvent::SetWaveform(Waveform::Sawtooth))
@@ -2742,7 +3252,10 @@ mod tests {
             Ok(SynthEvent::SetWaveform(Waveform::WhiteNoise))
         ));
         app.handle_input(&[key(Key::Num6, true)], true, false);
-        assert_eq!(app.selected_settings().waveform, Waveform::FilteredNoise);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::FilteredNoise
+        );
         assert!(matches!(
             receiver.try_recv(),
             Ok(SynthEvent::SetWaveform(Waveform::FilteredNoise))
@@ -2783,7 +3296,10 @@ mod tests {
             })
         ));
         assert!(receiver.try_recv().is_err());
-        assert_eq!(app.selected_settings().waveform, Waveform::Sine);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Sine
+        );
         assert_eq!(app.keys.held_count(), 0);
     }
 
@@ -2831,7 +3347,8 @@ mod tests {
                 if let egui::Shape::Text(text) = &clipped.shape
                     && text.galley.job.text == label
                 {
-                    return Some(text.pos + text.galley.size() * 0.5);
+                    let center = text.pos + text.galley.rect.center().to_vec2();
+                    return clipped.clip_rect.contains(center).then_some(center);
                 }
                 None
             })
@@ -2869,16 +3386,14 @@ mod tests {
         let output = draw(&mut app, &ctx, vec![]);
         let square = text_position(&output, "Square");
         click(&mut app, &ctx, square);
-        assert_eq!(app.selected_settings().waveform, Waveform::Square);
+        assert_eq!(
+            app.selected_settings().oscillators.first_waveform(),
+            Waveform::Square
+        );
         assert!(matches!(
             receiver.try_recv(),
             Ok(SynthEvent::EditSynth {
-                settings: SynthSettings {
-                    waveform: Waveform::Square,
-                    ..
-                },
-                ..
-            })
+                settings,..}) if settings.oscillators.first_waveform()==Waveform::Square
         ));
         let output = draw(&mut app, &ctx, vec![]);
         text_position(&output, "Square");
@@ -2967,6 +3482,50 @@ mod tests {
         assert!(receiver.try_recv().is_err());
     }
 
+    // Make room for the envelope in the small test viewport.
+    fn collapse_oscillators(app: &mut SynthApp, ctx: &egui::Context) {
+        ctx.style_mut(|s| s.animation_time = 0.);
+        draw(app, ctx, vec![]);
+        let output = draw(app, ctx, vec![]);
+        click(app, ctx, text_position(&output, "Oscillators"));
+    }
+
+    #[test]
+    fn mixer_envelope_switch_retains_the_second_decay_when_bypassed() {
+        let (sender, receiver) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(48000),
+            Adsr::default(),
+        );
+        app.synth_expanded = true;
+        let ctx = egui::Context::default();
+        collapse_oscillators(&mut app, &ctx);
+        let press = |app: &mut SynthApp, label: &str| {
+            draw(app, &ctx, vec![]);
+            let frame = draw(app, &ctx, vec![]);
+            click(app, &ctx, text_position(&frame, label));
+            let SynthEvent::EditSynth { settings, .. } = receiver.try_recv().unwrap() else {
+                panic!("Expected envelope change");
+            };
+            assert_eq!(settings.env, app.selected_settings().env);
+            settings.env
+        };
+
+        let enabled = press(&mut app, "ADDSR");
+        assert!(enabled.second_decay().enabled);
+        let frame = draw(&mut app, &ctx, vec![]);
+        for label in ["Decay 1", "D1 level", "Decay 2"] {
+            text_position(&frame, label);
+        }
+        let off = press(&mut app, "ADSR");
+        assert!(!off.second_decay().enabled);
+        text_position(&draw(&mut app, &ctx, vec![]), "Decay");
+        assert_eq!(press(&mut app, "ADDSR"), enabled);
+    }
+
     #[test]
     fn envelope_controls_start_from_the_supplied_setting_and_send_slider_changes() {
         for label in ["Attack", "Decay", "Sustain", "Release"] {
@@ -2982,6 +3541,7 @@ mod tests {
             app.synth_expanded = true;
             app.inputs_expanded = true;
             let ctx = egui::Context::default();
+            collapse_oscillators(&mut app, &ctx);
             draw(&mut app, &ctx, vec![]);
             let output = draw(&mut app, &ctx, vec![]);
             assert_eq!(app.selected_settings().env, initial);
@@ -3041,13 +3601,7 @@ mod tests {
         assert_eq!(app.keys.held_count(), 1);
         assert!(matches!(
             receiver.try_recv(),
-            Ok(SynthEvent::EditSynth {
-                settings: SynthSettings {
-                    mode: VoiceMode::Monophonic,
-                    ..
-                },
-                ..
-            })
+            Ok(SynthEvent::EditSynth { settings, .. }) if settings.mode == VoiceMode::Monophonic
         ));
         let output = draw(&mut app, &ctx, vec![]);
         text_position(&output, "Monophonic");

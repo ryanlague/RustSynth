@@ -94,7 +94,7 @@ mod tests {
         ] {
             let sound = thrush.instruments().sound(kind, role);
             assert_eq!(sound.mode, Monophonic);
-            let mut synth = Synth::new(1, sound.waveform, sound.mode);
+            let mut synth = Synth::new(1, sound.oscillators, sound.mode);
             synth.set_envelope(sound.env);
             synth.note_on(1, hz, 1.0, 1.0, rate);
             for _ in 0..rate / 10 {

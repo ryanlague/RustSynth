@@ -1,6 +1,8 @@
 //! Shared resource limits, audio conventions, and UI settings.
 /// Maximum simultaneous voices in each live synth or track; further polyphonic notes steal a voice.
 pub const LIVE_VOICES: usize = 8;
+/// Maximum oscillator layers per voice. Only active layers generate samples.
+pub const MAX_OSCILLATORS: usize = 16;
 /// Per-track event threshold after which new note presses are omitted; releases still get recorded.
 pub const MAX_RECORDED_EVENTS: usize = 1_024;
 
@@ -42,6 +44,8 @@ pub const MAX_OCTAVE_SHIFT: i8 = 3;
 pub const MAX_ATTACK_SEC: f64 = 2.0;
 /// Maximum editable or loadable envelope decay time, in seconds.
 pub const MAX_DECAY_SEC: f64 = 2.0;
+/// Maximum duration of the slower second decay in an ADDSR envelope.
+pub const MAX_SECOND_DECAY_SEC: f64 = 10.0;
 /// Maximum editable or loadable envelope release time, in seconds.
 pub const MAX_RELEASE_SEC: f64 = 3.0;
 
@@ -49,7 +53,9 @@ pub const MAX_RELEASE_SEC: f64 = 3.0;
 pub const PROJECT_DIRECTORY: &str = "data/songs";
 /// Full filename suffix for a saved song.
 pub const PROJECT_FILE_SUFFIX: &str = ".json";
-/// JSON project format version written by this app and accepted when loading.
+/// Song files with track-owned instrument descriptions.
+pub const SONG_FILE_VERSION: u32 = 3;
+/// Live mixer snapshots and song transfers between players.
 pub const PROJECT_FORMAT_VERSION: u32 = 2;
 /// Maximum project file size accepted before JSON parsing, in bytes.
 pub const MAX_PROJECT_FILE_BYTES: u64 = 64 * 1024 * 1024;

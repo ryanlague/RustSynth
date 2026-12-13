@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note_routes": [
     {
       "input": 1,
@@ -21,47 +21,15 @@
   "click_enabled": false,
   "click_solo": false,
   "selected_instrument": 1,
-  "instruments": [
-    {
-      "id": 1,
-      "name": "Ode call",
-      "kind": "lead_voice"
-    },
-    {
-      "id": 2,
-      "name": "Broken chords",
-      "kind": "pluck"
-    },
-    {
-      "id": 3,
-      "name": "Bass",
-      "kind": "bass"
-    },
-    {
-      "id": 4,
-      "name": "Lower strings",
-      "kind": "pad"
-    },
-    {
-      "id": 5,
-      "name": "Upper strings",
-      "kind": "pad"
-    },
-    {
-      "id": 6,
-      "name": "Ode answer",
-      "kind": "lead_voice"
-    }
-  ],
   "tracks": [
     {
       "id": 1,
+      "name": "Ode call",
+      "kind": "lead_voice",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.49,
-      "instrument_id": 1,
-      "role": "lead",
       "assignment_priority": 3,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 64, "pitch": 64}}},
@@ -132,12 +100,12 @@
     },
     {
       "id": 2,
+      "name": "Broken chords",
+      "kind": "pluck",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.3,
-      "instrument_id": 2,
-      "role": "chordal",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 60, "pitch": 60}}},
         {"position_beats": 0.625, "event": {"Off": {"id": 60}}},
@@ -271,12 +239,12 @@
     },
     {
       "id": 3,
+      "name": "Bass",
+      "kind": "bass",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.29,
-      "instrument_id": 3,
-      "role": "bass",
       "assignment_priority": 1,
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 60, "pitch": 60}}},
@@ -347,12 +315,12 @@
     },
     {
       "id": 4,
+      "name": "Lower strings",
+      "kind": "pad",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.2,
-      "instrument_id": 4,
-      "role": "chordal",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 64, "pitch": 64}}},
         {"position_beats": 3.625, "event": {"Off": {"id": 64}}},
@@ -390,12 +358,12 @@
     },
     {
       "id": 5,
+      "name": "Upper strings",
+      "kind": "pad",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.2,
-      "instrument_id": 5,
-      "role": "chordal",
       "events": [
         {"position_beats": 0, "event": {"On": {"id": 67, "pitch": 67}}},
         {"position_beats": 3.625, "event": {"Off": {"id": 67}}},
@@ -433,12 +401,12 @@
     },
     {
       "id": 6,
+      "name": "Ode answer",
+      "kind": "lead_voice",
       "input": 1,
       "muted": false,
       "solo": false,
       "volume": 0.49,
-      "instrument_id": 6,
-      "role": "lead",
       "assignment_priority": 2,
       "events": [
         {"position_beats": 16.0, "event": {"On": {"id": 64, "pitch": 64}}},

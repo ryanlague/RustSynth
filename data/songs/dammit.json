@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note_routes": [
     {
       "input": 1,
@@ -21,7 +21,8 @@
   "click_enabled": false,
   "click_solo": false,
   "selected_instrument": 1,
-  "instruments": [
+  "mixer_order": [1, 4, 5, 6, 7, 8, 9, 10],
+  "tracks": [
     {
       "id": 1,
       "name": "Drum kit",
@@ -31,7 +32,7 @@
           "first": 36,
           "last": 36,
           "kind": "kick",
-          "play_pitch": 69,
+          "play_pitch": 45,
           "gain": 1.0
         },
         {
@@ -47,49 +48,7 @@
           "kind": "hi_hat",
           "gain": 0.65
         }
-      ]
-    },
-    {
-      "id": 4,
-      "name": "Bass",
-      "kind": "bass"
-    },
-    {
-      "id": 5,
-      "name": "Rhythm low",
-      "kind": "guitar"
-    },
-    {
-      "id": 6,
-      "name": "Lead",
-      "kind": "lead"
-    },
-    {
-      "id": 7,
-      "name": "Upper pad",
-      "kind": "pad"
-    },
-    {
-      "id": 8,
-      "name": "Riff guitar",
-      "kind": "guitar"
-    },
-    {
-      "id": 9,
-      "name": "Lower pad",
-      "kind": "pad"
-    },
-    {
-      "id": 10,
-      "name": "Rhythm high",
-      "kind": "guitar"
-    }
-  ],
-  "tracks": [
-    {
-      "id": 1,
-      "instrument_id": 1,
-      "role": "percussion",
+      ],
       "input": 1,
       "muted": false,
       "solo": false,
@@ -1063,8 +1022,9 @@
     },
     {
       "id": 5,
-      "instrument_id": 4,
-      "role": "bass",
+      "name": "Bass",
+      "kind": "bass",
+      "mixer_slot": 4,
       "assignment_priority": 1,
       "input": 1,
       "muted": false,
@@ -1643,8 +1603,9 @@
     },
     {
       "id": 6,
-      "instrument_id": 5,
-      "role": "chordal",
+      "name": "Rhythm low",
+      "kind": "guitar",
+      "mixer_slot": 5,
       "input": 1,
       "muted": false,
       "solo": false,
@@ -1934,8 +1895,9 @@
     },
     {
       "id": 7,
-      "instrument_id": 6,
-      "role": "lead",
+      "name": "Lead",
+      "kind": "lead",
+      "mixer_slot": 6,
       "requires_polyphony": true,
       "assignment_priority": 2,
       "input": 1,
@@ -2287,8 +2249,8 @@
     },
     {
       "id": 8,
-      "instrument_id": 8,
-      "role": "chordal",
+      "name": "Riff guitar",
+      "kind": "guitar",
       "assignment_priority": 3,
       "input": 1,
       "muted": false,
@@ -2639,8 +2601,9 @@
     },
     {
       "id": 9,
-      "instrument_id": 7,
-      "role": "chordal",
+      "name": "Upper pad",
+      "kind": "pad",
+      "mixer_slot": 7,
       "input": 1,
       "muted": false,
       "solo": false,
@@ -2722,8 +2685,9 @@
     },
     {
       "id": 10,
-      "instrument_id": 9,
-      "role": "chordal",
+      "name": "Lower pad",
+      "kind": "pad",
+      "mixer_slot": 9,
       "input": 1,
       "muted": false,
       "solo": false,
@@ -2805,8 +2769,9 @@
     },
     {
       "id": 11,
-      "instrument_id": 10,
-      "role": "chordal",
+      "name": "Rhythm high",
+      "kind": "guitar",
+      "mixer_slot": 10,
       "input": 1,
       "muted": false,
       "solo": false,

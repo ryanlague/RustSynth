@@ -6,16 +6,16 @@
       "instruments": {
         "bass": {
           "mode": "Polyphonic",
-          "preset": "piano"
+          "preset": "Acoustic piano"
         },
         "chordal": {
           "mode": "Polyphonic",
-          "preset": "piano"
+          "preset": "Acoustic piano"
         },
         "drums": "acoustic",
         "lead": {
           "mode": "Polyphonic",
-          "preset": "piano"
+          "preset": "Acoustic piano"
         }
       },
       "name": "Linnet"

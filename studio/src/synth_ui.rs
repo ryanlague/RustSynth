@@ -1,17 +1,22 @@
 //! One synth front-panel card; all settings stay visible independently of selection.
+pub(crate) mod envelope;
+mod monitor;
+mod oscillators;
 use crate::{
     config,
-    envelope::Adsr,
     input::{InputConfig, NoteRoute},
     instrument::{DrumRange, Instrument},
+    layer_scopes::LayerScopes,
     live_engine::SynthSettings,
     presets::{InstrumentKind, synth_presets},
     synth::VoiceMode,
     waveform::Waveform,
 };
 use eframe::egui;
+pub(crate) use monitor::LayerMonitor;
+pub(crate) use oscillators::oscillators;
 
-pub(crate) const WAVEFORM_SHORTCUTS: [(egui::Key, Waveform); 8] = [
+pub(crate) const WAVEFORM_SHORTCUTS: [(egui::Key, Waveform); 7] = [
     (egui::Key::Num1, Waveform::Sine),
     (egui::Key::Num2, Waveform::Triangle),
     (egui::Key::Num3, Waveform::Square),
@@ -19,7 +24,6 @@ pub(crate) const WAVEFORM_SHORTCUTS: [(egui::Key, Waveform); 8] = [
     (egui::Key::Num5, Waveform::WhiteNoise),
     (egui::Key::Num6, Waveform::FilteredNoise),
     (egui::Key::Num7, Waveform::Kick),
-    (egui::Key::Num8, Waveform::Piano),
 ];
 
 pub(crate) struct NamedSynth {
@@ -60,6 +64,7 @@ pub(crate) fn card(
     routes: &[NoteRoute],
     selected: bool,
     samples: &[f32],
+    scopes: Option<&LayerScopes>,
 ) -> bool {
     let mut select = false;
     let accent = egui::Color32::from_rgb(223, 184, 93);
@@ -110,14 +115,7 @@ pub(crate) fn card(
                         }
                     });
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Waveform");
-                    egui::ComboBox::from_id_salt("waveform").width(128.0).selected_text(synth.settings.waveform.name()).show_ui(ui,|ui| {
-                        for (_, waveform) in WAVEFORM_SHORTCUTS {
-                            ui.selectable_value(&mut synth.settings.waveform, waveform, waveform.name());
-                        }
-                    });
-                });
+                oscillators(ui,&mut synth.settings,None,scopes,Some(synth.id));
                 ui.horizontal(|ui| {
                     ui.label("Voice mode");
                     egui::ComboBox::from_id_salt("voice_mode").width(128.0).selected_text(synth.settings.mode.name()).show_ui(ui,|ui| {
@@ -129,15 +127,13 @@ pub(crate) fn card(
                     ui.add(egui::DragValue::new(&mut synth.settings.octave_shift).range(config::MIN_OCTAVE_SHIFT..=config::MAX_OCTAVE_SHIFT).speed(0.1));
                 });
                 ui.add(egui::Slider::new(&mut synth.settings.amplitude,0.0..=config::MAX_SYNTH_AMPLITUDE).text("Amplitude").max_decimals(3));
-                ui.separator();ui.strong("Envelope");
-                let mut attack=synth.settings.env.attack_sec();let mut decay=synth.settings.env.decay_sec();
-                let mut sustain=synth.settings.env.sustain_level();let mut release=synth.settings.env.release_sec();
-                ui.spacing_mut().slider_width=110.0;
-                let mut changed=ui.add(egui::Slider::new(&mut attack,0.0..=config::MAX_ATTACK_SEC).text("Attack").suffix(" s").max_decimals(3)).changed();
-                changed |= ui.add(egui::Slider::new(&mut decay,0.0..=config::MAX_DECAY_SEC).text("Decay").suffix(" s").max_decimals(3)).changed();
-                changed |= ui.add(egui::Slider::new(&mut sustain,0.0..=1.0).text("Sustain").max_decimals(2)).changed();
-                changed |= ui.add(egui::Slider::new(&mut release,0.0..=config::MAX_RELEASE_SEC).text("Release").suffix(" s").max_decimals(3)).changed();
-                if changed {synth.settings.env=Adsr::new(attack,decay,sustain,release);}
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.strong("Envelope");
+                    envelope::mode(ui, &mut synth.settings.env);
+                });
+                ui.spacing_mut().slider_width = 110.;
+                envelope::sliders(ui, &mut synth.settings.env);
             });
         });
     select
@@ -147,6 +143,7 @@ pub(crate) fn card(
 mod tests {
     use super::*;
     use crate::{
+        envelope::Adsr,
         input::{InputId, InputKind},
         live_engine::SynthSettings,
     };
@@ -155,7 +152,7 @@ mod tests {
         let settings = SynthSettings {
             amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
             filter: Default::default(),
-            waveform: Waveform::Sine,
+            oscillators: Waveform::Sine.into(),
             mode: VoiceMode::Polyphonic,
             env: Adsr::default(),
             octave_shift: 0,
@@ -174,7 +171,7 @@ mod tests {
                 kind: InstrumentKind::Pad,
                 drum_map: Vec::new(),
                 settings: SynthSettings {
-                    waveform: Waveform::Triangle,
+                    oscillators: Waveform::Triangle.into(),
                     ..settings
                 },
             },
@@ -219,7 +216,15 @@ mod tests {
                             |ui| {
                                 for synth in synths.iter_mut() {
                                     ui.push_id(synth.id, |ui| {
-                                        card(ui, synth, &inputs, &routes, false, &[0.0; 16]);
+                                        card(
+                                            ui,
+                                            synth,
+                                            &inputs,
+                                            &routes,
+                                            false,
+                                            &[0.0; 16],
+                                            Some(&LayerScopes::default()),
+                                        );
                                     });
                                 }
                             },

@@ -4,16 +4,16 @@
   "instruments": {
     "bass": {
       "mode": "Monophonic",
-      "preset": "strings"
+      "preset": "Strings bass"
     },
     "chordal": {
       "mode": "Polyphonic",
-      "preset": "mellow"
+      "preset": "Mellow"
     },
     "drums": "room",
     "lead": {
       "mode": "Legato",
-      "preset": "strings"
+      "preset": "Strings lead"
     }
   },
   "name": "Lark"

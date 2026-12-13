@@ -1,0 +1,23 @@
+{
+  "name": "Music box lead",
+  "settings": {
+    "amplitude": 0.35397289219206896,
+    "env": {
+      "attack_sec": 0.002,
+      "decay_sec": 0.7,
+      "release_sec": 0.3,
+      "sustain_level": 0.06
+    },
+    "filter": "Off",
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Triangle",
+        "level": 100,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ]
+  }
+}

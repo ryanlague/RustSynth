@@ -1,6 +1,6 @@
 use super::{Assignment, AssignmentTrack};
 use crate::character::Character;
-use crate::waveform::Waveform;
+use crate::presets::InstrumentKind;
 use crate::{instrument_type::Family, song::Song};
 
 fn read_song(name: &str) -> Song {
@@ -44,7 +44,10 @@ fn check_piano_parts(song: &Song) {
         let instrument = song.track_instrument(track.id).unwrap();
         let role = track.resolved_role(instrument.kind);
         let sound = linnet.instruments().sound(instrument.kind, role);
-        assert_eq!(sound.waveform, Waveform::Piano);
+        assert_eq!(
+            sound.oscillators,
+            InstrumentKind::Piano.preset().settings.oscillators
+        );
         assert_eq!(sound.octave_shift, 0);
         assert!(!track.events.is_empty());
     }
@@ -150,11 +153,18 @@ fn filtered_hats_are_audible_in_every_arrangement_that_uses_them() {
     use crate::{live_engine::LoopMonitor, looper::LoopNoteEvent};
     for name in ["night_drive", "dammit", "dreidel", "hey_jude"] {
         let mut song = read_song(name);
-        let kit = song
+        let index = song
             .tracks
-            .iter_mut()
-            .find(|t| t.role == Some(crate::instrument_type::TrackRole::Percussion))
+            .iter()
+            .position(|t| {
+                !song
+                    .instrument(t.instrument_id)
+                    .unwrap()
+                    .drum_map
+                    .is_empty()
+            })
             .unwrap();
+        let kit = &mut song.tracks[index];
         kit.events.retain(|e| {
             matches!(
                 e.event,
