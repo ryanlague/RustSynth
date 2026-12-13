@@ -1,12 +1,13 @@
 mod catalog;
 mod connected_player;
 mod connections;
+mod membership;
 mod playback;
 mod session_song;
 mod timing;
 
 use self::{
-    connected_player::ConnectedPlayer,
+    connected_player::{ConnectedPlayer, Membership},
     playback::{Handoff, Playback},
     session_song::SessionSong,
 };
@@ -29,7 +30,6 @@ pub(crate) struct Conductor {
     song: SessionSong,
     next_song: Option<(SessionSong, Schedule)>,
     epoch: Instant,
-    handoff_policy: Schedule,
     playback: Playback,
     // A connected player becomes active only after audio confirms the handoff.
     active_ids: Vec<u8>,
@@ -43,7 +43,6 @@ impl Conductor {
     pub(crate) fn new(listener: Box<dyn Listener>, song: &str) -> Result<Self> {
         Ok(Self {
             listener,
-            handoff_policy: Schedule::DEFAULT_MEMBERSHIP,
             song: SessionSong::load(song)?,
             next_song: None,
             epoch: Instant::now(),
@@ -90,17 +89,6 @@ impl Conductor {
         Ok(())
     }
 
-    fn update_assignments(&mut self) -> Result<()> {
-        if self.scheduled_handoff.is_some() || !self.needs_assignment {
-            return Ok(());
-        }
-        self.prepare_until_ready()?;
-        if self.playback.is_running() {
-            self.schedule_playback(self.handoff_policy, None)?;
-        }
-        Ok(())
-    }
-
     fn prepare_until_ready(&mut self) -> Result<()> {
         while self.needs_assignment {
             self.needs_assignment = false;
@@ -113,6 +101,7 @@ impl Conductor {
         let requests: Vec<_> = self
             .players
             .iter()
+            .filter(|player| player.membership == Membership::Playing)
             .map(|player| (player.id, player.name.character.preferred_family()))
             .collect();
         let parts = Assignment::distribute(&self.song.tracks, &requests)?;
@@ -130,6 +119,9 @@ impl Conductor {
         );
         let mut assignments = parts.into_iter();
         self.contact_players("assignment", |player| {
+            if player.membership != Membership::Playing {
+                return Ok(());
+            }
             let part = assignments
                 .next()
                 .expect("one assignment per connected player");

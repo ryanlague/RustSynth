@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 #[command(about = "Send a command to a running figurine conductor")]
 struct Args {
     /// Conductor address and port.
-    #[arg(long, default_value = DEFAULT_CONDUCTOR)]
+    #[arg(long, default_value_t = DEFAULT_CONDUCTOR)]
     address: SocketAddr,
     #[command(subcommand)]
     command: Command,
@@ -14,16 +14,11 @@ struct Args {
 
 #[derive(clap::Args)]
 struct Timing {
-    /// immediate, next-note, next-beat or loop-boundary
-    #[arg(long, default_value_t = Schedule::DEFAULT_TRANSPORT)]
-    schedule: Schedule,
-}
-
-#[derive(clap::Args)]
-struct SongTiming {
-    /// immediate, next-note, next-beat or loop-boundary
-    #[arg(long, default_value_t = Schedule::DEFAULT_SONG_CHANGE)]
-    schedule: Schedule,
+    #[arg(long, help = format!(
+        "Choose from {}. Defaults to {} for song changes and {} for transport.",
+        Schedule::names(), Schedule::DEFAULT_SONG_CHANGE, Schedule::DEFAULT_TRANSPORT
+    ))]
+    schedule: Option<Schedule>,
 }
 
 #[derive(Subcommand)]
@@ -39,9 +34,9 @@ enum Command {
     /// Switch between playing and paused.
     Toggle(Timing),
     /// Select the next song in alphabetical order.
-    NextSong(SongTiming),
+    NextSong(Timing),
     /// Select the previous song in alphabetical order.
-    PreviousSong(SongTiming),
+    PreviousSong(Timing),
     /// Scale all written tempos for this session (100 restores the score).
     Tempo {
         #[arg(long)]
@@ -54,13 +49,7 @@ enum Command {
         #[arg(long)]
         song: String,
         #[command(flatten)]
-        timing: SongTiming,
-    },
-    /// Choose when players join and leave during this session.
-    SetHandoffPolicy {
-        /// immediate, next-note, next-beat or loop-boundary
-        #[arg(long)]
-        schedule: Schedule,
+        timing: Timing,
     },
 }
 
@@ -84,7 +73,6 @@ fn main() -> Result<()> {
         Command::PreviousSong(timing) => controller.at(timing.schedule).previous_song(),
         Command::Tempo { percent, timing } => controller.at(timing.schedule).tempo(percent),
         Command::ChangeSong { song, timing } => controller.at(timing.schedule).change_song(&song),
-        Command::SetHandoffPolicy { schedule } => controller.set_handoff_policy(schedule),
     }?;
     println!("Conductor accepted the command.");
     Ok(())
@@ -94,7 +82,7 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn timing_defaults_depend_on_the_command() {
+    fn omitted_schedule_leaves_the_default_to_the_controller() {
         let parse = |command| {
             Args::try_parse_from(["controller", command])
                 .unwrap()
@@ -102,15 +90,11 @@ mod tests {
         };
         assert!(matches!(
             parse("pause"),
-            Command::Pause(Timing {
-                schedule: Schedule::Immediate
-            })
+            Command::Pause(Timing { schedule: None })
         ));
         assert!(matches!(
             parse("next-song"),
-            Command::NextSong(SongTiming {
-                schedule: Schedule::LoopBoundary
-            })
+            Command::NextSong(Timing { schedule: None })
         ));
     }
 
@@ -125,7 +109,6 @@ mod tests {
             "play",
             "toggle",
             "tempo",
-            "set-handoff-policy",
         ] {
             let mut args = vec!["controller", command, "--schedule", "next-beat"];
             match command {
@@ -135,7 +118,15 @@ mod tests {
             }
             Args::try_parse_from(args).unwrap();
         }
-        assert!(Args::try_parse_from(["controller", "set-handoff-policy"]).is_err());
+        assert!(
+            Args::try_parse_from([
+                "controller",
+                "set-handoff-policy",
+                "--schedule",
+                "next-note"
+            ])
+            .is_err()
+        );
         assert!(Args::try_parse_from(["controller", "pause", "--schedule", "unknown"]).is_err());
     }
 
@@ -150,7 +141,7 @@ mod tests {
                 expected.name(),
             ])
             .unwrap();
-            assert!(matches!(args.command,Command::List{category} if category==expected));
+            assert!(matches!(args.command, Command::List { category } if category == expected));
         }
         assert!(Args::try_parse_from(["controller", "list"]).is_err());
         assert!(Args::try_parse_from(["controller", "list", "unknown"]).is_err());
@@ -172,9 +163,8 @@ mod tests {
                 "hey_jude",
             ]))
             .unwrap();
-            assert!(
-                matches!(args.command, Command::ChangeSong {song,..} if song == "hey_jude" && args.address.to_string() == address)
-            );
+            assert!(matches!(args.command, Command::ChangeSong { song, .. } if song == "hey_jude"));
+            assert_eq!(args.address, address.parse::<SocketAddr>().unwrap());
         }
         assert!(Args::try_parse_from(["controller", "change-song"]).is_err());
     }

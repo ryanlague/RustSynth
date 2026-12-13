@@ -38,7 +38,6 @@ pub enum Action {
     NextSong,
     PreviousSong,
     Tempo(TempoPercent),
-    SetHandoffPolicy(Schedule),
 }
 
 pub fn read_request(
@@ -80,7 +79,6 @@ impl Action {
             b'T' => Ok(Self::Toggle),
             b'N' => Ok(Self::NextSong),
             b'B' => Ok(Self::PreviousSong),
-            b'A' => Schedule::read(reader).map(Self::SetHandoffPolicy),
             b'%' => TempoPercent::read(reader).map(Self::Tempo),
             _ => Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -105,7 +103,6 @@ impl Action {
             Self::Toggle => b"T",
             Self::NextSong => b"N",
             Self::PreviousSong => b"B",
-            Self::SetHandoffPolicy(policy) => &[b'A', policy as u8],
             Self::Tempo(percent) => &[b'%', percent.value()],
         };
         if schedule == self.default_schedule() {

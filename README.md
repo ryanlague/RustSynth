@@ -237,7 +237,7 @@ Each character has its own pitched sounds, voice modes, drum kit, and preferred
 instrument family. Each figurine requires `--role` and `--character`. Multiple copies of a character can join, and they keep distinct
 labels such as **Wren** and **Wren 2** while connected.
 
-Conductors require `--song`. Bandmates omit it. Use the controller to change scheduling during a session.
+Conductors require `--song`. Bandmates omit it and can choose their own join and exit timing with `--schedule`.
 From the repository root, pass a song ID such as `hey_jude` or `dammit` to
 `--song`. The figurine looks in `data/songs` and appends `.json`.
 
@@ -439,7 +439,7 @@ Use `--schedule` after a controller command to choose when it takes effect.
 cargo run -p controller -- change-song --song dammit --schedule next-beat
 cargo run -p controller -- tempo --percent 80 --schedule next-note
 cargo run -p controller -- pause --schedule loop-boundary
-cargo run -p controller -- set-handoff-policy --schedule next-beat
+cargo run -p figurine -- --role bandmate --character Wren --schedule next-beat
 ```
 
 | Commands | Default timing |
@@ -455,9 +455,14 @@ time. Song changes use the outgoing song's clock and start the new song at
 beat zero. While playback is held, the clock is stationary, so play resumes
 from the held beat as soon as the players are ready and synchronized.
 
-Only `set-handoff-policy` changes the timing for subsequent joins and leaves.
-It lasts until changed or the conductor restarts. Already scheduled handoffs
-keep their deadlines. A song change can queue behind one pending handoff.
+Each bandmate chooses its own timing for joining and leaving. Q in dev mode,
+Ctrl+C or SIGTERM requests a departure on the next clock check. The player
+keeps playing until the handoff. A second Ctrl+C forces a disconnect.
+Unexpected disconnects use `next-note` for redistribution. Planned changes
+wait for any scheduled handoff to finish. While paused or stopped, the
+conductor updates membership without waiting for a beat.
+
+Rebuild conductors and bandmates together for the new player handshake.
 
 You can also send transport commands from another terminal. Use the conductor's
 LAN address in place of `127.0.0.1` when it runs on another device.

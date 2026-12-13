@@ -27,10 +27,6 @@ beat or `L` for loop boundary. The original greetings default to loop
 boundary for song selection (including next and previous) and immediate
 for other playback actions.
 
-Send `PLAY1\n` followed by `A` and a schedule byte to change the session's
-join and leave policy. It starts at next note and never changes a deadline
-already sent to players.
-
 The tempo request uses the tag `%` followed by a single u8 percentage (25–200, normal speed 100).
 The other tags are `P` play, `H` pause, `S` stop, `T` toggle, `N` next song and
 `B` previous song. Use a bare song ID such as `dammit`, without a path or extension.
@@ -48,7 +44,8 @@ list. An error has no payload. Listing leaves the session unchanged.
 
 ## Join as a player
 
-1. Send `HELOB\n` followed by the character ID as a single byte. The current
+1. Send `HELOC
+` followed by the one-byte character ID and one schedule byte\n   for joining and leaving (default `N`). The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
    7 Oriole, 8 Thrush and 9 Linnet. Each file in `data/characters/` assigns a
    unique ID from 1 through 255. Keep the same character, sound and drum kit
@@ -64,11 +61,15 @@ list. An error has no payload. Listing leaves the session unchanged.
 | --- | --- | --- |
 | `N` | Replacement song | `READY\n` after loading |
 | `A` | u16 track count, then one u8 ID per track (up to 255) | `READY\n` after preparing the part |
-| `S` | None | Current monotonic player clock in microseconds as u64 |
+| `S` | None | One leave flag byte (0 stay, 1 request departure), then monotonic player time in microseconds as u64 |
 | `P` | u64 deadline, zero-based beat as IEEE 754 f64, then u8 tempo percentage | Schedule the prepared part, no immediate reply |
 | `H` | u64 deadline | Schedule silence, no immediate reply |
 | `C` | None | One byte, 1 if audio has applied the latest handoff, otherwise 0 |
 | `E` | None | End the session and close the stream |
+
+Keep responding after requesting departure. The conductor sends `H` to
+silence a playing bandmate at its handoff, then `E` after confirmation.
+A lost connection triggers redistribution at the next eligible note.
 
 Deadlines are in microseconds on the same local clock reported for `S`.
 The conductor estimates clock offsets from round trips. The player renders

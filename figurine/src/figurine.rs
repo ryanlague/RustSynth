@@ -19,11 +19,36 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+#[derive(Default)]
+struct Shutdown {
+    requested: AtomicBool,
+    forced: AtomicBool,
+}
+
+impl Shutdown {
+    fn requested(&self) -> bool {
+        self.requested.load(Ordering::Acquire)
+    }
+
+    fn request(&self, disconnect: Option<&DisconnectCallback>) {
+        let repeated = self.requested.swap(true, Ordering::AcqRel);
+        let Some(disconnect) = disconnect else { return };
+        if !repeated {
+            log::info!("Leave requested. Press Ctrl+C again to force disconnect.");
+        } else if !self.forced.swap(true, Ordering::AcqRel)
+            && let Err(error) = disconnect()
+        {
+            self.forced.store(false, Ordering::Release);
+            log::warn!("Could not disconnect the player: {error}");
+        }
+    }
+}
+
 pub(crate) struct Figurine {
     character: Character,
     connector: Box<dyn FigurineConnector>,
     input: Box<dyn InputSource>,
-    shutdown_requested: Arc<AtomicBool>,
+    shutdown: Arc<Shutdown>,
 }
 
 impl Figurine {
@@ -36,14 +61,14 @@ impl Figurine {
             character,
             connector,
             input,
-            shutdown_requested: Arc::new(AtomicBool::new(false)),
+            shutdown: Arc::default(),
         }
     }
 
     pub(crate) fn run(mut self, role: Role) -> Result<()> {
         match role {
             Role::Conductor { song } => self.host(&song),
-            Role::Bandmate => self.join(),
+            Role::Bandmate { schedule } => self.join(schedule),
         }
     }
 
@@ -58,28 +83,34 @@ impl Figurine {
         let player = thread::Builder::new()
             .name("local-player".into())
             .spawn(move || {
-                let player =
-                    PlayerSession::join(player_stream, character).map_err(|e| e.to_string())?;
-                player.run().map_err(|e| e.to_string())
+                let player = PlayerSession::join(
+                    player_stream,
+                    character,
+                    protocol::Schedule::DEFAULT_MEMBERSHIP,
+                )
+                .map_err(|e| e.to_string())?;
+                player.run(|| false).map_err(|e| e.to_string())
             })?;
 
-        let result = conductor.host(conductor_stream, || self.shutdown_requested());
+        let result = conductor.host(conductor_stream, || self.shutdown.requested());
         let playback = player.join().map_err(|_| "Local player thread panicked")?;
         playback?;
         result
     }
 
-    fn join(&mut self) -> Result<()> {
+    fn join(&mut self, schedule: protocol::Schedule) -> Result<()> {
         let connection = self.connector.connect_to_conductor()?;
-        let player = PlayerSession::join(connection.stream, self.character)?;
+        let player = PlayerSession::join(connection.stream, self.character, schedule)?;
         let name = player.name;
         self.start_input(connection.controller, Some(connection.disconnect))?;
-        let result = player.run();
-        if self.shutdown_requested() {
-            log::info!("{name} left the session.");
-            return Ok(());
+        let result = player.run(|| self.shutdown.requested());
+        if !self.shutdown.forced.load(Ordering::Acquire) {
+            result?;
         }
-        result
+        if self.shutdown.requested() {
+            log::info!("{name} left the session.");
+        }
+        Ok(())
     }
 
     fn start_input(
@@ -87,27 +118,8 @@ impl Figurine {
         controller: Controller,
         disconnect: Option<DisconnectCallback>,
     ) -> std::io::Result<()> {
-        let exit = self.exit_callback(disconnect);
+        let shutdown = Arc::clone(&self.shutdown);
+        let exit: ExitCallback = Arc::new(move || shutdown.request(disconnect.as_ref()));
         self.input.start(controller, exit)
-    }
-
-    fn shutdown_requested(&self) -> bool {
-        self.shutdown_requested.load(Ordering::Acquire)
-    }
-
-    fn exit_callback(&self, disconnect: Option<DisconnectCallback>) -> ExitCallback {
-        let shutdown_requested = Arc::clone(&self.shutdown_requested);
-        Arc::new(move || {
-            // Q and a shutdown signal can arrive together. Only the first request disconnects.
-            if shutdown_requested.swap(true, Ordering::AcqRel) {
-                return;
-            }
-            // The conductor polls the flag. A bandmate may be blocked waiting for a command.
-            if let Some(disconnect) = &disconnect
-                && let Err(error) = disconnect()
-            {
-                log::warn!("Could not disconnect the player: {error}");
-            }
-        })
     }
 }

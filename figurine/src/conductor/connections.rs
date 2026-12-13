@@ -57,15 +57,14 @@ impl Conductor {
             .filter(|(id, _)| self.id_in_use(**id))
             .map(|(_, name)| *name);
         let mut player = ConnectedPlayer::welcome(stream, id, used_names)?;
+        player.send_song(&self.song.bytes)?;
         self.names.insert(id, player.name);
         log::info!(
             "{} connected; join scheduled ({}).",
             player.name,
-            self.handoff_policy
+            player.schedule_preference
         );
-        player.send_song(&self.song.bytes)?;
         self.players.push(player);
-        self.needs_assignment = true;
         Ok(())
     }
 
@@ -86,7 +85,7 @@ impl Conductor {
         mut request: impl FnMut(&mut ConnectedPlayer) -> io::Result<()>,
     ) -> Result<()> {
         let mut local_error = None;
-        let previous_count = self.players.len();
+        let mut lost_player = false;
         self.players.retain_mut(|player| match request(player) {
             Ok(()) => true,
             Err(error) if player.id == protocol::LOCAL_PLAYER_ID => {
@@ -94,15 +93,20 @@ impl Conductor {
                 false
             }
             Err(error) => {
-                log::warn!(
-                    "{} disconnected during {operation}: {error}. Leave scheduled ({}).",
-                    player.name,
-                    self.handoff_policy
-                );
+                log::warn!("{} disconnected during {operation}: {error}.", player.name);
+                lost_player |= player.membership == super::Membership::Playing;
                 false
             }
         });
-        self.needs_assignment |= self.players.len() != previous_count;
+        if lost_player {
+            self.needs_assignment = true;
+            if self.playback.is_running() {
+                log::info!(
+                    "Redistribution requested ({}).",
+                    protocol::Schedule::DEFAULT_MEMBERSHIP
+                );
+            }
+        }
         match local_error {
             Some(error) => Err(error.into()),
             None => Ok(()),

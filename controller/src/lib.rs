@@ -1,15 +1,18 @@
 //! One request per connection. The conductor owns playback state.
 pub use protocol::{Schedule, catalog::Category};
-use protocol::{song_change, transport::Action};
+use protocol::{
+    song_change,
+    transport::{Action, TempoPercent},
+};
 use std::{
     error::Error,
     io,
-    net::{SocketAddr, TcpStream},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream},
     sync::Arc,
     time::Duration,
 };
 
-pub const DEFAULT_CONDUCTOR: &str = "127.0.0.1:9000";
+pub const DEFAULT_CONDUCTOR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 9000);
 
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -41,25 +44,20 @@ impl Controller {
         }
     }
 
-    /// Return a controller with a timing override, leaving the original unchanged.
-    pub fn at(&self, schedule: Schedule) -> Self {
+    /// Return a controller with a timing override. Pass None to restore command defaults.
+    pub fn at(&self, schedule: impl Into<Option<Schedule>>) -> Self {
         Self {
             connect: self.connect.clone(),
-            schedule: Some(schedule),
+            schedule: schedule.into(),
         }
-    }
-
-    pub fn set_handoff_policy(&self, policy: Schedule) -> Result<()> {
-        let mut stream = (self.connect)()?;
-        Action::SetHandoffPolicy(policy).request(&mut stream)
     }
 
     fn send(&self, action: Action) -> Result<()> {
         let mut stream = (self.connect)()?;
-        action.request_at(
-            &mut stream,
-            self.schedule.unwrap_or_else(|| action.default_schedule()),
-        )
+        match self.schedule {
+            Some(schedule) => action.request_at(&mut stream, schedule),
+            None => action.request(&mut stream),
+        }
     }
 
     pub fn list(&self, category: Category) -> Result<Vec<String>> {
@@ -86,17 +84,14 @@ impl Controller {
         self.send(Action::PreviousSong)
     }
     pub fn tempo(&self, percent: u8) -> Result<()> {
-        self.send(Action::Tempo(protocol::transport::TempoPercent::new(
-            percent,
-        )?))
+        self.send(Action::Tempo(TempoPercent::new(percent)?))
     }
 
     pub fn change_song(&self, name: &str) -> Result<()> {
         let mut stream = (self.connect)()?;
-        song_change::request_at(
-            &mut stream,
-            name,
-            self.schedule.unwrap_or(Schedule::DEFAULT_SONG_CHANGE),
-        )
+        match self.schedule {
+            Some(schedule) => song_change::request_at(&mut stream, name, schedule),
+            None => song_change::request(&mut stream, name),
+        }
     }
 }

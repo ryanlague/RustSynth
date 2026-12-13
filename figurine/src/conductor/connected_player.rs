@@ -6,9 +6,19 @@ use std::{io, time::Instant};
 
 const CLOCK_PROBES: usize = 8;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Membership {
+    Waiting,
+    Playing,
+    Leaving,
+}
+
 pub(super) struct ConnectedPlayer {
     pub id: u8,
     pub name: CharacterName,
+    pub membership: Membership,
+    pub leave_requested: bool,
+    pub schedule_preference: protocol::Schedule,
     stream: Stream,
     clock_offset_us: i128,
     tracks: Vec<u8>,
@@ -20,13 +30,17 @@ impl ConnectedPlayer {
         id: u8,
         used_names: impl Iterator<Item = CharacterName>,
     ) -> io::Result<Self> {
-        let character = Character::from_wire(protocol::receive_hello(&mut stream)?)
+        let (wire_id, schedule) = protocol::receive_hello(&mut stream)?;
+        let character = Character::from_wire(wire_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Invalid character ID"))?;
         let name = CharacterName::available(character, used_names);
         protocol::send_welcome(&mut stream, id, name.number)?;
         Ok(Self {
             id,
             name,
+            schedule_preference: schedule,
+            membership: Membership::Waiting,
+            leave_requested: false,
             stream,
             clock_offset_us: 0,
             tracks: Vec::new(),
@@ -55,7 +69,16 @@ impl ConnectedPlayer {
 
     pub fn read_clock(&mut self) -> io::Result<u64> {
         Command::ReadClock.write(&mut self.stream)?;
-        protocol::read_time(&mut self.stream)
+        let (time, leaving) = protocol::read_clock(&mut self.stream)?;
+        if leaving && self.id != protocol::LOCAL_PLAYER_ID && !self.leave_requested {
+            log::info!(
+                "{} requested to leave ({}).",
+                self.name,
+                self.schedule_preference
+            );
+            self.leave_requested = true;
+        }
+        Ok(time)
     }
 
     pub fn sync_clock(&mut self, epoch: Instant) -> io::Result<()> {

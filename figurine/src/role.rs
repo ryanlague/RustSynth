@@ -2,5 +2,5 @@
 
 pub(crate) enum Role {
     Conductor { song: String },
-    Bandmate,
+    Bandmate { schedule: protocol::Schedule },
 }

@@ -83,9 +83,13 @@ fn bandmate_uses_injected_connector_and_reports_bad_welcome() {
         Box::new(connector),
         Box::new(crate::input::RemoteOnly),
     );
-    let error = figurine.run(Role::Bandmate).unwrap_err();
+    let error = figurine
+        .run(Role::Bandmate {
+            schedule: protocol::Schedule::NextNote,
+        })
+        .unwrap_err();
     assert_eq!(error.to_string(), "Invalid player identity");
-    assert_eq!(*sent.lock().unwrap(), b"HELOB\n\x02");
+    assert_eq!(*sent.lock().unwrap(), b"HELOC\n\x02N");
 }
 
 #[test]
@@ -95,19 +99,24 @@ fn player_and_buttons_work_over_fragmented_non_tcp_streams() {
         ..Default::default()
     };
     let link = connector.connect_to_conductor().unwrap();
-    let player = PlayerSession::join(link.stream, "Wren".parse().unwrap()).unwrap();
+    let player = PlayerSession::join(
+        link.stream,
+        "Wren".parse().unwrap(),
+        protocol::Schedule::NextBeat,
+    )
+    .unwrap();
     assert_eq!(player.name.to_string(), "Wren 2");
     link.controller.toggle().unwrap();
     link.controller.change_song("dammit").unwrap();
     assert_eq!(
         *connector.sent.lock().unwrap(),
-        b"HELOB\n\x02PLAY1\nTSONG1\n\x06dammit"
+        b"HELOC\n\x02BPLAY1\nTSONG1\n\x06dammit"
     );
 }
 
 #[test]
 fn injected_buttons_can_play_and_repeated_exit_disconnects_only_once() {
-    struct TestButtons;
+    struct TestButtons(usize);
 
     impl crate::input::InputSource for TestButtons {
         fn start(
@@ -116,26 +125,36 @@ fn injected_buttons_can_play_and_repeated_exit_disconnects_only_once() {
             exit: crate::input::ExitCallback,
         ) -> io::Result<()> {
             controller.play().unwrap();
-            exit();
-            exit();
+            for _ in 0..self.0 {
+                exit();
+            }
             Ok(())
         }
     }
 
-    let connector = MockConnector {
-        reply: b"WELCOME\n\x03\x02",
-        ..Default::default()
-    };
-    let disconnects = connector.disconnects.clone();
-    let sent = connector.sent.clone();
-    let figurine = Figurine::new(
-        "Wren".parse().unwrap(),
-        Box::new(connector),
-        Box::new(TestButtons),
-    );
-    figurine.run(Role::Bandmate).unwrap();
-    assert_eq!(disconnects.load(Ordering::Relaxed), 1);
-    assert_eq!(*sent.lock().unwrap(), b"HELOB\n\x02PLAY1\nP");
+    for presses in [1, 2, 3] {
+        let connector = MockConnector {
+            reply: b"WELCOME\n\x03\x02",
+            ..Default::default()
+        };
+        let disconnects = connector.disconnects.clone();
+        let sent = connector.sent.clone();
+        let figurine = Figurine::new(
+            "Wren".parse().unwrap(),
+            Box::new(connector),
+            Box::new(TestButtons(presses)),
+        );
+        let result = figurine.run(Role::Bandmate {
+            schedule: protocol::Schedule::NextNote,
+        });
+        // The mock ends before supplying a song. Only a forced exit suppresses that error.
+        assert_eq!(result.is_err(), presses == 1);
+        assert_eq!(
+            disconnects.load(Ordering::Relaxed),
+            usize::from(presses > 1)
+        );
+        assert_eq!(*sent.lock().unwrap(), b"HELOC\n\x02NPLAY1\nP");
+    }
 }
 
 #[test]
@@ -177,7 +196,6 @@ fn timing_overrides_leave_subsequent_requests_unchanged() {
     c.at(Schedule::NextBeat).change_song("dammit").unwrap();
     c.at(Schedule::Immediate).next_song().unwrap();
     c.at(Schedule::LoopBoundary).tempo(80).unwrap();
-    c.set_handoff_policy(Schedule::NextNote).unwrap();
     c.pause().unwrap();
     c.previous_song().unwrap();
     c.change_song("hey_jude").unwrap();
@@ -195,10 +213,6 @@ fn timing_overrides_leave_subsequent_requests_unchanged() {
         (
             Action::Tempo(TempoPercent::new(80).unwrap()),
             Schedule::LoopBoundary,
-        ),
-        (
-            Action::SetHandoffPolicy(Schedule::NextNote),
-            Schedule::Immediate,
         ),
         (Action::Pause, Schedule::Immediate),
         (Action::PreviousSong, Schedule::LoopBoundary),

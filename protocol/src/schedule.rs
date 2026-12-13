@@ -1,4 +1,4 @@
-//! Musical timing requested by a controller. The conductor resolves it on its clock.
+//! Musical timing requested by a controller or bandmate.
 use std::{fmt, io, str::FromStr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +21,10 @@ impl Schedule {
         Self::NextBeat,
         Self::LoopBoundary,
     ];
+
+    pub fn names() -> String {
+        Self::ALL.map(Self::label).join(", ")
+    }
 
     fn label(self) -> &'static str {
         match self {
@@ -53,6 +57,22 @@ impl FromStr for Schedule {
         Self::ALL
             .into_iter()
             .find(|s| s.label() == value)
-            .ok_or_else(|| format!("Choose {}", Self::ALL.map(Self::label).join(", ")))
+            .ok_or_else(|| format!("Choose {}", Self::names()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_schedule_round_trips_through_text_and_wire_format() {
+        for schedule in Schedule::ALL {
+            assert_eq!(schedule.to_string().parse::<Schedule>().unwrap(), schedule);
+            assert_eq!(
+                Schedule::read(&mut &[schedule as u8][..]).unwrap(),
+                schedule
+            );
+        }
     }
 }

@@ -19,17 +19,34 @@ impl<T: Read + Write + Send> Connection for T {}
 pub const LOCAL_PLAYER_ID: u8 = 1;
 
 // The greeting uses one hexadecimal digit for the handshake version.
-pub const HELLO: &[u8; 6] = b"HELOB\n";
+pub const HELLO: &[u8; 6] = b"HELOC\n";
 
-fn send_hello(writer: &mut impl Write, character: u8) -> io::Result<()> {
+fn send_hello(writer: &mut impl Write, character: u8, schedule: Schedule) -> io::Result<()> {
     writer.write_all(HELLO)?;
-    writer.write_all(&[character])
+    writer.write_all(&[character, schedule as u8])
 }
 
-pub fn receive_hello(reader: &mut impl Read) -> io::Result<u8> {
+pub fn receive_hello(reader: &mut impl Read) -> io::Result<(u8, Schedule)> {
     let mut id = [0];
     reader.read_exact(&mut id)?;
-    Ok(id[0])
+    Ok((id[0], Schedule::read(reader)?))
+}
+
+pub fn send_clock(writer: &mut impl Write, time_us: u64, leaving: bool) -> io::Result<()> {
+    writer.write_all(&[u8::from(leaving)])?;
+    send_time(writer, time_us)
+}
+
+pub fn read_clock(reader: &mut impl Read) -> io::Result<(u64, bool)> {
+    let mut flag = [0];
+    reader.read_exact(&mut flag)?;
+    if flag[0] > 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid leave flag",
+        ));
+    }
+    Ok((read_time(reader)?, flag[0] == 1))
 }
 
 const WELCOME: &[u8] = b"WELCOME\n";
@@ -53,8 +70,12 @@ fn receive_welcome(reader: &mut impl Read) -> io::Result<(u8, u8)> {
     Ok((id, number))
 }
 
-pub fn handshake(stream: &mut impl Connection, character: u8) -> io::Result<(u8, u8)> {
-    send_hello(stream, character)?;
+pub fn handshake(
+    stream: &mut impl Connection,
+    character: u8,
+    schedule: Schedule,
+) -> io::Result<(u8, u8)> {
+    send_hello(stream, character, schedule)?;
     receive_welcome(stream)
 }
 
@@ -134,7 +155,7 @@ pub fn expect_ready(reader: &mut impl Read) -> io::Result<()> {
     expect(reader, READY)
 }
 
-pub fn send_time(writer: &mut impl Write, time_us: u64) -> io::Result<()> {
+fn send_time(writer: &mut impl Write, time_us: u64) -> io::Result<()> {
     writer.write_all(&time_us.to_be_bytes())
 }
 
@@ -197,7 +218,7 @@ pub fn receive_song(
     Ok(bytes)
 }
 
-pub fn read_time(reader: &mut impl Read) -> io::Result<u64> {
+fn read_time(reader: &mut impl Read) -> io::Result<u64> {
     let mut bytes = [0; 8];
     reader.read_exact(&mut bytes)?;
     Ok(u64::from_be_bytes(bytes))
@@ -283,6 +304,17 @@ mod tests {
     }
 
     #[test]
+    fn rejects_missing_or_invalid_membership_fields() {
+        for mut payload in [b"\x02".as_slice(), b"\x02?"] {
+            assert!(receive_hello(&mut payload).is_err());
+        }
+        assert_eq!(
+            read_clock(&mut &b"\x02"[..]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
     fn handshake_rejects_missing_id() {
         assert_eq!(
             receive_hello(&mut &[][..]).unwrap_err().kind(),
@@ -291,14 +323,17 @@ mod tests {
     }
 
     #[test]
-    fn hello_contains_only_the_greeting_and_character_id() {
+    fn hello_carries_character_and_schedule() {
         let character = 2;
         let mut bytes = Vec::new();
-        send_hello(&mut bytes, character).unwrap();
+        send_hello(&mut bytes, character, Schedule::NextBeat).unwrap();
         assert_eq!(&bytes[..HELLO.len()], HELLO);
-        assert_eq!(&bytes[HELLO.len()..], &[character]);
+        assert_eq!(&bytes[HELLO.len()..], &[character, b'B']);
         let mut reader = &bytes[HELLO.len()..];
-        assert_eq!(receive_hello(&mut reader).unwrap(), character);
+        assert_eq!(
+            receive_hello(&mut reader).unwrap(),
+            (character, Schedule::NextBeat)
+        );
         assert!(reader.is_empty());
     }
 }

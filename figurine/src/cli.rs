@@ -5,7 +5,7 @@ use crate::{
     role::Role,
 };
 use clap::{CommandFactory, Parser, ValueEnum, error::ErrorKind};
-use controller::DEFAULT_CONDUCTOR;
+use controller::{DEFAULT_CONDUCTOR, Schedule};
 use rust_synth_engine::character::Character;
 use std::net::SocketAddr;
 
@@ -30,33 +30,45 @@ pub(crate) struct Args {
     song: Option<String>,
 
     /// Address to listen on as conductor or connect to as bandmate.
-    #[arg(long, default_value = DEFAULT_CONDUCTOR)]
+    #[arg(long, default_value_t = DEFAULT_CONDUCTOR)]
     address: SocketAddr,
+
+    #[arg(long, help = format!(
+        "Bandmate join and exit timing. Choose from {}. Defaults to {}.",
+        Schedule::names(), Schedule::DEFAULT_MEMBERSHIP
+    ))]
+    schedule: Option<Schedule>,
 
     /// Simulate device buttons with terminal keys.
     #[arg(long)]
     dev: bool,
 
     /// Minimum log level: off, error, warn, info, debug, or trace.
-    #[arg(long, default_value = "info")]
+    #[arg(long, default_value_t = log::LevelFilter::Info)]
     pub(crate) log_level: log::LevelFilter,
 }
 
 impl Args {
     pub(crate) fn into_startup(self) -> clap::error::Result<(Figurine, Role)> {
         let role = match self.role {
+            CliRole::Conductor if self.schedule.is_some() => {
+                return Err(Self::command().error(
+                    ErrorKind::ArgumentConflict,
+                    "--schedule is only available with --role bandmate",
+                ));
+            }
             CliRole::Conductor => Role::Conductor {
                 song: self.song.expect("--song is required for conductors"),
             },
-            CliRole::Bandmate => {
-                if self.song.is_some() {
-                    return Err(Self::command().error(
-                        ErrorKind::ArgumentConflict,
-                        "--song is only available with --role conductor",
-                    ));
-                }
-                Role::Bandmate
+            CliRole::Bandmate if self.song.is_some() => {
+                return Err(Self::command().error(
+                    ErrorKind::ArgumentConflict,
+                    "--song is only available with --role conductor",
+                ));
             }
+            CliRole::Bandmate => Role::Bandmate {
+                schedule: self.schedule.unwrap_or(Schedule::DEFAULT_MEMBERSHIP),
+            },
         };
         let connector = Box::new(TcpConnector::new(self.address));
         let input: Box<dyn InputSource> = if self.dev {
@@ -93,7 +105,7 @@ mod tests {
             "Wren",
         ])
         .unwrap();
-        assert_eq!(args.address.to_string(), DEFAULT_CONDUCTOR);
+        assert_eq!(args.address, DEFAULT_CONDUCTOR);
         let (_, role) = args.into_startup().unwrap();
         assert!(matches!(role, Role::Conductor { song }
             if song == "dammit"));
@@ -133,11 +145,16 @@ mod tests {
         .unwrap();
         assert_eq!(args.address, remote);
         let (_, role) = args.into_startup().unwrap();
-        assert!(matches!(role, Role::Bandmate));
+        assert!(matches!(
+            role,
+            Role::Bandmate {
+                schedule: Schedule::NextNote
+            }
+        ));
     }
 
     #[test]
-    fn only_conductors_can_select_a_song_and_scheduling_belongs_to_the_controller() {
+    fn song_and_schedule_are_role_specific() {
         let args = Args::try_parse_from([
             "figurine",
             "--role",
@@ -152,7 +169,7 @@ mod tests {
             args.into_startup().err().unwrap().kind(),
             ErrorKind::ArgumentConflict
         );
-        for role in ["bandmate", "conductor"] {
+        let parse = |role| {
             let mut args = vec![
                 "figurine",
                 "--role",
@@ -160,16 +177,23 @@ mod tests {
                 "--character",
                 "Wren",
                 "--schedule",
-                "next-note",
+                "next-beat",
             ];
             if role == "conductor" {
                 args.extend(["--song", "dammit"]);
             }
-            assert_eq!(
-                Args::try_parse_from(args).err().unwrap().kind(),
-                ErrorKind::UnknownArgument
-            );
-        }
+            Args::try_parse_from(args).unwrap().into_startup()
+        };
+        assert_eq!(
+            parse("conductor").err().unwrap().kind(),
+            ErrorKind::ArgumentConflict
+        );
+        assert!(matches!(
+            parse("bandmate").unwrap().1,
+            Role::Bandmate {
+                schedule: Schedule::NextBeat
+            }
+        ));
     }
 
     #[test]

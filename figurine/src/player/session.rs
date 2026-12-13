@@ -22,8 +22,12 @@ pub(crate) struct PlayerSession {
 }
 
 impl PlayerSession {
-    pub(crate) fn join(mut stream: Stream, character: Character) -> std::io::Result<Self> {
-        let (id, number) = protocol::handshake(&mut stream, character.wire_id())?;
+    pub(crate) fn join(
+        mut stream: Stream,
+        character: Character,
+        schedule: protocol::Schedule,
+    ) -> std::io::Result<Self> {
+        let (id, number) = protocol::handshake(&mut stream, character.wire_id(), schedule)?;
         let name = CharacterName { character, number };
         if id != LOCAL_PLAYER_ID {
             log::info!("{name} connected.");
@@ -31,7 +35,7 @@ impl PlayerSession {
         Ok(Self { stream, id, name })
     }
 
-    pub(crate) fn run(self) -> Result<(), Box<dyn Error>> {
+    pub(crate) fn run(self, leaving: impl Fn() -> bool) -> Result<(), Box<dyn Error>> {
         let Self {
             mut stream,
             id,
@@ -66,7 +70,9 @@ impl PlayerSession {
                     }
                     protocol::send_ready(&mut stream)?;
                 }
-                Command::ReadClock => protocol::send_time(&mut stream, player.now_us())?,
+                Command::ReadClock => {
+                    protocol::send_clock(&mut stream, player.now_us(), leaving())?
+                }
                 Command::Schedule {
                     time_us,
                     beat,

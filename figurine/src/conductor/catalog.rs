@@ -1,6 +1,5 @@
 //! A listing is a one-shot query and never changes playback or membership.
 use crate::network::Stream;
-use protocol;
 use rust_synth_engine::storage::{bands, characters, drum_kits, mixers, songs, sounds};
 
 fn names(category: protocol::catalog::Category) -> Result<Vec<String>, String> {
