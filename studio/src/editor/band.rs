@@ -1,36 +1,10 @@
 use super::*;
 
-use figurine::{
-    assignment::{Assignment, AssignmentTrack},
-    profiles::{self, Profile},
+use rust_synth_engine::assignment::{Assignment, AssignmentTrack};
+use storage::{
+    bands::{self, Lineup},
+    characters::{self as profiles, Profile},
 };
-pub(super) const BANDS: &str = "data/bands.json";
-type Lineups = std::collections::BTreeMap<String, Vec<Profile>>;
-
-fn read_lineups(path: &str) -> Result<Lineups, String> {
-    let bytes = match std::fs::read(path) {
-        Ok(data) => data,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Lineups::new()),
-        Err(e) => return Err(e.to_string()),
-    };
-    let lineups: Lineups = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    for (name, members) in &lineups {
-        if !(1..=8).contains(&members.len()) {
-            return Err(format!("{name} needs 1–8 players"));
-        }
-        for member in members {
-            let set = member.instruments;
-            for patch in [set.lead, set.chordal, set.bass]
-                .into_iter()
-                .filter_map(|v| v.patch)
-            {
-                patch.validate()?;
-            }
-        }
-    }
-    Ok(lineups)
-}
-
 pub(super) struct Band {
     pub name: String,
     catalog: Vec<Profile>,
@@ -40,8 +14,8 @@ pub(super) struct Band {
 }
 impl Default for Band {
     fn default() -> Self {
-        let catalog = profiles::builtins();
-        let members = vec![catalog.iter().find(|p| p.name == "Linnet").unwrap().clone()];
+        let catalog = profiles::catalog().to_vec();
+        let members = vec![catalog[0].clone()];
         Self {
             name: String::new(),
             catalog,
@@ -53,9 +27,7 @@ impl Default for Band {
 }
 impl Band {
     pub fn refresh(&mut self) -> Result<(), String> {
-        let profiles = profiles::load(profiles::PATH)?;
-        self.catalog = profiles::builtins();
-        self.catalog.extend(profiles);
+        self.catalog = profiles::load(profiles::DIRECTORY)?;
         Ok(())
     }
     pub fn reset(&mut self) {
@@ -93,29 +65,33 @@ impl Band {
             .cloned()
             .ok_or("Select a character".into())
     }
-    pub fn lineup_names() -> Result<Vec<String>, String> {
-        Ok(read_lineups(BANDS)?.into_keys().collect())
-    }
     pub fn save(&mut self, path: &str, name: &str) -> Result<(), String> {
         if name.is_empty() || name.len() > 64 {
             return Err("Use a band name of 1–64 bytes".into());
         }
-        let mut bands = read_lineups(path)?;
-        bands.insert(name.into(), self.members.clone());
-        crate::song::write_json_file(
+        bands::save(
             path,
-            &serde_json::to_vec_pretty(&bands).map_err(|e| e.to_string())?,
+            &Lineup {
+                name: name.into(),
+                members: self.members.clone(),
+            },
         )?;
         self.name = name.into();
         Ok(())
     }
     pub fn load(&mut self, path: &str, name: &str) -> Result<(), String> {
-        self.members = read_lineups(path)?.remove(name).ok_or("Select a band")?;
-        self.name = name.into();
-        self.selected = 0;
-        self.reset();
+        let lineup = bands::find(path, name)?.ok_or("Select a band")?;
+        self.set_lineup(lineup);
         Ok(())
     }
+
+    pub fn set_lineup(&mut self, lineup: Lineup) {
+        self.members = lineup.members;
+        self.name = lineup.name;
+        self.selected = 0;
+        self.reset();
+    }
+
     pub fn players(&self, solo: Option<usize>) -> Vec<(Vec<u8>, InstrumentSet)> {
         self.parts
             .iter()
@@ -225,10 +201,10 @@ impl Band {
                                     .find(|t| t.id == id)
                                     .unwrap()
                                     .resolved_role(instrument.kind);
-                                let sound = m
-                                    .instruments
-                                    .pitched_voice(role)
-                                    .map_or(m.instruments.drums.name(), |v| v.name());
+                                let sound = m.instruments.pitched_voice(role).map_or_else(
+                                    || m.instruments.drums.name(),
+                                    |v| v.name().to_owned(),
+                                );
                                 ui.colored_label(ACCENT, format!("{id}  {}", instrument.label()));
                                 ui.weak(sound);
                             }
@@ -266,17 +242,18 @@ mod tests {
         let file = std::env::temp_dir().join(format!("studio-lineup-{}.json", std::process::id()));
         let path = file.to_str().unwrap();
         band.members.push(band.selected().clone());
-        band.members[1].instruments.drums = DrumKit::Toy;
+        band.members[1].instruments.drums = "toy".parse::<DrumKit>().unwrap();
         let members = band.members.clone();
         band.save(path, "Duet").unwrap();
         band.members.clear();
         band.load(path, "Duet").unwrap();
         assert_eq!(band.members, members);
-        std::fs::remove_file(file).unwrap();
+        std::fs::remove_file(file.join("duet.json")).unwrap();
+        std::fs::remove_dir(file).unwrap();
     }
     #[test]
     fn assignments_and_audible_previews_cover_one_to_eight_players() {
-        let song = Song::read(concat!(
+        let song = rust_synth_engine::storage::songs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/hey_jude.json"
         ))

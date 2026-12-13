@@ -65,7 +65,7 @@ pub struct Instrument {
     drum_map: Option<Box<[Option<NoteSound>; constants::MIDI_MAX_PITCH as usize + 1]>>,
     settings: SynthSettings,
     keyboard: Option<Synth>,
-    scope: Option<ScopeWriter>,
+    scope: Option<Box<ScopeWriter>>,
     level: f32,
     next: Option<Box<Instrument>>,
 }
@@ -122,8 +122,8 @@ impl Instrument {
         }
     }
 
-    pub fn attach_scope(&mut self, scope: Oscilloscope) {
-        self.scope = Some(ScopeWriter::new(scope));
+    fn attach_scope(&mut self, scope: Oscilloscope) {
+        self.scope = Some(Box::new(ScopeWriter::new(scope)));
     }
 }
 
@@ -207,34 +207,52 @@ impl TrackStatus {
     }
 }
 
+type ScopeRegistry = Arc<Mutex<Vec<(u8, Oscilloscope)>>>;
+
 #[derive(Clone)]
 pub struct LoopMonitor {
     status: Arc<Mutex<LoopStatus>>,
     tracks: Arc<Mutex<Vec<TrackStatus>>>,
     retired: Arc<Mutex<Option<Box<LoopTrack>>>>,
-    scopes: Arc<Mutex<Vec<(u8, Oscilloscope)>>>,
+    scopes: Option<ScopeRegistry>,
 }
 
 impl Default for LoopMonitor {
     fn default() -> Self {
         Self {
-            status: Arc::new(Mutex::new(LoopStatus::default())),
-            tracks: Arc::new(Mutex::new(vec![TrackStatus::new(1)])),
-            retired: Arc::new(Mutex::new(None)),
-            scopes: Arc::new(Mutex::new(Vec::new())),
+            scopes: Some(ScopeRegistry::default()),
+            ..Self::headless()
         }
     }
 }
 
 impl LoopMonitor {
-    pub fn register_scope(&self, id: u8, scope: Oscilloscope) {
-        let mut scopes = self.scopes.lock().unwrap();
-        scopes.retain(|(existing, _)| *existing != id);
-        scopes.push((id, scope));
+    /// Track playback status without allocating or recording waveforms.
+    pub fn headless() -> Self {
+        Self {
+            status: Arc::new(Mutex::new(LoopStatus::default())),
+            tracks: Arc::new(Mutex::new(vec![TrackStatus::new(1)])),
+            retired: Arc::new(Mutex::new(None)),
+            scopes: None,
+        }
     }
+
+    pub fn attach_scope(&self, instrument: &mut Instrument, rate: u32) {
+        let Some(registry) = &self.scopes else { return };
+        let scope = Oscilloscope::new(rate);
+        let mut scopes = registry.lock().unwrap();
+        scopes.retain(|(id, _)| *id != instrument.id);
+        scopes.push((instrument.id, scope.clone()));
+        instrument.attach_scope(scope);
+    }
+
     pub fn read_scopes(&self) -> Vec<(u8, Oscilloscope)> {
-        self.scopes.lock().unwrap().clone()
+        self.scopes
+            .as_ref()
+            .map(|registry| registry.lock().unwrap().clone())
+            .unwrap_or_default()
     }
+
     pub fn read(&self) -> LoopStatus {
         // Destruction of deleted tracks happens on the UI thread, never in audio.
         let mut retired = self.retired.lock().unwrap().take();
@@ -423,7 +441,9 @@ fn detach(list: &mut Option<Box<LoopTrack>>, id: u8) -> Option<Box<LoopTrack>> {
     Some(track)
 }
 
-#[derive(Clone, Copy)]
+type ScopeSignals = [SynthSignal; config::NOTE_ID_COUNT];
+
+#[derive(Clone, Copy, Default)]
 struct SynthSignal {
     sample: f64,
     reference: Option<(f64, f64)>,
@@ -435,6 +455,56 @@ impl SynthSignal {
             && self.reference.is_none_or(|current| candidate.0 < current.0)
         {
             self.reference = Some(candidate);
+        }
+    }
+}
+
+fn render_keyboard(
+    keyboard: &mut Synth,
+    amplitude: f64,
+    id: u8,
+    rate: u32,
+    mixer: &mut Mixer,
+    signals: Option<&mut ScopeSignals>,
+) -> f64 {
+    let reference = if signals.is_some() && amplitude > 0.0 {
+        keyboard.lowest_oscillator()
+    } else {
+        None
+    };
+    let sample = keyboard.next_sample(rate) * amplitude;
+    mixer.add(Source::Synth(id), sample);
+    if let Some(signals) = signals {
+        signals[usize::from(id)] = SynthSignal { sample, reference };
+    }
+    sample
+}
+
+impl LoopTrack {
+    fn render(
+        &mut self,
+        rate: u32,
+        has_solo: bool,
+        mixer: &mut Mixer,
+        signals: Option<&mut ScopeSignals>,
+    ) {
+        let audible = !self.muted && (!has_solo || self.solo);
+        let reference =
+            if signals.is_some() && audible && self.volume > 0.0 && self.synth_amplitude > 0.0 {
+                self.playback.lowest_oscillator()
+            } else {
+                None
+            };
+        let sample = self.playback.next_sample(rate) * self.synth_amplitude;
+        let output = if audible {
+            sample * f64::from(self.volume)
+        } else {
+            0.0
+        };
+        self.level = mixer.follow_level(self.level, output);
+        mixer.add(Source::Track(self.id), output);
+        if let Some(signals) = signals {
+            signals[usize::from(self.synth_id)].add(output, reference);
         }
     }
 }
@@ -458,7 +528,7 @@ impl<'a> SequenceEdit<'a> {
 pub struct LiveEngine {
     keyboard: Synth,
     keyboard_amplitude: f64,
-    synth_signals: [SynthSignal; config::NOTE_ID_COUNT],
+    scope_signals: Option<Box<ScopeSignals>>,
     instruments: Option<Box<Instrument>>,
     selected_synth: u8,
     tracks: Option<Box<LoopTrack>>,
@@ -487,6 +557,15 @@ impl LiveEngine {
         sample_rate: u32,
         monitor: LoopMonitor,
     ) -> Self {
+        let mut engine = Self::base(waveform, mode, sample_rate, monitor);
+        if let Some(first) = engine.instruments.as_deref_mut() {
+            engine.monitor.attach_scope(first, sample_rate);
+        }
+        engine.publish_status();
+        engine
+    }
+
+    fn base(waveform: Waveform, mode: VoiceMode, sample_rate: u32, monitor: LoopMonitor) -> Self {
         let mut first = Instrument::new(
             1,
             SynthSettings {
@@ -498,17 +577,14 @@ impl LiveEngine {
                 env: Adsr::default(),
             },
         );
-        let scope = Oscilloscope::new(sample_rate);
-        monitor.register_scope(1, scope.clone());
-        first.attach_scope(scope);
         let keyboard = first.keyboard.take().unwrap();
         let mut engine = Self {
             keyboard,
             keyboard_amplitude: config::LIVE_NOTE_AMPLITUDE,
-            synth_signals: [SynthSignal {
-                sample: 0.0,
-                reference: None,
-            }; config::NOTE_ID_COUNT],
+            scope_signals: monitor
+                .scopes
+                .as_ref()
+                .map(|_| Box::new([SynthSignal::default(); config::NOTE_ID_COUNT])),
             instruments: Some(first),
             selected_synth: 1,
             tracks: Some(LoopTrack::new(
@@ -546,7 +622,6 @@ impl LiveEngine {
             mode,
         };
         engine.mixer.set_meter_sample_rate(sample_rate);
-        engine.publish_status();
         engine
     }
     pub fn from_project(project: &crate::song::Song, rate: u32, monitor: LoopMonitor) -> Box<Self> {
@@ -562,24 +637,18 @@ impl LiveEngine {
     ) -> Box<Self> {
         let kind = project.instruments[0].kind;
         let first = instruments.sound(kind, TrackRole::for_instrument(kind));
-        let mut engine = Box::new(Self::new(
-            first.waveform,
-            first.mode,
-            rate,
-            LoopMonitor::default(),
-        ));
-        engine.monitor = monitor;
+        let mut engine = Box::new(Self::base(first.waveform, first.mode, rate, monitor));
         engine.instruments = None;
-        engine.monitor.scopes.lock().unwrap().clear();
+        if let Some(registry) = &engine.monitor.scopes {
+            registry.lock().unwrap().clear();
+        }
         for saved in &project.instruments {
             let mut instrument = Instrument::new(
                 saved.id,
                 instruments.sound(saved.kind, TrackRole::for_instrument(saved.kind)),
             );
             instrument.set_drum_map(&saved.drum_map, instruments);
-            let scope = Oscilloscope::new(rate);
-            engine.monitor.register_scope(saved.id, scope.clone());
-            instrument.attach_scope(scope);
+            engine.monitor.attach_scope(&mut instrument, rate);
             instrument.next = engine.instruments.take();
             engine.instruments = Some(instrument);
         }
@@ -1356,30 +1425,29 @@ impl LiveEngine {
         self.mixer.begin_frame();
         let has_solo = self.has_solo();
         let rate = self.sample_rate;
-        let reference = if self.keyboard_amplitude > 0.0 {
-            self.keyboard.lowest_oscillator()
-        } else {
-            None
-        };
-        let sample = self.keyboard.next_sample(rate) * self.keyboard_amplitude;
-        self.synth_signals[usize::from(self.selected_synth)] = SynthSignal { sample, reference };
-        self.mixer.add(Source::Synth(self.selected_synth), sample);
+        let selected_sample = render_keyboard(
+            &mut self.keyboard,
+            self.keyboard_amplitude,
+            self.selected_synth,
+            rate,
+            &mut self.mixer,
+            self.scope_signals.as_deref_mut(),
+        );
         let mut instruments = self.instruments.as_deref_mut();
         while let Some(instrument) = instruments {
-            if let Some(keyboard) = &mut instrument.keyboard {
-                let reference = if instrument.settings.amplitude > 0.0 {
-                    keyboard.lowest_oscillator()
-                } else {
-                    None
-                };
-                let sample = keyboard.next_sample(rate) * instrument.settings.amplitude;
-                self.synth_signals[usize::from(instrument.id)] = SynthSignal { sample, reference };
-                self.mixer.add(Source::Synth(instrument.id), sample);
-            }
-            instrument.level = self.mixer.follow_level(
-                instrument.level,
-                self.synth_signals[usize::from(instrument.id)].sample,
-            );
+            let sample = if let Some(keyboard) = &mut instrument.keyboard {
+                render_keyboard(
+                    keyboard,
+                    instrument.settings.amplitude,
+                    instrument.id,
+                    rate,
+                    &mut self.mixer,
+                    self.scope_signals.as_deref_mut(),
+                )
+            } else {
+                selected_sample
+            };
+            instrument.level = self.mixer.follow_level(instrument.level, sample);
             instruments = instrument.next.as_deref_mut();
         }
         let instruments = self.instruments.as_deref();
@@ -1407,47 +1475,23 @@ impl LiveEngine {
                     }
                 }
             }
-            let reference = if !track.muted
-                && (!has_solo || track.solo)
-                && track.volume > 0.0
-                && track.synth_amplitude > 0.0
-            {
-                track.playback.lowest_oscillator()
-            } else {
-                None
-            };
-            let sample = track.playback.next_sample(rate) * track.synth_amplitude;
-            let output = if !track.muted && (!has_solo || track.solo) {
-                sample * f64::from(track.volume)
-            } else {
-                0.0
-            };
-            track.level = self.mixer.follow_level(track.level, output);
-            self.mixer.add(Source::Track(track.id), output);
-            self.synth_signals[usize::from(track.synth_id)].add(output, reference);
+            track.render(
+                rate,
+                has_solo,
+                &mut self.mixer,
+                self.scope_signals.as_deref_mut(),
+            );
             cursor = track.next.as_deref_mut();
         }
         let mut link = &mut self.retiring;
         while link.is_some() {
             let track = link.as_mut().unwrap();
-            let reference = if !track.muted
-                && (!has_solo || track.solo)
-                && track.volume > 0.0
-                && track.synth_amplitude > 0.0
-            {
-                track.playback.lowest_oscillator()
-            } else {
-                None
-            };
-            let sample = track.playback.next_sample(rate) * track.synth_amplitude;
-            let output = if !track.muted && (!has_solo || track.solo) {
-                sample * f64::from(track.volume)
-            } else {
-                0.0
-            };
-            track.level = self.mixer.follow_level(track.level, output);
-            self.mixer.add(Source::Track(track.id), output);
-            self.synth_signals[usize::from(track.synth_id)].add(output, reference);
+            track.render(
+                rate,
+                has_solo,
+                &mut self.mixer,
+                self.scope_signals.as_deref_mut(),
+            );
             if track.playback.is_active() {
                 link = &mut link.as_mut().unwrap().next;
             } else {
@@ -1499,16 +1543,18 @@ impl LiveEngine {
                 self.release_input(InputId((index + 1) as u8));
             }
         }
-        let mut node = self.instruments.as_deref_mut();
-        while let Some(instrument) = node {
-            if let Some(scope) = &mut instrument.scope {
-                let signal = self.synth_signals[usize::from(instrument.id)];
-                let trigger = signal.reference.is_some_and(|(frequency, phase)| {
-                    phase < std::f64::consts::TAU * frequency / f64::from(rate)
-                });
-                scope.push(signal.sample as f32, trigger);
+        if let Some(signals) = &self.scope_signals {
+            let mut node = self.instruments.as_deref_mut();
+            while let Some(instrument) = node {
+                if let Some(scope) = &mut instrument.scope {
+                    let signal = signals[usize::from(instrument.id)];
+                    let trigger = signal.reference.is_some_and(|(frequency, phase)| {
+                        phase < std::f64::consts::TAU * frequency / f64::from(rate)
+                    });
+                    scope.push(signal.sample as f32, trigger);
+                }
+                node = instrument.next.as_deref_mut();
             }
-            node = instrument.next.as_deref_mut();
         }
         self.mixer.finish_frame(frame)
     }
@@ -1704,14 +1750,17 @@ mod tests {
             ("bwv_847", 5, 136.6),
             ("dammit", 7, 7.1),
         ] {
-            let path = format!(
-                "{}/../data/songs/{name}.json",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let mut song = crate::song::Song::read(&path).unwrap();
+            let path = format!("{}/../data/songs/{name}.json", env!("CARGO_MANIFEST_DIR"));
+            let mut song = crate::storage::songs::read(&path).unwrap();
             let set = InstrumentSet {
-                lead: PitchedVoice::new(PitchedPreset::Strings, VoiceMode::Legato),
-                bass: PitchedVoice::new(PitchedPreset::Mellow, VoiceMode::Monophonic),
+                lead: PitchedVoice::new(
+                    "strings".parse::<PitchedPreset>().unwrap(),
+                    VoiceMode::Legato,
+                ),
+                bass: PitchedVoice::new(
+                    "mellow".parse::<PitchedPreset>().unwrap(),
+                    VoiceMode::Monophonic,
+                ),
                 ..Default::default()
             };
             let voice_count = |song: &crate::song::Song| {
@@ -1733,7 +1782,7 @@ mod tests {
 
     #[test]
     fn grouped_kit_recording_skips_unmapped_keys_at_the_boundary_and_during_play() {
-        let song = crate::song::Song::read(concat!(
+        let song = crate::storage::songs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/clockwork_march.json"
         ))
@@ -1770,7 +1819,7 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/clockwork_march.json"
         );
-        let song = crate::song::Song::read(path).unwrap();
+        let song = crate::storage::songs::read(path).unwrap();
         let rate = 8_000;
         let mut engine = song.prepare(rate, LoopMonitor::default());
         let kit = engine.instrument(1).unwrap();
@@ -1865,6 +1914,36 @@ mod tests {
             engine.mixer.finish_frame(&mut frame);
             assert_eq!(frame, [0.0]);
         }
+    }
+
+    #[test]
+    fn headless_playback_skips_scopes_without_changing_audio() {
+        let song = crate::storage::songs::get("fur_elise").unwrap();
+        let visible = LoopMonitor::default();
+        let headless = LoopMonitor::headless();
+        let mut studio = song.prepare(8_000, visible.clone());
+        let mut player = song.prepare(8_000, headless.clone());
+        assert_eq!(visible.read_scopes().len(), song.instruments.len());
+        assert!(player.scope_signals.is_none());
+        assert!(headless.read_scopes().is_empty());
+        for instrument in &song.instruments {
+            assert!(player.instrument(instrument.id).unwrap().scope.is_none());
+        }
+
+        studio.start_at_beat(0.0);
+        player.start_at_beat(0.0);
+        let mut audible = false;
+        for _ in 0..16_000 {
+            let mut a = [0.0; 2];
+            let mut b = [0.0; 2];
+            assert_eq!(
+                studio.next_frame(&mut a).to_bits(),
+                player.next_frame(&mut b).to_bits()
+            );
+            assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
+            audible |= a[0].abs() > 0.001;
+        }
+        assert!(audible);
     }
 
     #[test]

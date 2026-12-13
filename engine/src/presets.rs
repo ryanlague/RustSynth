@@ -1,5 +1,5 @@
-use crate::{content,live_engine::SynthSettings};
-use std::{collections::BTreeMap,sync::OnceLock};
+use crate::{live_engine::SynthSettings, storage::sounds};
+use std::{collections::BTreeMap, sync::OnceLock};
 
 #[derive(Clone, Copy, Debug)]
 pub struct SynthPreset {
@@ -9,7 +9,9 @@ pub struct SynthPreset {
     pub settings: SynthSettings,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum InstrumentKind {
     Keys,
@@ -29,83 +31,86 @@ pub enum InstrumentKind {
 }
 
 impl InstrumentKind {
-    pub const ALL:[Self;14]={
+    pub const ALL: [Self; 14] = {
         use InstrumentKind::*;
-    [
-        Keys,
-        Pluck,
-        Pad,
-        Bass,
-        Lead,
-        Kick,
-        HiHat,
-        Snare,
-        NoiseTom,
-        Guitar,
-        LeadVoice,
-        HarmonyVoice,
-        OohVoice,
-        Piano,
-    ]
+        [
+            Keys,
+            Pluck,
+            Pad,
+            Bass,
+            Lead,
+            Kick,
+            HiHat,
+            Snare,
+            NoiseTom,
+            Guitar,
+            LeadVoice,
+            HarmonyVoice,
+            OohVoice,
+            Piano,
+        ]
     };
 
-    pub fn preset(self)->SynthPreset {
-        let file=catalog().iter().find(|s|s.instrument==Some(self)).expect("validated instrument");
-        SynthPreset{instrument:self,name:&file.name,description:&file.description,settings:file.settings.expect("validated sound")}
+    pub fn preset(self) -> SynthPreset {
+        let file = catalog()
+            .iter()
+            .find(|s| s.instrument == Some(self))
+            .expect("validated instrument");
+        SynthPreset {
+            instrument: self,
+            name: &file.name,
+            description: &file.description,
+            settings: file.settings.expect("validated sound"),
+        }
     }
 }
-pub fn synth_presets()->[SynthPreset;14]{InstrumentKind::ALL.map(InstrumentKind::preset)}
+pub fn synth_presets() -> [SynthPreset; 14] {
+    InstrumentKind::ALL.map(InstrumentKind::preset)
+}
 
-#[derive(serde::Serialize,serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SoundFile {
-    pub name:String,
-    #[serde(default,skip_serializing_if="String::is_empty")]
-    pub description:String,
-    #[serde(default,skip_serializing_if="Option::is_none")]
-    pub instrument:Option<InstrumentKind>,
-    #[serde(default,skip_serializing_if="Option::is_none")]
-    pub settings:Option<SynthSettings>,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<InstrumentKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<SynthSettings>,
     /// A family can provide different patches for different instruments.
-    #[serde(default,skip_serializing_if="Option::is_none")]
-    pub voices:Option<BTreeMap<InstrumentKind,SynthSettings>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voices: Option<BTreeMap<InstrumentKind, SynthSettings>>,
 }
 
-impl SoundFile {
-    pub fn read(dir:&str)->Result<Vec<Self>,String>{
-        let files:Vec<Self>=content::read(dir)?;
-        for file in &files {
-            match (&file.settings,&file.voices){
-                (Some(s),None)=>s.validate().map_err(|e|format!("{}: {e}",file.name))?,
-                (None,Some(map)) if file.instrument.is_none()=>{
-                    for s in map.values(){s.validate().map_err(|e|format!("{}: {e}",file.name))?;}
+static SOUNDS: OnceLock<Result<Vec<SoundFile>, String>> = OnceLock::new();
+
+pub(crate) fn library() -> Result<&'static [SoundFile], String> {
+    SOUNDS
+        .get_or_init(|| {
+            let files = sounds::load(sounds::DIRECTORY)?;
+            for kind in InstrumentKind::ALL {
+                if files.iter().filter(|s| s.instrument == Some(kind)).count() != 1 {
+                    return Err(format!(
+                        "Expected one default sound for {kind:?} in {}",
+                        sounds::DIRECTORY
+                    ));
                 }
-                _=>return Err(format!("{} must define either a patch or a sound family",file.name)),
             }
-        }
-        Ok(files)
-    }
+            if !files
+                .iter()
+                .any(|f| f.name == "standard" && f.voices.is_some())
+            {
+                return Err("Missing standard sound family".into());
+            }
+            Ok(files)
+        })
+        .as_deref()
+        .map_err(Clone::clone)
 }
 
-static SOUNDS:OnceLock<Result<Vec<SoundFile>,String>>=OnceLock::new();
-pub fn initialize()->Result<(),String>{
-    SOUNDS.get_or_init(||{
-        let files=SoundFile::read(content::SOUNDS)?;
-        for kind in InstrumentKind::ALL {
-            if files.iter().filter(|s|s.instrument==Some(kind)).count()!=1 {
-                return Err(format!("Expected one default sound for {kind:?} in {}",content::SOUNDS));
-            }
-        }
-        if !files.iter().any(|f|f.name=="standard" && f.voices.is_some()){
-            return Err("Missing standard sound family".into());
-        }
-        Ok(files)
-    }).as_ref().map(|_|()).map_err(Clone::clone)
-}
-
-pub(crate) fn catalog()->&'static [SoundFile] {
-    initialize().expect("Invalid sound library");
-    SOUNDS.get().unwrap().as_ref().unwrap()
+pub(crate) fn catalog() -> &'static [SoundFile] {
+    library().expect("Invalid sound library")
 }
 
 #[cfg(test)]

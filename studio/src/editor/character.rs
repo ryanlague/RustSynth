@@ -1,7 +1,7 @@
 //! A character draft is independent of both the song and the band lineup.
 use super::*;
 use crate::synth::VoiceMode;
-use figurine::profiles::{self, Profile};
+use rust_synth_engine::storage::characters::{self as profiles, Profile};
 use rust_synth_engine::{
     instrument_set::PitchedVoice,
     instrument_type::{Family, TrackRole},
@@ -13,15 +13,12 @@ pub(super) struct CharacterDesigner {
 impl Default for CharacterDesigner {
     fn default() -> Self {
         Self {
-            profile: profiles::builtins()
-                .into_iter()
-                .find(|p| p.name == "Linnet")
-                .unwrap(),
+            profile: profiles::catalog()[0].clone(),
         }
     }
 }
 
-fn voice(ui: &mut egui::Ui, v: &mut PitchedVoice, patches: &sounds::Patches) {
+fn voice(ui: &mut egui::Ui, v: &mut PitchedVoice, patches: &storage::sounds::Patches) {
     let label = v.patch.map_or(v.preset.name(), |s| {
         patches
             .iter()
@@ -31,7 +28,7 @@ fn voice(ui: &mut egui::Ui, v: &mut PitchedVoice, patches: &sounds::Patches) {
     egui::ComboBox::from_id_salt("timbre")
         .selected_text(label)
         .show_ui(ui, |ui| {
-            for p in sounds::PRESETS {
+            for p in rust_synth_engine::instrument_set::PitchedPreset::all() {
                 if ui
                     .selectable_label(v.patch.is_none() && v.preset == p, p.name())
                     .clicked()
@@ -42,7 +39,7 @@ fn voice(ui: &mut egui::Ui, v: &mut PitchedVoice, patches: &sounds::Patches) {
             }
             if !patches.is_empty() {
                 ui.separator();
-                ui.weak("My sounds");
+                ui.weak("Patches");
             }
             for (name, sound) in patches {
                 if ui.selectable_label(v.patch == Some(*sound), name).clicked() {
@@ -76,33 +73,15 @@ fn voice(ui: &mut egui::Ui, v: &mut PitchedVoice, patches: &sounds::Patches) {
     }
 }
 impl CharacterDesigner {
-    pub fn custom_name(&self) -> Option<String> {
-        (self.profile.id >= 128).then(|| self.profile.name.clone())
-    }
     pub fn save(&mut self, path: &str, name: &str) -> Result<(), String> {
-        let mut list = profiles::load(path)?;
-        let mut profile = self.profile.clone();
-        profile.name = name.trim().into();
-        if let Some(old) = list
-            .iter_mut()
-            .find(|p| p.name.eq_ignore_ascii_case(&profile.name))
-        {
-            profile.id = old.id;
-            *old = profile.clone();
-        } else {
-            profile.id = (128..=255)
-                .find(|id| !list.iter().any(|p| p.id == *id))
-                .ok_or("Character library is full")?;
-            list.push(profile.clone());
-        }
-        profiles::save(path, &list)?;
-        self.profile = profile;
+        self.profile = profiles::save_as(path, name, &self.profile)?;
         Ok(())
     }
+
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        patches: &sounds::Patches,
+        patches: &storage::sounds::Patches,
         player: usize,
         action: &mut Action,
     ) {
@@ -183,14 +162,16 @@ mod tests {
         let file =
             std::env::temp_dir().join(format!("character-draft-{}.json", std::process::id()));
         let path = file.to_str().unwrap();
-        assert!(designer.save(path, "Linnet").is_err());
-        designer.profile.instruments.drums = DrumKit::Toy;
+        let original = band.selected().clone();
+        assert!(designer.save(path, "").is_err());
+        designer.profile.instruments.drums = "toy".parse::<DrumKit>().unwrap();
         designer.save(path, "Pipit").unwrap();
-        assert_eq!(band.selected().name, "Linnet");
+        assert_eq!(band.selected(), &original);
         let saved = profiles::load(path).unwrap().remove(0);
         assert_eq!(saved, designer.profile);
         band.apply(saved);
         assert_eq!(band.selected().name, "Pipit");
-        std::fs::remove_file(file).unwrap();
+        std::fs::remove_file(file.join("pipit.json")).unwrap();
+        std::fs::remove_dir(file).unwrap();
     }
 }

@@ -137,3 +137,83 @@ fn injected_buttons_can_play_and_repeated_exit_disconnects_only_once() {
     assert_eq!(disconnects.load(Ordering::Relaxed), 1);
     assert_eq!(*sent.lock().unwrap(), b"HELOB\n\x02PLAY1\nP");
 }
+
+#[test]
+fn listing_handles_fragmentation_empty_results_and_conductor_errors() {
+    use controller::Category;
+    fn client(reply: &'static [u8]) -> Controller {
+        Controller::with_connector(move || {
+            Ok(Box::new(MemoryStream {
+                reply,
+                sent: Default::default(),
+            }))
+        })
+    }
+    assert_eq!(
+        client(b"\0\0\0\x09Wren\nLark")
+            .list(Category::Characters)
+            .unwrap(),
+        ["Wren", "Lark"]
+    );
+    assert!(client(&[0; 4]).list(Category::Bands).unwrap().is_empty());
+    assert_eq!(
+        client(b"\0\x04oops")
+            .list(Category::Songs)
+            .unwrap_err()
+            .to_string(),
+        "oops"
+    );
+    assert!(client(b"\0\0\0\x04abc").list(Category::Songs).is_err());
+}
+
+#[test]
+fn timing_overrides_leave_subsequent_requests_unchanged() {
+    use protocol::{
+        Schedule, song_change,
+        transport::{self, Action, TempoPercent},
+    };
+    let connector = MockConnector::default();
+    let c = connector.connect_to_conductor().unwrap().controller;
+    c.at(Schedule::NextBeat).change_song("dammit").unwrap();
+    c.at(Schedule::Immediate).next_song().unwrap();
+    c.at(Schedule::LoopBoundary).tempo(80).unwrap();
+    c.set_handoff_policy(Schedule::NextNote).unwrap();
+    c.pause().unwrap();
+    c.previous_song().unwrap();
+    c.change_song("hey_jude").unwrap();
+
+    let sent = connector.sent.lock().unwrap();
+    let mut bytes = sent.as_slice();
+    let mut greeting = [0; 6];
+    bytes.read_exact(&mut greeting).unwrap();
+    assert_eq!(
+        song_change::read_request(&mut bytes, &greeting).unwrap(),
+        ("dammit".into(), Schedule::NextBeat)
+    );
+    for expected in [
+        (Action::NextSong, Schedule::Immediate),
+        (
+            Action::Tempo(TempoPercent::new(80).unwrap()),
+            Schedule::LoopBoundary,
+        ),
+        (
+            Action::SetHandoffPolicy(Schedule::NextNote),
+            Schedule::Immediate,
+        ),
+        (Action::Pause, Schedule::Immediate),
+        (Action::PreviousSong, Schedule::LoopBoundary),
+    ] {
+        bytes.read_exact(&mut greeting).unwrap();
+        assert_eq!(
+            transport::read_request(&mut bytes, &greeting).unwrap(),
+            expected
+        );
+    }
+    bytes.read_exact(&mut greeting).unwrap();
+    assert_eq!(&greeting, song_change::GREETING);
+    assert_eq!(
+        song_change::read_request(&mut bytes, &greeting).unwrap(),
+        ("hey_jude".into(), Schedule::LoopBoundary)
+    );
+    assert!(bytes.is_empty());
+}

@@ -1,10 +1,9 @@
+mod catalog;
 mod connected_player;
 mod connections;
-mod handoff_policy;
 mod playback;
 mod session_song;
-
-pub(crate) use handoff_policy::HandoffPolicy;
+mod timing;
 
 use self::{
     connected_player::ConnectedPlayer,
@@ -12,8 +11,11 @@ use self::{
     session_song::SessionSong,
 };
 use crate::network::{Listener, Stream};
-use crate::{assignment::Assignment, character::CharacterName};
-use protocol::LOCAL_PLAYER_ID;
+use protocol::{LOCAL_PLAYER_ID, Schedule};
+use rust_synth_engine::{
+    assignment::{self, Assignment},
+    character::CharacterName,
+};
 use std::{
     error::Error,
     thread,
@@ -25,9 +27,9 @@ pub(crate) struct Conductor {
     listener: Box<dyn Listener>,
     players: Vec<ConnectedPlayer>,
     song: SessionSong,
-    next_song: Option<SessionSong>,
+    next_song: Option<(SessionSong, Schedule)>,
     epoch: Instant,
-    handoff_policy: HandoffPolicy,
+    handoff_policy: Schedule,
     playback: Playback,
     // A connected player becomes active only after audio confirms the handoff.
     active_ids: Vec<u8>,
@@ -38,14 +40,10 @@ pub(crate) struct Conductor {
 }
 
 impl Conductor {
-    pub(crate) fn new(
-        listener: Box<dyn Listener>,
-        handoff_policy: HandoffPolicy,
-        song: &str,
-    ) -> Result<Self> {
+    pub(crate) fn new(listener: Box<dyn Listener>, song: &str) -> Result<Self> {
         Ok(Self {
             listener,
-            handoff_policy,
+            handoff_policy: Schedule::DEFAULT_MEMBERSHIP,
             song: SessionSong::load(song)?,
             next_song: None,
             epoch: Instant::now(),
@@ -97,8 +95,8 @@ impl Conductor {
             return Ok(());
         }
         self.prepare_until_ready()?;
-        if self.playback.start_us().is_some() {
-            self.schedule_playback(None, None)?;
+        if self.playback.is_running() {
+            self.schedule_playback(self.handoff_policy, None)?;
         }
         Ok(())
     }
@@ -121,7 +119,7 @@ impl Conductor {
         log::info!("Preparing track assignments.");
         log::info!(
             "\n{}",
-            crate::assignment_log::table(&self.song.score, &parts, |id| {
+            assignment::format_table(&self.song.score, &parts, |id| {
                 let player = self
                     .players
                     .iter()

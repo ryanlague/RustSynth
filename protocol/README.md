@@ -16,8 +16,20 @@ A phone acting only as a remote can implement just this section.
 
 | Request | Bytes |
 | --- | --- |
+| List library | `LIST1\n` followed by a category tag |
 | Playback | `PLAY1\n` followed by one tag below |
 | Change song | `SONG1\n`, one unsigned byte for the UTF-8 byte count, then the song ID |
+
+For a timing override, replace `PLAY1\n` with `PLAY2\n` or `SONG1\n` with
+`SONG2\n`. Insert one schedule byte immediately after the greeting, before
+the usual payload. Use `I` for immediate, `N` for next note, `B` for next
+beat or `L` for loop boundary. The original greetings default to loop
+boundary for song selection (including next and previous) and immediate
+for other playback actions.
+
+Send `PLAY1\n` followed by `A` and a schedule byte to change the session's
+join and leave policy. It starts at next note and never changes a deadline
+already sent to players.
 
 The tempo request uses the tag `%` followed by a single u8 percentage (25–200, normal speed 100).
 The other tags are `P` play, `H` pause, `S` stop, `T` toggle, `N` next song and
@@ -28,13 +40,19 @@ Read a u16 response length. Zero means accepted. Otherwise read that many
 bytes of UTF-8 error text. Close the connection after the reply. An accepted
 command may take effect later at a scheduled handoff.
 
+For a list request, use `S` for songs, `C` for characters, `P` for sounds,
+`D` for drum kits, `B` for bands or `M` for mixers. After a zero error length,
+read a u16 payload byte count and then that many UTF-8 bytes. The names
+are separated by LF with no trailing LF. Zero payload bytes means an empty
+list. An error has no payload. Listing leaves the session unchanged.
+
 ## Join as a player
 
 1. Send `HELOB\n` followed by the character ID as a single byte. The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
-   7 Oriole, 8 Thrush and 9 Linnet. IDs 128 through 255 refer to custom
-   characters in `data/characters.json`. All participants need the same file
-   when using custom characters. The handshake sends only the ID.
+   7 Oriole, 8 Thrush and 9 Linnet. Each file in `data/characters/` assigns a
+   unique ID from 1 through 255. Keep the same character, sound and drum kit
+   libraries on every participant. The handshake sends only the ID.
 2. Read `WELCOME\n`, then a player ID and a character instance number, both
    nonzero u8 values. Player 1 is local to the conductor.
 3. Read the initial song. Every song is a u32 byte length followed by UTF-8 JSON.

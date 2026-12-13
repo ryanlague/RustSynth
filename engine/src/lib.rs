@@ -1,8 +1,9 @@
 //! Shared music engine for Studio and figurines.
 
+pub mod assignment;
 pub mod audio_error;
+pub mod character;
 pub mod config;
-pub mod content;
 pub mod constants;
 mod delay;
 pub mod demo;
@@ -20,6 +21,7 @@ pub mod note;
 pub mod oscilloscope;
 pub mod presets;
 pub mod song;
+pub mod storage;
 pub mod synth;
 pub mod synth_event;
 pub mod tempo;

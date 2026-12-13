@@ -30,8 +30,8 @@ impl Page {
     }
     fn files(self) -> Option<(&'static str, &'static str)> {
         match self {
-            Self::Main => Some(("data/mixers", ".json")),
-            Self::Edit(Tab::Song) => Some((config::PROJECT_DIRECTORY, config::PROJECT_FILE_SUFFIX)),
+            Self::Main => Some((mixers::DIRECTORY, ".json")),
+            Self::Edit(Tab::Song) => Some((songs::DIRECTORY, config::PROJECT_FILE_SUFFIX)),
             _ => None,
         }
     }
@@ -42,27 +42,6 @@ pub(super) struct FileDialog {
     page: Page,
     value: String,
     choices: Vec<String>,
-}
-
-fn files_in(dir: &str, suffix: &str) -> Result<Vec<String>, String> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
-        Err(e) => return Err(format!("{dir}: {e}")),
-    };
-    let mut names = vec![];
-    for entry in entries {
-        let entry = entry.map_err(|e| e.to_string())?;
-        if let Some(name) = entry
-            .file_name()
-            .to_str()
-            .and_then(|f| f.strip_suffix(suffix))
-        {
-            names.push(name.to_owned());
-        }
-    }
-    names.sort();
-    Ok(names)
 }
 
 impl FileDialog {
@@ -162,13 +141,17 @@ impl SynthApp {
             Page::Audio => return,
             Page::Edit(tab) if tab != Tab::Song => self.editor.library_items(tab),
             page => {
-                let (dir, suffix) = page.files().unwrap();
                 let path = if page == Page::Main {
                     &self.mixer_path
                 } else {
                     &self.project_path
                 };
-                files_in(dir, suffix).map(|names| (names, path.clone()))
+                (if page == Page::Main {
+                    mixers::names()
+                } else {
+                    songs::file_names()
+                })
+                .map(|names| (names, path.clone()))
             }
         };
         match items {
@@ -193,15 +176,11 @@ impl SynthApp {
     fn submit_file(&mut self, dialog: &FileDialog) -> Result<(), String> {
         let value = dialog.value.trim();
         match (dialog.page, dialog.operation) {
-            (Page::Main, Operation::Save) => self.mixer.config.save_profile(value)?,
+            (Page::Main, Operation::Save) => mixers::write(value, &self.mixer.config)?,
             (Page::Main, Operation::Load) => self.load_mixer_profile(value)?,
             (Page::Edit(Tab::Song), Operation::Save) => {
-                self.editor
-                    .draft
-                    .as_ref()
-                    .ok_or("No song open")?
-                    .song
-                    .write(value)?;
+                let draft = self.editor.draft.as_ref().ok_or("No song open")?;
+                songs::write(value, &draft.song)?;
             }
             (Page::Edit(Tab::Song), Operation::Load) => self.load_project(value)?,
             (Page::Edit(tab), Operation::Save) => self.editor.save_item(tab, value)?,

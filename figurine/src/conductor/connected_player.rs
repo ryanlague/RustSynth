@@ -1,7 +1,7 @@
 //! The conductor's connection to one local or remote player.
-use crate::character::CharacterName;
 use crate::network::Stream;
 use protocol::Command;
+use rust_synth_engine::character::{Character, CharacterName};
 use std::{io, time::Instant};
 
 const CLOCK_PROBES: usize = 8;
@@ -20,11 +20,8 @@ impl ConnectedPlayer {
         id: u8,
         used_names: impl Iterator<Item = CharacterName>,
     ) -> io::Result<Self> {
-        let character =
-            crate::character::Character::from_wire(protocol::receive_hello(&mut stream)?)
-                .ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "Invalid character ID")
-                })?;
+        let character = Character::from_wire(protocol::receive_hello(&mut stream)?)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Invalid character ID"))?;
         let name = CharacterName::available(character, used_names);
         protocol::send_welcome(&mut stream, id, name.number)?;
         Ok(Self {

@@ -731,7 +731,7 @@ impl Roll {
 mod tests {
     use super::*;
     fn song() -> Song {
-        Song::read(concat!(
+        rust_synth_engine::storage::songs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/hey_jude.json"
         ))

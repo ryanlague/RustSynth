@@ -1,13 +1,13 @@
 //! Device startup, connections and shutdown for either session role.
 use crate::{
-    character::Character,
-    conductor::{Conductor, HandoffPolicy},
+    conductor::Conductor,
     input::{ExitCallback, InputSource},
     network::{DisconnectCallback, FigurineConnector},
     player::PlayerSession,
     role::Role,
 };
 use controller::Controller;
+use rust_synth_engine::character::Character;
 use std::{
     error::Error,
     sync::{
@@ -42,17 +42,14 @@ impl Figurine {
 
     pub(crate) fn run(mut self, role: Role) -> Result<()> {
         match role {
-            Role::Conductor {
-                song,
-                handoff_policy,
-            } => self.host(&song, handoff_policy),
+            Role::Conductor { song } => self.host(&song),
             Role::Bandmate => self.join(),
         }
     }
 
-    fn host(&mut self, song: &str, handoff_policy: HandoffPolicy) -> Result<()> {
+    fn host(&mut self, song: &str) -> Result<()> {
         let endpoint = self.connector.listen_for_connections()?;
-        let conductor = Conductor::new(endpoint.listener, handoff_policy, song)?;
+        let conductor = Conductor::new(endpoint.listener, song)?;
         self.start_input(endpoint.controller, None)?;
 
         // Establish player 1 before accepting bandmates on the public listener.

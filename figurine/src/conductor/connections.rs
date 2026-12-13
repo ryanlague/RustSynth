@@ -1,9 +1,6 @@
 use super::{Conductor, Result, connected_player::ConnectedPlayer};
 use crate::network::Stream;
-use protocol::{
-    LOCAL_PLAYER_ID, song_change,
-    transport::{self, Action},
-};
+use protocol::{LOCAL_PLAYER_ID, song_change, transport};
 use std::{
     io::{self, Read},
     time::{Duration, Instant},
@@ -32,15 +29,18 @@ impl Conductor {
         stream.read_exact(&mut greeting)?;
         match &greeting {
             protocol::HELLO => self.welcome_bandmate(stream),
-            song_change::GREETING => {
-                let name = song_change::read_name(&mut stream)?;
-                let result = self.queue_song(&name);
+            protocol::catalog::GREETING => super::catalog::respond(stream),
+            song_change::GREETING | song_change::SCHEDULED_GREETING => {
+                let result = song_change::read_request(&mut stream, &greeting)
+                    .map_err(Into::into)
+                    .and_then(|(name, schedule)| self.queue_song(&name, schedule));
                 protocol::reply(&mut stream, result)?;
                 Ok(())
             }
-            transport::GREETING => {
-                let action = Action::read(&mut stream)?;
-                let result = self.handle_action(action);
+            transport::GREETING | transport::SCHEDULED_GREETING => {
+                let result = transport::read_request(&mut stream, &greeting)
+                    .map_err(Into::into)
+                    .and_then(|(action, schedule)| self.handle_action(action, schedule));
                 protocol::reply(&mut stream, result)?;
                 Ok(())
             }
@@ -62,7 +62,7 @@ impl Conductor {
         log::info!(
             "{} connected; join scheduled ({}).",
             player.name,
-            self.handoff_policy.label()
+            self.handoff_policy
         );
         player.send_song(&self.song.bytes)?;
         self.players.push(player);
@@ -98,7 +98,7 @@ impl Conductor {
                 log::warn!(
                     "{} disconnected during {operation}: {error}. Leave scheduled ({}).",
                     player.name,
-                    self.handoff_policy.label()
+                    self.handoff_policy
                 );
                 false
             }

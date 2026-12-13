@@ -1,6 +1,6 @@
 use super::{Conductor, Result, playback::Playback};
-use crate::assignment::AssignmentTrack;
-use rust_synth_engine::{config, song::Song};
+use protocol::Schedule;
+use rust_synth_engine::{assignment::AssignmentTrack, song::Song};
 
 pub(super) struct SessionSong {
     pub(super) name: String,
@@ -28,12 +28,9 @@ impl SessionSong {
     }
 
     pub(super) fn load(name: &str) -> Result<Self> {
-        let song = crate::fetch::file_system::get_song(name)
-            .map_err(|error| format!("Could not load {name}: {error}"))?;
-        let song_bytes = serde_json::to_vec(&song)?;
-        if song_bytes.len() as u64 > config::MAX_PROJECT_FILE_BYTES {
-            return Err("Song exceeds the size limit".into());
-        }
+        let song = rust_synth_engine::storage::songs::get(name)
+            .map_err(|error| format!("Could not load {name:?}: {error}"))?;
+        let song_bytes = song.to_bytes()?;
         let tempo = rust_synth_engine::tempo::TempoMap::new(&song.tempo_changes);
         let tracks = AssignmentTrack::from_song(&song)?;
         if tracks.is_empty() {
@@ -50,14 +47,14 @@ impl SessionSong {
 }
 
 impl Conductor {
-    pub(super) fn queue_song(&mut self, name: &str) -> Result<()> {
+    pub(super) fn queue_song(&mut self, name: &str, schedule: Schedule) -> Result<()> {
         if self.next_song.is_some() {
             return Err("A song change is already queued".into());
         }
         let mut next = SessionSong::load(name)?;
         next.tempo.set_percent(self.song.tempo.percent());
-        self.next_song = Some(next);
-        log::info!("Song change queued: {name}.");
+        self.next_song = Some((next, schedule));
+        log::info!("Song change queued: {name} ({schedule}).");
         Ok(())
     }
 
@@ -65,7 +62,7 @@ impl Conductor {
         if self.scheduled_handoff.is_some() {
             return Ok(());
         }
-        let Some(next) = self.next_song.take() else {
+        let Some((next, schedule)) = self.next_song.take() else {
             return Ok(());
         };
         self.contact_players("song change", |player| player.replace_song(&next.bytes))?;
@@ -73,13 +70,9 @@ impl Conductor {
         let name = self.song.name.clone();
         self.needs_assignment = true;
         self.prepare_until_ready()?;
-        if self.playback.start_us().is_some() {
-            let start = self.schedule_playback(Some((name, &previous)), None)?;
-            self.playback = Playback::Running {
-                start_us: start,
-                offset_us: 0,
-                last_reported_cycle: 0,
-            };
+        if self.playback.is_running() {
+            let start = self.schedule_playback(schedule, Some(&previous))?;
+            self.playback = Playback::running(start, 0);
         } else {
             self.playback = Playback::Held { offset_us: 0 };
             log::info!("Song selected: {name}.");

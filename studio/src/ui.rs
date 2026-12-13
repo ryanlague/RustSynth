@@ -4,6 +4,7 @@ use crate::editor::{Editor, Tab};
 #[cfg(test)]
 use crate::presets::{SynthPreset, synth_presets};
 use files::{FileDialog, Operation};
+use rust_synth_engine::storage::{mixers, songs};
 use std::{cell::RefCell, sync::mpsc::Sender};
 
 use eframe::egui::{self, Event, Key};
@@ -16,7 +17,7 @@ use crate::{
     keyboard::{KeyEvent, Keys},
     live_engine::{Instrument, LoopMonitor, LoopStatus, LoopTrack, SynthSettings},
     looper::{LoopSettings, LoopState},
-    mixer::{MixerConfig, Source},
+    mixer::Source,
     mixer_ui::MixerUi,
     oscilloscope::Oscilloscope,
     synth::VoiceMode,
@@ -233,8 +234,8 @@ impl SynthApp {
             inputs: default_inputs(),
             selected_synth: 1,
             selected_track: None,
-            mixer_path: "data/mixers/default.json".into(),
-            project_path: crate::song::Song::default_path("recording"),
+            mixer_path: format!("{}/default.json", mixers::DIRECTORY),
+            project_path: songs::default_path("recording"),
             project_message: String::new(),
             project_error: false,
 
@@ -360,7 +361,7 @@ impl SynthApp {
         Ok(())
     }
     fn load_project(&mut self, path: &str) -> Result<(), String> {
-        let song = crate::song::Song::read(path).map_err(|e| format!("{path}: {e}"))?;
+        let song = songs::read(path).map_err(|e| format!("{path}: {e}"))?;
         self.install_project(song.clone(), None)?;
         self.editor.open(song, &self.synths, None);
         self.page = Page::Edit(Tab::Song);
@@ -435,7 +436,7 @@ impl SynthApp {
         Ok(())
     }
     fn load_mixer_profile(&mut self, path: &str) -> Result<(), String> {
-        let mut mixer = MixerConfig::load_profile(path)?;
+        let mut mixer = mixers::read(path)?;
         let channels = if let Some(output) = &mut self.audio_output {
             output.refresh_routes(&mut mixer)?;
             output.configure_project(&mixer)?
@@ -496,9 +497,8 @@ impl SynthApp {
         let settings = selected.settings;
         let kind = selected.kind;
         let mut instrument = Instrument::new(id, settings);
-        let scope = Oscilloscope::new(self.loop_status.sample_rate);
-        self.loop_monitor.register_scope(id, scope.clone());
-        instrument.attach_scope(scope);
+        self.loop_monitor
+            .attach_scope(&mut instrument, self.loop_status.sample_rate);
         self.synths.push(NamedSynth {
             id,
             name: format!("Synth {id}"),
@@ -1868,7 +1868,7 @@ mod tests {
         press(&mut app, "Save song");
         assert!(app.file_dialog.is_none());
         assert!(!app.project_error, "{}", app.project_message);
-        let saved = crate::song::Song::read(&app.project_path).unwrap();
+        let saved = songs::read(&app.project_path).unwrap();
         assert!(saved == app.editor.draft.as_ref().unwrap().song);
         std::fs::remove_file(file).unwrap();
         press(&mut app, "Apply to mixer");
@@ -1885,7 +1885,7 @@ mod tests {
         let song = snapshot.recv().unwrap().unwrap();
         song.validate().unwrap();
         assert_eq!(song.tracks[0].events.len(), 2);
-        assert_eq!(song.instruments[1].drum_map.len(), 3);
+        assert_eq!(song.instruments[1].drum_map.len(), 4);
     }
     #[test]
     fn studio_preserves_assignment_priorities_when_resaving_a_song() {
@@ -1905,11 +1905,8 @@ mod tests {
         );
         engine.publish_status();
         app.loop_status = app.loop_monitor.read();
-        app.project_path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../data/songs/fur_elise.json"
-        )
-        .into();
+        app.project_path =
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../data/songs/fur_elise.json").into();
         app.load_project(&app.project_path.clone()).unwrap();
         engine.handle(receiver.try_recv().unwrap());
         engine.publish_status();
@@ -1919,15 +1916,9 @@ mod tests {
         app.project_path = path.to_str().unwrap().into();
         let snapshot = app.snapshot().unwrap();
         engine.handle(receiver.try_recv().unwrap());
-        snapshot
-            .recv()
-            .unwrap()
-            .unwrap()
-            .write(&app.project_path)
-            .unwrap();
-
+        songs::write(&app.project_path, &snapshot.recv().unwrap().unwrap()).unwrap();
         assert!(!app.project_error, "{}", app.project_message);
-        let saved = crate::song::Song::read(&app.project_path).unwrap();
+        let saved = songs::read(&app.project_path).unwrap();
         std::fs::remove_file(path).unwrap();
         let priorities: Vec<_> = saved
             .tracks

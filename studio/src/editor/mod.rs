@@ -18,7 +18,10 @@ use crate::{
 };
 use eframe::egui::{self, Color32};
 pub(crate) use preview::{Preview, PreviewMix};
-use rust_synth_engine::instrument_set::{DrumKit, InstrumentSet};
+use rust_synth_engine::{
+    instrument_set::{DrumKit, InstrumentSet},
+    storage,
+};
 const ACCENT: Color32 = Color32::from_rgb(96, 210, 182);
 const GOLD: Color32 = Color32::from_rgb(248, 192, 102);
 
@@ -36,7 +39,7 @@ fn kit_picker(ui: &mut egui::Ui, kit: &mut DrumKit) {
     egui::ComboBox::from_id_salt("kit")
         .selected_text(kit.name())
         .show_ui(ui, |ui| {
-            for k in DrumKit::ALL {
+            for k in DrumKit::all() {
                 ui.selectable_value(kit, k, k.name());
             }
         });
@@ -122,6 +125,7 @@ pub struct Editor {
     band: band::Band,
     character: character::CharacterDesigner,
     pub navigate: Option<Tab>,
+    initialized: bool,
     message: String,
     error: String,
 }
@@ -146,9 +150,20 @@ impl Editor {
         self.message.clear();
         self.error.clear();
         self.refresh();
-        match sounds::read(sounds::SOUNDS) {
+        match storage::sounds::patches(storage::sounds::DIRECTORY) {
             Ok(library) => self.designer.library = library,
             Err(e) => self.error = format!("Cannot load sounds · {e}"),
+        }
+        if !self.initialized {
+            self.initialized = true;
+            match storage::bands::find(storage::bands::DIRECTORY, "default") {
+                Ok(Some(lineup)) => {
+                    self.band.set_lineup(lineup);
+                    self.character.profile = self.band.selected().clone();
+                }
+                Ok(None) => {}
+                Err(e) => self.error = e,
+            }
         }
         if let Err(e) = self.band.refresh() {
             self.error = format!("Cannot load characters · {e}");

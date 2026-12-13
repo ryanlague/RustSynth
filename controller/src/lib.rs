@@ -1,4 +1,5 @@
 //! One request per connection. The conductor owns playback state.
+pub use protocol::{Schedule, catalog::Category};
 use protocol::{song_change, transport::Action};
 use std::{
     error::Error,
@@ -14,6 +15,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Clone)]
 pub struct Controller {
+    schedule: Option<Schedule>,
     connect: Arc<dyn Fn() -> io::Result<Box<dyn protocol::Connection>> + Send + Sync>,
 }
 
@@ -35,12 +37,34 @@ impl Controller {
     ) -> Self {
         Self {
             connect: Arc::new(connect),
+            schedule: None,
         }
+    }
+
+    /// Return a controller with a timing override, leaving the original unchanged.
+    pub fn at(&self, schedule: Schedule) -> Self {
+        Self {
+            connect: self.connect.clone(),
+            schedule: Some(schedule),
+        }
+    }
+
+    pub fn set_handoff_policy(&self, policy: Schedule) -> Result<()> {
+        let mut stream = (self.connect)()?;
+        Action::SetHandoffPolicy(policy).request(&mut stream)
     }
 
     fn send(&self, action: Action) -> Result<()> {
         let mut stream = (self.connect)()?;
-        action.request(&mut stream)
+        action.request_at(
+            &mut stream,
+            self.schedule.unwrap_or_else(|| action.default_schedule()),
+        )
+    }
+
+    pub fn list(&self, category: Category) -> Result<Vec<String>> {
+        let mut stream = (self.connect)()?;
+        category.request(&mut stream)
     }
 
     pub fn play(&self) -> Result<()> {
@@ -68,8 +92,11 @@ impl Controller {
     }
 
     pub fn change_song(&self, name: &str) -> Result<()> {
-        song_change::validate_song_id(name)?;
         let mut stream = (self.connect)()?;
-        song_change::request(&mut stream, name)
+        song_change::request_at(
+            &mut stream,
+            name,
+            self.schedule.unwrap_or(Schedule::DEFAULT_SONG_CHANGE),
+        )
     }
 }

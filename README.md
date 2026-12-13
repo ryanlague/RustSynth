@@ -5,14 +5,19 @@ A Rust synth learning project with live keyboard playback and WAV rendering.
 
 ## Workspace layout
 
-- `engine/` (`rust_synth_engine`): synthesis, note events, transport, looper,
-  mixer, presets, project files, and reusable waveform capture. It depends only
-  on Serde and serde_json; no desktop UI or audio-device libraries.
+- `engine/` (`rust_synth_engine`) provides synthesis, note events, transport,
+  the looper, mixer, JSON storage and waveform capture. Studio and Figurine
+  share its character definitions, song serialization and track assignment rules. The engine uses
+  Serde, serde_json and fastrand and has no UI or audio-device dependencies.
 - `studio/` provides the desktop UI, computer keyboard input, device streams,
   macOS Bluetooth diagnostics, and WAV output. It imports the shared engine.
 - `figurine/` runs a conductor or bandmate and renders its assigned parts.
 - `controller/` provides a Rust control library and a CLI for sending commands.
 - [`protocol/`](protocol/README.md) defines the messages shared by figurines and controllers.
+
+Figurines and Studio’s internal preview players use `LoopMonitor::headless()`
+to skip waveform buffers and trigger detection. Studio’s visible synth scopes use
+`LoopMonitor::default()`. Both modes use the same audio renderer.
 
 The figurine CLI injects a `TcpConnector` into each `Figurine`. A new transport
 can implement `FigurineConnector` in [network](figurine/src/network/mod.rs)
@@ -63,11 +68,11 @@ always use the active tab. Switch to Mixer for mixer profiles.
   original assignments and mixer mute and solo settings. Sound edits and
   undo/redo keep the playhead moving. Choose **Piano** for a fixed reference
   and use **Match piano**
-  to adjust its measured level. Save named sounds in `data/sounds.json`.
+  to adjust its measured level. Save named sounds in `data/sounds/`.
 - **Drum Kit Editor** maps notes or ranges to drum components. Set pitch
   and gain, then use **Hit** to audition a mapping. Use **+ Drum track** to
   create a kit and draw its rhythm in Song Editor. The song stores the mapping.
-  **Save** stores reusable mappings and the audition kit in `data/drum_kits.json`.
+  **Save** stores reusable mappings and the audition kit in `data/drum_kits/`.
   Each character supplies its own drum sounds.
 - **Character Designer** lets you load a character, choose its preferred family,
   edit the lead, chordal and bass sounds, and try drum kits. Audition each part
@@ -76,7 +81,7 @@ always use the active tab. Switch to Mixer for mixer profiles.
 - **Band Simulator** lets you hear one to eight players. Try different
   characters, redistribute the parts and solo a player. **Edit character**
   opens a copy in Character Designer. **Save** stores the lineup with copies
-  of its character settings in `data/bands.json`. Loading a lineup redistributes
+  of its character settings in `data/bands/`. Loading a lineup redistributes
   the current song.
 
 Editor previews use the primary output and bypass Mixer bus routing.
@@ -85,11 +90,38 @@ session. **Discard edits** returns to the previous session. **Save** in Song Edi
 writes the song to disk. Choose a new filename in `data/songs/` to keep
 the original. Session synth tweaks are separate from the song.
 
-Custom characters live in `data/characters.json` and include copies of their
-custom sounds. To update a character after editing a sound, select the updated
-sound and save the character again. Copy the same character file to the
-conductor and all bandmates and restart the updated figurine programs.
-Select a character with `--character <name>`. The Pis do not need `sounds.json`.
+## Content library
+
+Studio and Figurine share the engine’s [storage module](engine/src/storage/).
+Use `storage::songs::get("hey_jude")` for a song ID or
+`storage::characters::get("Wren")` for a character name.
+Studio also uses `songs::read(path)` and `mixers::read(path)` for local files.
+
+Run Studio and figurine from the workspace root. Each item has its own JSON file.
+The active Studio tab determines what **Save** and **Load** operate on.
+
+| Directory | Contents |
+| --- | --- |
+| `data/songs/` | Notes, velocities, tempo, instruments and track assignments |
+| `data/mixers/` | Mixer settings and output routing |
+| `data/sounds/` | Individual patches (`settings`) and sound families (`voices`) |
+| `data/drum_kits/` | Component sounds, pitch overrides and reusable note mappings |
+| `data/characters/` | Stable IDs, preferred families, pitched roles and drum kits |
+| `data/bands/` | Lineups with a snapshot of each member’s character settings |
+
+For sounds, kits, characters and bands, Studio derives the filename from the
+name by lowercasing and replacing each non-alphanumeric character with an
+underscore. For example, `Drum kit` becomes `drum_kit.json`.
+
+Each instrument kind needs exactly one default patch with an `instrument`
+field. A sound family overrides selected instruments and uses the default patch
+for the rest. To edit a whole family, edit its JSON. Sound Designer saves
+individual patches. Character Designer copies custom patches into the character.
+Reselect and save a patch to update that copy.
+
+Keep the same `data/` tree on the conductor and all bandmates. Select a character
+with `--character <name>`. Keep its ID stable across devices. Restart the programs
+after editing library files externally. No recompilation is required.
 
 ## Play live
 
@@ -205,7 +237,7 @@ Each character has its own pitched sounds, voice modes, drum kit, and preferred
 instrument family. Each figurine requires `--role` and `--character`. Multiple copies of a character can join, and they keep distinct
 labels such as **Wren** and **Wren 2** while connected.
 
-Conductors require `--song` and may use `--schedule`. Bandmates omit both.
+Conductors require `--song`. Bandmates omit it. Use the controller to change scheduling during a session.
 From the repository root, pass a song ID such as `hey_jude` or `dammit` to
 `--song`. The figurine looks in `data/songs` and appends `.json`.
 
@@ -224,6 +256,20 @@ cargo run -p controller -- play
 For a Pi on your LAN, add `--address 0.0.0.0:9000` to the conductor command
 on the Pi. From your laptop, use the Pi's LAN address, for example
 `cargo run -p controller -- --address 192.168.1.86:9000 play`.
+
+To browse the running conductor’s library from your laptop, use one of these commands.
+The conductor can be stopped, paused or playing as long as its process is running.
+
+```sh
+cargo run -p controller -- --address 192.168.1.86:9000 list songs
+cargo run -p controller -- --address 192.168.1.86:9000 list characters
+```
+
+Other categories are `sounds`, `drum-kits`, `bands` and `mixers`. Without
+`--address`, the controller queries a running conductor on `127.0.0.1:9000`.
+Song names are IDs you can pass directly to `change-song --song`. Character, sound and drum kit
+names reflect the conductor’s active catalogs. Restart it after editing those
+files externally. Song, mixer and band listings are read from disk on request.
 
 Ctrl+C or SIGTERM ends the conductor session and disconnects the players.
 The conductor defaults to `--log-level info`. Add `--log-level debug` to see
@@ -380,7 +426,38 @@ cargo run -p controller -- change-song --song hey_jude
 
 The command defaults to `127.0.0.1:9000`. For another address or port, put `--address 192.168.1.8:9500` before the subcommand.
 
-The conductor loads the named song from its own `data/songs` directory and sends it to the connected players. The command exits when the conductor accepts the request. During playback, players finish any pending handoff and switch together at the next available loop boundary of the outgoing song. The new song starts at beat zero. If preparation and the scheduling lead time miss a boundary, they use the following one. The session’s `--schedule` setting applies to player joins and leaves. Before playback, the command selects the song for the next `play` command. An invalid song returns an error and the current song continues.
+The conductor loads the song from its own `data/songs` directory and sends it
+to the players. The command exits when the conductor accepts the request.
+An invalid song returns an error and the current song continues. While paused
+or stopped, selecting a song prepares it at beat zero for the next play command.
+
+### Scheduling commands
+
+Use `--schedule` after a controller command to choose when it takes effect.
+
+```sh
+cargo run -p controller -- change-song --song dammit --schedule next-beat
+cargo run -p controller -- tempo --percent 80 --schedule next-note
+cargo run -p controller -- pause --schedule loop-boundary
+cargo run -p controller -- set-handoff-policy --schedule next-beat
+```
+
+| Commands | Default timing |
+| --- | --- |
+| `change-song`, `next-song`, `previous-song` | `loop-boundary` |
+| `play`, `pause`, `stop`, `toggle`, `tempo` | `immediate` |
+| Player joins and leaves | `next-note` |
+
+`immediate` means the earliest synchronized time after preparation and a
+500 ms lead. The other options wait for the first note onset (`next-note`),
+whole beat (`next-beat`) or loop restart (`loop-boundary`) at or after that
+time. Song changes use the outgoing song's clock and start the new song at
+beat zero. While playback is held, the clock is stationary, so play resumes
+from the held beat as soon as the players are ready and synchronized.
+
+Only `set-handoff-policy` changes the timing for subsequent joins and leaves.
+It lasts until changed or the conductor restarts. Already scheduled handoffs
+keep their deadlines. A song change can queue behind one pending handoff.
 
 You can also send transport commands from another terminal. Use the conductor's
 LAN address in place of `127.0.0.1` when it runs on another device.
@@ -459,7 +536,7 @@ continue untouched. Synth names, track assignments, and recorded notes are kept.
 A changed voice mode releases that synth’s notes; waveform changes affect held
 voices and ADSR changes apply to new notes. Manual edits show **Custom** unless the settings match a preset.
 To create a separate preset instrument, click Add synth first, then choose its
-preset and name it. The built-in sounds are defined in `engine/src/presets.rs`.
+preset and name it. The default sounds are defined in `data/sounds/`.
 
 The **Octave shift** setting is independent for each synth, from −3 to +3 octaves.
 Bass and Kick default to −2, Lead to +1, and the other built-in presets to 0. Keyboard Shift and

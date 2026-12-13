@@ -1,4 +1,5 @@
-use rust_synth_engine::{
+//! Distribute song tracks across players using their preferred instrument families.
+use crate::{
     instrument_type::{Family, InstrumentType},
     song::Song,
 };
@@ -283,7 +284,7 @@ fn players_per_branch(branches: &[&[AssignmentTrack]], player_count: usize) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_synth_engine::presets::InstrumentKind::{self, *};
+    use crate::presets::InstrumentKind::{self, *};
 
     fn distribute(kinds: &[InstrumentKind], requests: &[Family]) -> Vec<Vec<u8>> {
         let tracks: Vec<_> = kinds
@@ -439,6 +440,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(test)]
-mod arrangements;

@@ -3,6 +3,14 @@ members = ["engine", "studio", "figurine", "protocol", "controller"]
 default-members = ["studio"]
 resolver = "3"
 
+[workspace.dependencies]
+rust_synth_engine = { path = "engine" }
+controller = { path = "controller" }
+protocol = { path = "protocol" }
+clap = { version = "4", features = ["derive"] }
+cpal = "0.18.2"
+serde_json = "1.0.154"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

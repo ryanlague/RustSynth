@@ -1,9 +1,11 @@
-//! Plain-text assignment table shared by the host and bandmate terminals.
-use crate::{assignment::Assignment, character::CharacterName};
-use rust_synth_engine::song::Song;
+use super::Assignment;
+use crate::{character::CharacterName, song::Song};
 use std::fmt::Write;
 
-pub(super) fn table(
+/// Format one row per assigned track, grouped by player and sorted by track ID.
+///
+/// Each assignment must refer to a player and track in this session.
+pub fn format_table(
     song: &Song,
     parts: &[Assignment],
     player_info: impl Fn(u8) -> CharacterName,
@@ -56,7 +58,7 @@ pub(super) fn table(
             let family = slot.instrument_type().family.name();
             let preset = set
                 .pitched_voice(track.resolved_role(slot.kind))
-                .map_or_else(|| set.drums.name(), |voice| voice.name());
+                .map_or_else(|| set.drums.name(), |voice| voice.name().to_owned());
             let label = slot.label().replace(char::is_control, " ");
             write!(
                 output,
@@ -75,12 +77,8 @@ mod tests {
 
     #[test]
     fn shows_harmony_labels_and_doubled_tracks_in_order() {
-        let song = Song::read(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../data/songs/hey_jude.json"
-        ))
-        .unwrap();
-        let log = table(
+        let song = crate::storage::songs::get("hey_jude").unwrap();
+        let table = format_table(
             &song,
             &[
                 Assignment {
@@ -98,7 +96,7 @@ mod tests {
             },
         );
         assert_eq!(
-            log.lines().skip(3).collect::<Vec<_>>(),
+            table.lines().skip(3).collect::<Vec<_>>(),
             [
                 "Wren    marimba  voices      2      Lower harmony",
                 "Wren    marimba  voices      3      Upper harmony",

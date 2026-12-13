@@ -16,7 +16,7 @@ pub(crate) enum Preview {
         design_pitch: Option<u8>,
     },
     Song {
-        players: Vec<Box<LiveEngine>>,
+        players: Vec<LiveEngine>,
         design_source: Option<u8>,
     },
 }
@@ -105,7 +105,7 @@ impl Preview {
         if parts.is_empty() {
             return Err("Select at least one player".into());
         }
-        let mut players = Vec::new();
+        let mut players = Vec::with_capacity(parts.len());
         let has_solo = song.tracks.iter().any(|t| t.solo);
         for (ids, set) in parts {
             let audible: Vec<_> = ids
@@ -121,14 +121,14 @@ impl Preview {
                 continue;
             }
             let mut engine =
-                song.prepare_for_player(Some(&audible), rate, LoopMonitor::default(), *set)?;
+                song.prepare_for_player(Some(&audible), rate, LoopMonitor::headless(), *set)?;
             engine.handle(SynthEvent::SetClick(false));
             engine.handle(SynthEvent::SoloClick(false));
             for &(id, settings) in patches {
                 engine.handle(SynthEvent::EditSynth { id, settings });
             }
             engine.start_at_beat(beat);
-            players.push(engine);
+            players.push(*engine);
         }
         if players.is_empty() {
             return Err("No audible tracks. Check mute and solo in the mixer.".into());
@@ -246,7 +246,7 @@ mod tests {
     use crate::looper::{LoopNoteEvent, Velocity};
 
     fn song() -> Song {
-        let mut song = Song::read(concat!(
+        let mut song = rust_synth_engine::storage::songs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/hey_jude.json"
         ))

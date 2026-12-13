@@ -1,15 +1,17 @@
 use super::PreparedPlayer;
-use crate::character::{Character, CharacterName};
 use crate::network::Stream;
 use protocol::{Command, LOCAL_PLAYER_ID};
-use rust_synth_engine::{config, song::Song};
+use rust_synth_engine::{
+    assignment::{self, Assignment},
+    character::{Character, CharacterName},
+    config,
+    song::Song,
+};
 use std::error::Error;
 
 fn receive_song(stream: &mut Stream) -> Result<Song, Box<dyn Error>> {
     let bytes = protocol::receive_song(stream, config::MAX_PROJECT_FILE_BYTES)?;
-    let song: Song = serde_json::from_slice(&bytes)?;
-    song.validate()?;
-    Ok(song)
+    Ok(Song::from_bytes(&bytes)?)
 }
 
 /// A player with an identity assigned by the conductor.
@@ -56,14 +58,11 @@ impl PlayerSession {
                 Command::AssignTracks(tracks) => {
                     pending = Some(player.prepare_part(&song, &tracks)?);
                     if !is_local_player {
-                        let part = crate::assignment::Assignment {
+                        let part = Assignment {
                             player_id: id,
                             track_ids: tracks,
                         };
-                        log::info!(
-                            "\n{}",
-                            crate::assignment_log::table(&song, &[part], |_| name)
-                        );
+                        log::info!("\n{}", assignment::format_table(&song, &[part], |_| name));
                     }
                     protocol::send_ready(&mut stream)?;
                 }

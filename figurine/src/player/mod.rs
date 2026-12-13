@@ -167,7 +167,7 @@ impl PreparedPlayer {
         channels: usize,
         instruments: InstrumentSet,
     ) -> Result<Box<LiveEngine>, Box<dyn Error>> {
-        let monitor = LoopMonitor::default();
+        let monitor = LoopMonitor::headless();
         let mut engine = song.prepare_for_player(tracks, sample_rate, monitor, instruments)?;
         engine.configure_outputs(channels, MixerConfig::for_device(channels))?;
 

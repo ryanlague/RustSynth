@@ -1,0 +1,163 @@
+//! Files own their wire IDs. Directory order never changes a character's identity.
+use super::file_system;
+use crate::{
+    instrument_set::{self, InstrumentSet},
+    instrument_type::Family,
+};
+use std::sync::OnceLock;
+
+pub const DIRECTORY: &str = "data/characters";
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Profile {
+    pub id: u8,
+    pub name: String,
+    pub family: Family,
+    pub instruments: InstrumentSet,
+}
+
+impl Profile {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id == 0 || self.name.len() > 32 {
+            return Err("Use a nonzero character ID and a name of 1–32 bytes".into());
+        }
+        file_system::filename(&self.name)?;
+        for voice in [
+            self.instruments.lead,
+            self.instruments.chordal,
+            self.instruments.bass,
+        ] {
+            if let Some(patch) = voice.patch {
+                patch.validate()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn load(dir: &str) -> Result<Vec<Profile>, String> {
+    let mut profiles: Vec<Profile> = file_system::read(dir)?;
+    profiles.sort_by_key(|p| p.id);
+    for (i, p) in profiles.iter().enumerate() {
+        p.validate()?;
+        if profiles[..i]
+            .iter()
+            .any(|old| old.id == p.id || old.name.eq_ignore_ascii_case(&p.name))
+        {
+            return Err(format!(
+                "Duplicate character ID or name for {} ({})",
+                p.name, p.id
+            ));
+        }
+    }
+    Ok(profiles)
+}
+
+pub fn save(dir: &str, profile: &Profile) -> Result<(), String> {
+    save_checked(dir, profile, &load(dir)?)
+}
+
+/// Keep an existing character's wire ID, or assign the first unused one for a copy.
+pub fn save_as(dir: &str, name: &str, draft: &Profile) -> Result<Profile, String> {
+    let existing = load(dir)?;
+    let mut profile = draft.clone();
+    profile.name = name.trim().into();
+    profile.id = match existing.iter().find(|p| p.name == profile.name) {
+        Some(saved) => saved.id,
+        None => (1..=u8::MAX)
+            .find(|id| !existing.iter().any(|p| p.id == *id))
+            .ok_or("Character library is full")?,
+    };
+    save_checked(dir, &profile, &existing)?;
+    Ok(profile)
+}
+
+fn save_checked(dir: &str, profile: &Profile, existing: &[Profile]) -> Result<(), String> {
+    profile.validate()?;
+    if existing
+        .iter()
+        .any(|p| (p.id == profile.id) != (p.name == profile.name))
+    {
+        return Err("Existing character IDs and names must stay paired".into());
+    }
+    file_system::save(dir, &profile.name, profile)
+}
+
+static CATALOG: OnceLock<Result<Vec<Profile>, String>> = OnceLock::new();
+fn library() -> Result<&'static [Profile], String> {
+    CATALOG
+        .get_or_init(|| {
+            instrument_set::initialize()?;
+            let files = load(DIRECTORY)?;
+            if files.is_empty() {
+                return Err(format!("No character files in {DIRECTORY}"));
+            }
+            Ok(files)
+        })
+        .as_deref()
+        .map_err(Clone::clone)
+}
+
+pub fn install() -> Result<(), String> {
+    library().map(|_| ())
+}
+
+/// List active characters without changing the catalog’s wire ID order.
+pub fn names() -> Result<Vec<String>, String> {
+    Ok(super::sorted_names(
+        library()?.iter().map(|profile| profile.name.clone()),
+    ))
+}
+
+pub fn catalog() -> &'static [Profile] {
+    library().expect("Invalid character library")
+}
+
+pub fn find(id: u8) -> Option<&'static Profile> {
+    catalog().iter().find(|p| p.id == id)
+}
+
+pub fn get(name: &str) -> Result<Profile, String> {
+    load(DIRECTORY)?
+        .into_iter()
+        .find(|p| p.name == name)
+        .ok_or_else(|| format!("Unknown character {name:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn save_as_preserves_ids_and_reuses_the_first_gap() {
+        let dir = std::env::temp_dir().join(format!("rustsynth-save-as-{}", std::process::id()));
+        let path = dir.to_str().unwrap();
+        let mut draft = catalog()[0].clone();
+        draft.id = 2;
+        draft.name = "Pipit".into();
+        save(path, &draft).unwrap();
+        let copy = save_as(path, "Swift", &draft).unwrap();
+        assert_eq!(copy.id, 1);
+        assert_eq!(save_as(path, "Pipit", &copy).unwrap().id, 2);
+        assert_eq!(load(path).unwrap(), vec![copy, draft]);
+        for file in ["swift.json", "pipit.json", "pipit.json.bak"] {
+            std::fs::remove_file(dir.join(file)).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn character_files_preserve_custom_sounds_and_reject_collisions() {
+        let dir = std::env::temp_dir().join(format!("rustsynth-profiles-{}", std::process::id()));
+        let path = dir.to_str().unwrap();
+        let mut p = catalog()[0].clone();
+        p.id = 128;
+        p.name = "Mockingbird".into();
+        p.instruments.lead.patch = Some(crate::presets::InstrumentKind::Piano.preset().settings);
+        save(path, &p).unwrap();
+        assert_eq!(load(path).unwrap(), vec![p.clone()]);
+        p.name = "Other".into();
+        assert!(save(path, &p).is_err());
+        std::fs::remove_file(dir.join("mockingbird.json")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+}

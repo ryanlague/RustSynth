@@ -1,4 +1,7 @@
 // Control messages have fixed lengths. Track IDs and song JSON have length prefixes.
+pub mod catalog;
+mod schedule;
+pub use schedule::Schedule;
 pub mod song_change;
 pub mod transport;
 

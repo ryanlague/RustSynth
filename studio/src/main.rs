@@ -45,6 +45,10 @@ fn main() {
 }
 
 fn run_studio() {
+    if let Err(e) = rust_synth_engine::storage::characters::install() {
+        eprintln!("Cannot load Studio content: {e}");
+        std::process::exit(1);
+    }
     live::play_live(Waveform::Sine, VoiceMode::Polyphonic);
 }
 

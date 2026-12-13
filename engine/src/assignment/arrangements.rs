@@ -1,13 +1,10 @@
-use super::*;
+use super::{Assignment, AssignmentTrack};
 use crate::character::Character;
-use rust_synth_engine::waveform::Waveform;
+use crate::waveform::Waveform;
+use crate::{instrument_type::Family, song::Song};
 
 fn read_song(name: &str) -> Song {
-    let path = format!(
-        "{}/../data/songs/{name}.json",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    Song::read(&path).unwrap()
+    crate::storage::songs::get(name).unwrap()
 }
 
 #[test]
@@ -122,7 +119,7 @@ fn bundled_songs_share_featured_lines_before_doubling() {
 
 #[test]
 fn every_character_can_sound_the_first_note_of_each_part() {
-    use rust_synth_engine::live_engine::LoopMonitor;
+    use crate::live_engine::LoopMonitor;
     for &(name, _) in SONGS {
         let mut song = read_song(name);
         song.click_enabled = false;
@@ -150,13 +147,13 @@ fn every_character_can_sound_the_first_note_of_each_part() {
 
 #[test]
 fn filtered_hats_are_audible_in_every_arrangement_that_uses_them() {
-    use rust_synth_engine::{live_engine::LoopMonitor, looper::LoopNoteEvent};
+    use crate::{live_engine::LoopMonitor, looper::LoopNoteEvent};
     for name in ["night_drive", "dammit", "dreidel", "hey_jude"] {
         let mut song = read_song(name);
         let kit = song
             .tracks
             .iter_mut()
-            .find(|t| t.role == Some(rust_synth_engine::instrument_type::TrackRole::Percussion))
+            .find(|t| t.role == Some(crate::instrument_type::TrackRole::Percussion))
             .unwrap();
         kit.events.retain(|e| {
             matches!(
@@ -194,7 +191,7 @@ fn filtered_hats_are_audible_in_every_arrangement_that_uses_them() {
 
 #[test]
 fn dreidel_filtered_kits_have_a_bright_attack_on_every_offbeat() {
-    use rust_synth_engine::live_engine::LoopMonitor;
+    use crate::live_engine::LoopMonitor;
 
     let song = read_song("dreidel");
     let kit = song

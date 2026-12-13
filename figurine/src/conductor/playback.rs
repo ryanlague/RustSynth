@@ -1,5 +1,8 @@
-use super::{Conductor, HandoffPolicy, Result, session_song::SessionSong};
-use protocol::transport::{Action, TempoPercent};
+use super::{Conductor, Result, session_song::SessionSong};
+use protocol::{
+    Schedule,
+    transport::{Action, TempoPercent},
+};
 use std::io;
 
 const HANDOFF_TIMEOUT_US: u64 = 5_000_000;
@@ -31,11 +34,25 @@ impl Playback {
         }
     }
 
-    pub(super) fn start_us(self) -> Option<u64> {
+    fn deadline(self, song: &SessionSong, earliest: u64, schedule: Schedule) -> (u64, f64) {
         match self {
-            Self::Held { .. } => None,
-            Self::Running { start_us, .. } => Some(start_us),
+            Self::Held { offset_us } => (earliest, song.beat_at(offset_us)),
+            Self::Running { .. } => {
+                song.handoff(schedule, earliest, self.position_at(earliest, song))
+            }
         }
+    }
+
+    pub(super) fn running(start_us: u64, offset_us: u64) -> Self {
+        Self::Running {
+            start_us,
+            offset_us,
+            last_reported_cycle: 0,
+        }
+    }
+
+    pub(super) fn is_running(self) -> bool {
+        matches!(self, Self::Running { .. })
     }
 }
 
@@ -47,21 +64,24 @@ pub(super) struct Handoff {
 }
 
 impl Conductor {
-    pub(super) fn handle_action(&mut self, action: Action) -> Result<()> {
-        if !matches!(action, Action::NextSong | Action::PreviousSong)
-            && (self.scheduled_handoff.is_some() || self.next_song.is_some())
-        {
-            return Err("A playback handoff is pending. Try again after it completes.".into());
-        }
+    pub(super) fn handle_action(&mut self, action: Action, schedule: Schedule) -> Result<()> {
         match (action, self.playback) {
+            (Action::SetHandoffPolicy(policy), _) => {
+                self.handoff_policy = policy;
+                log::info!("Player join and leave schedule set to {policy}.");
+                Ok(())
+            }
             (Action::NextSong | Action::PreviousSong, _) => {
-                let name = crate::fetch::file_system::adjacent_song(
+                let name = rust_synth_engine::storage::songs::adjacent(
                     &self.song.name,
                     action == Action::NextSong,
                 )?;
-                self.queue_song(&name)
+                self.queue_song(&name, schedule)
             }
-            (Action::Tempo(percent), _) => self.set_tempo(percent),
+            _ if self.scheduled_handoff.is_some() || self.next_song.is_some() => {
+                Err("A playback handoff is pending. Try again after it completes.".into())
+            }
+            (Action::Tempo(percent), _) => self.set_tempo(percent, schedule),
             (Action::Play, Playback::Running { .. }) => Err("Playback is already running".into()),
             (Action::Pause, Playback::Held { .. }) => {
                 Err("Playback is already paused or stopped".into())
@@ -71,56 +91,61 @@ impl Conductor {
                 log::info!("Playback stopped at beat 0.");
                 Ok(())
             }
-            (Action::Play | Action::Toggle, Playback::Held { offset_us }) => {
-                self.needs_assignment = true;
-                self.prepare_until_ready()?;
-                let beat = self.song.beat_at(offset_us);
-                let start = self.schedule_playback(None, Some(beat))?;
-                self.playback = Playback::Running {
-                    start_us: start,
-                    offset_us,
-                    last_reported_cycle: 0,
-                };
-                log::info!("Play scheduled at beat {beat:.3}.");
-                Ok(())
-            }
+            (Action::Play | Action::Toggle, Playback::Held { offset_us }) => self.resume(offset_us),
             (Action::Pause | Action::Toggle | Action::Stop, Playback::Running { .. }) => {
-                let time = self.sync_deadline()?;
-                let player_ids: Vec<_> = self
-                    .players
-                    .iter()
-                    .filter(|player| self.active_ids.contains(&player.id))
-                    .map(|player| player.id)
-                    .collect();
-                self.contact_players("transport", |player| {
-                    if player_ids.contains(&player.id) {
-                        player.schedule(time, None)?;
-                    }
-                    Ok(())
-                })?;
-                let notice = if matches!(action, Action::Pause | Action::Toggle) {
-                    let offset_us = self.playback.position_at(time, &self.song);
-                    self.playback = Playback::Held { offset_us };
-                    let beat = self.song.beat_at(offset_us);
-                    log::info!("Pause scheduled at beat {beat:.3}.");
-                    format!("Playback paused at beat {beat:.3}.")
-                } else {
-                    self.playback = Playback::Held { offset_us: 0 };
-                    log::info!("Stop scheduled.");
-                    "Playback stopped at beat 0.".into()
-                };
-                self.scheduled_handoff = Some(Handoff {
-                    song_name: None,
-                    transport_notice: Some(notice),
-                    time_us: time,
-                    player_ids,
-                });
-                Ok(())
+                self.schedule_hold(action, schedule)
             }
         }
     }
 
-    fn set_tempo(&mut self, percent: TempoPercent) -> Result<()> {
+    fn resume(&mut self, offset_us: u64) -> Result<()> {
+        self.needs_assignment = true;
+        self.prepare_until_ready()?;
+        let start = self.schedule_playback(Schedule::Immediate, None)?;
+        self.playback = Playback::running(start, offset_us);
+        log::info!(
+            "Play scheduled at beat {:.3}.",
+            self.song.beat_at(offset_us)
+        );
+        Ok(())
+    }
+
+    fn schedule_hold(&mut self, action: Action, schedule: Schedule) -> Result<()> {
+        let earliest = self.sync_deadline()?;
+        let (time, beat) = self.playback.deadline(&self.song, earliest, schedule);
+        let player_ids: Vec<_> = self
+            .players
+            .iter()
+            .filter(|player| self.active_ids.contains(&player.id))
+            .map(|player| player.id)
+            .collect();
+        self.contact_players("transport", |player| {
+            if player_ids.contains(&player.id) {
+                player.schedule(time, None)?;
+            }
+            Ok(())
+        })?;
+        let (offset_us, notice) = if action == Action::Stop {
+            log::info!("Stop scheduled ({schedule}) at beat {beat:.3}.");
+            (0, "Playback stopped at beat 0.".into())
+        } else {
+            log::info!("Pause scheduled ({schedule}) at beat {beat:.3}.");
+            (
+                self.playback.position_at(time, &self.song),
+                format!("Playback paused at beat {beat:.3}."),
+            )
+        };
+        self.playback = Playback::Held { offset_us };
+        self.scheduled_handoff = Some(Handoff {
+            song_name: None,
+            transport_notice: Some(notice),
+            time_us: time,
+            player_ids,
+        });
+        Ok(())
+    }
+
+    fn set_tempo(&mut self, percent: TempoPercent, schedule: Schedule) -> Result<()> {
         if self.song.tempo.percent() == percent.value() {
             return Ok(());
         }
@@ -135,10 +160,8 @@ impl Conductor {
         }
 
         self.contact_players("tempo preparation", |player| player.prepare_tracks())?;
-        let time = self.sync_deadline()?;
-        let beat = self
-            .song
-            .beat_at(self.playback.position_at(time, &self.song));
+        let earliest = self.sync_deadline()?;
+        let (time, beat) = self.playback.deadline(&self.song, earliest, schedule);
         self.schedule_part(
             time,
             beat,
@@ -150,13 +173,9 @@ impl Conductor {
             )),
         )?;
         self.song.tempo.set_percent(percent.value());
-        self.playback = Playback::Running {
-            start_us: time,
-            offset_us: self.song.offset_us(beat),
-            last_reported_cycle: 0,
-        };
+        self.playback = Playback::running(time, self.song.offset_us(beat));
         log::info!(
-            "Tempo change to {}% scheduled at beat {beat:.3}.",
+            "Tempo change to {}% scheduled ({schedule}) at beat {beat:.3}.",
             percent.value()
         );
         Ok(())
@@ -170,28 +189,22 @@ impl Conductor {
 
     pub(super) fn schedule_playback(
         &mut self,
-        song_change: Option<(String, &SessionSong)>,
-        start_beat: Option<f64>,
+        schedule: Schedule,
+        outgoing: Option<&SessionSong>,
     ) -> Result<u64> {
         let earliest = self.sync_deadline()?;
-        let (handoff_policy, timing_song, song_name) = match song_change {
-            Some((name, outgoing)) => (HandoffPolicy::LoopBoundary, outgoing, Some(name)),
-            None => (self.handoff_policy, &self.song, None),
-        };
-        let (time, beat) = match self.playback.start_us() {
-            Some(_) => handoff_policy.handoff(
-                timing_song,
-                earliest,
-                self.playback.position_at(earliest, timing_song),
-            ),
-            None => (earliest, start_beat.unwrap_or_default()),
-        };
+        let (time, boundary) =
+            self.playback
+                .deadline(outgoing.unwrap_or(&self.song), earliest, schedule);
+        // The old song sets the deadline. The new song always starts at zero.
+        let beat = if outgoing.is_some() { 0.0 } else { boundary };
+        let song_name = outgoing.map(|_| self.song.name.clone());
         log::info!(
-            "Handoff scheduled ({}) at loop beat {beat:.3} (zero-based), in {} ms.",
-            handoff_policy.label(),
+            "Handoff scheduled ({schedule}) at loop beat {boundary:.3} (zero-based), in {} ms.",
             time.saturating_sub(self.epoch.elapsed().as_micros() as u64) / 1000
         );
-        let notice = start_beat.map(|beat| format!("Playback started at beat {beat:.3}."));
+        let notice =
+            (!self.playback.is_running()).then(|| format!("Playback started at beat {beat:.3}."));
         self.schedule_part(
             time,
             beat,
@@ -285,40 +298,150 @@ impl Conductor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_synth_engine::song::Song;
+
+    struct NoListener;
+
+    impl std::fmt::Display for NoListener {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("test")
+        }
+    }
+
+    impl crate::network::Listener for NoListener {
+        fn try_accept(&self) -> io::Result<Option<crate::network::Stream>> {
+            Ok(None)
+        }
+    }
+
+    fn playing() -> Conductor {
+        let mut conductor = Conductor::new(Box::new(NoListener), "hey_jude").unwrap();
+        conductor.playback = Playback::running(0, 0);
+        conductor
+    }
+
+    #[test]
+    fn pause_and_toggle_keep_the_scheduled_position_but_stop_rewinds() {
+        for action in [Action::Pause, Action::Toggle, Action::Stop] {
+            let mut conductor = playing();
+            let clock = conductor.playback;
+            conductor.handle_action(action, Schedule::NextBeat).unwrap();
+            let deadline = conductor.scheduled_handoff.unwrap().time_us;
+            let position = clock.position_at(deadline, &conductor.song);
+            let Playback::Held { offset_us } = conductor.playback else {
+                panic!("Expected playback to be held after {action:?}");
+            };
+            assert_eq!(offset_us, if action == Action::Stop { 0 } else { position });
+        }
+    }
+
+    #[test]
+    fn policy_change_leaves_pending_pause_and_queued_song_alone() {
+        let mut c = playing();
+        assert_eq!(c.handoff_policy, Schedule::NextNote);
+        c.handle_action(Action::Pause, Schedule::LoopBoundary)
+            .unwrap();
+        let deadline = c.scheduled_handoff.as_ref().unwrap().time_us;
+        assert_eq!(deadline % c.song.loop_length_us(), 0);
+        assert!(matches!(c.playback, Playback::Held { offset_us: 0 }));
+        c.handle_action(Action::NextSong, Schedule::NextNote)
+            .unwrap();
+        c.handle_action(
+            Action::SetHandoffPolicy(Schedule::NextBeat),
+            Schedule::Immediate,
+        )
+        .unwrap();
+        assert_eq!(c.handoff_policy, Schedule::NextBeat);
+        assert_eq!(c.scheduled_handoff.as_ref().unwrap().time_us, deadline);
+        assert_eq!(c.next_song.unwrap().1, Schedule::NextNote);
+    }
+
+    #[test]
+    fn tempo_change_uses_the_old_clock_then_resumes_at_the_same_beat() {
+        let mut c = playing();
+        let old = SessionSong::load("hey_jude").unwrap();
+        c.handle_action(
+            Action::Tempo(TempoPercent::new(75).unwrap()),
+            Schedule::NextBeat,
+        )
+        .unwrap();
+        let deadline = c.scheduled_handoff.unwrap().time_us;
+        let beat = old.beat_at(deadline % old.loop_length_us()).round();
+        assert_eq!(old.offset_us(beat), deadline % old.loop_length_us());
+        assert_eq!(c.song.tempo.percent(), 75);
+        assert_eq!(
+            c.playback.position_at(deadline, &c.song),
+            c.song.offset_us(beat)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn song_switch_uses_outgoing_beat_and_sends_zero_to_player() {
+        use protocol::Command;
+        use rust_synth_engine::config::MAX_PROJECT_FILE_BYTES;
+        use std::os::unix::net::UnixStream;
+        let mut c = playing();
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let player = std::thread::spawn(move || {
+            protocol::handshake(&mut client, 2).unwrap();
+            protocol::receive_song(&mut client, MAX_PROJECT_FILE_BYTES).unwrap();
+            loop {
+                match Command::read(&mut client).unwrap() {
+                    Command::ReplaceSong => {
+                        protocol::receive_song(&mut client, MAX_PROJECT_FILE_BYTES).unwrap();
+                        protocol::send_ready(&mut client).unwrap();
+                    }
+                    Command::AssignTracks(_) => protocol::send_ready(&mut client).unwrap(),
+                    Command::ReadClock => protocol::send_time(&mut client, 1_000_000).unwrap(),
+                    Command::Schedule { beat, .. } => return beat,
+                    _ => panic!("Unexpected player command"),
+                }
+            }
+        });
+        c.accept_connection(Box::new(server)).unwrap();
+        let old = SessionSong::load("hey_jude").unwrap();
+        c.queue_song("dammit", Schedule::NextBeat).unwrap();
+        c.apply_song_change().unwrap();
+        assert_eq!(player.join().unwrap(), 0.0);
+        let deadline = c.scheduled_handoff.unwrap().time_us;
+        let position = deadline % old.loop_length_us();
+        assert_eq!(old.offset_us(old.beat_at(position).round()), position);
+        assert_eq!(c.playback.position_at(deadline, &c.song), 0);
+    }
 
     #[test]
     fn slower_clock_preserves_position_and_schedules_the_next_prelude_note() {
-        let score = Song::read(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../data/songs/bwv_847.json"
-        ))
-        .unwrap();
-        let mut song = SessionSong {
-            tempo: rust_synth_engine::tempo::TempoMap::new(&score.tempo_changes),
-            score,
-            bytes: vec![],
-            tracks: vec![],
-            name: "bwv_847".into(),
-        };
+        let mut song = SessionSong::load("bwv_847").unwrap();
         assert_eq!(song.offset_us(108.0), 54_000_000);
         assert_eq!(song.offset_us(132.0), 63_000_000);
         assert_eq!(song.offset_us(134.0), 66_000_000);
         assert_eq!(song.offset_us(136.0), 69_000_000);
         let beat = song.beat_at(54_000_000);
         song.tempo.set_percent(50);
-        let clock = Playback::Running {
-            start_us: 1_000_000,
-            offset_us: song.offset_us(beat),
-            last_reported_cycle: 0,
-        };
+        let clock = Playback::running(1_000_000, song.offset_us(beat));
         let position = clock.position_at(1_000_001, &song);
         assert_eq!(
-            HandoffPolicy::NextNote.handoff(&song, 1_000_001, position),
+            clock.deadline(&song, 1_000_001, Schedule::Immediate),
+            (1_000_001, song.beat_at(position))
+        );
+        assert_eq!(
+            clock.deadline(&song, 1_000_000, Schedule::NextBeat),
+            (1_000_000, 108.0)
+        );
+        assert_eq!(
+            clock.deadline(&song, 1_000_001, Schedule::NextBeat),
+            (1_750_000, 109.0)
+        );
+        assert_eq!(
+            clock.deadline(&song, 53_499_999, Schedule::NextBeat),
+            (53_500_000, 0.0)
+        );
+        assert_eq!(
+            song.handoff(Schedule::NextNote, 1_000_001, position),
             (1_187_500, 108.25)
         );
         assert_eq!(
-            HandoffPolicy::LoopBoundary.handoff(&song, 1_000_001, position),
+            song.handoff(Schedule::LoopBoundary, 1_000_001, position),
             (53_500_000, 0.0)
         );
         assert_eq!(clock.position_at(53_500_000, &song), 0);

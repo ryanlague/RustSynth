@@ -112,12 +112,27 @@ impl SongTrack {
 }
 
 impl Song {
-    pub fn default_path(name: &str) -> String {
-        format!(
-            "{}/{name}{}",
-            config::PROJECT_DIRECTORY,
-            config::PROJECT_FILE_SUFFIX
-        )
+    /// Compact, validated song data for transfer between players.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        self.validate()?;
+        let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        Self::check_size(bytes.len())?;
+        Ok(bytes)
+    }
+
+    /// Network sessions accept the current song format. Legacy imports happen on disk.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        Self::check_size(bytes.len())?;
+        let song: Self = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        song.validate()?;
+        Ok(song)
+    }
+
+    fn check_size(len: usize) -> Result<(), String> {
+        if len as u64 > config::MAX_PROJECT_FILE_BYTES {
+            return Err("Song exceeds the size limit".into());
+        }
+        Ok(())
     }
 
     pub fn track_instrument(&self, id: u8) -> Option<&Instrument> {
@@ -176,33 +191,7 @@ impl Song {
                 .unwrap_or_default()
         })
     }
-    pub fn read(path: &str) -> Result<Self, String> {
-        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        // Bound untrusted input before allocating/deserializing it.
-        if file.metadata().map_err(|e| e.to_string())?.len() > config::MAX_PROJECT_FILE_BYTES {
-            return Err(format!(
-                "Song exceeds {} bytes",
-                config::MAX_PROJECT_FILE_BYTES
-            ));
-        }
-        let mut reader = std::io::BufReader::new(file);
-        let project: Self = match serde_json::from_reader(&mut reader) {
-            Ok(project) => project,
-            Err(error) => {
-                use std::io::Seek;
-                reader.rewind().map_err(|e| e.to_string())?;
-                let legacy: serde_json::Value =
-                    serde_json::from_reader(reader).map_err(|e| e.to_string())?;
-                if legacy["version"] != 1 {
-                    return Err(error.to_string());
-                }
-                Self::from_version_one(legacy)?
-            }
-        };
-        project.validate()?;
-        Ok(project)
-    }
-    fn from_version_one(mut song: serde_json::Value) -> Result<Self, String> {
+    pub(crate) fn from_version_one(mut song: serde_json::Value) -> Result<Self, String> {
         #[derive(Deserialize)]
         struct LegacySynth {
             id: u8,
@@ -236,11 +225,6 @@ impl Song {
         song["selected_instrument"] = song["selected_synth"].take();
         song["version"] = config::PROJECT_FORMAT_VERSION.into();
         serde_json::from_value(song).map_err(|e| e.to_string())
-    }
-    pub fn write(&self, path: &str) -> Result<(), String> {
-        self.validate()?;
-        let data = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        write_json_file(path, &data)
     }
     pub fn validate(&self) -> Result<(), String> {
         if self.version != config::PROJECT_FORMAT_VERSION {
@@ -408,35 +392,6 @@ impl Song {
     }
 }
 
-pub fn write_json_file(path: &str, data: &[u8]) -> Result<(), String> {
-    if let Some(parent) = std::path::Path::new(path)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    // Write beside the destination, then replace it only after a complete write.
-    let temporary = format!("{path}.tmp");
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(|e| e.to_string())?;
-    use std::io::Write;
-    let result = (|| {
-        file.write_all(data)?;
-        file.sync_all()?;
-        if std::path::Path::new(path).exists() {
-            std::fs::copy(path, format!("{path}.bak"))?;
-        }
-        std::fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    result.map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,6 +443,19 @@ mod tests {
             }],
         }
     }
+    #[test]
+    fn song_bytes_preserve_the_wire_format_and_reject_invalid_data() {
+        let mut song = example();
+        let bytes = song.to_bytes().unwrap();
+        assert_eq!(bytes, serde_json::to_vec(&song).unwrap());
+        assert!(Song::from_bytes(&bytes).unwrap() == song);
+        assert!(Song::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+        song.sample_rate = 0;
+        assert!(song.to_bytes().is_err());
+        assert!(Song::from_bytes(&serde_json::to_vec(&song).unwrap()).is_err());
+        assert!(Song::check_size(config::MAX_PROJECT_FILE_BYTES as usize + 1).is_err());
+    }
+
     #[test]
     fn velocity_defaults_to_full_and_round_trips_only_when_needed() {
         let original = example();
@@ -613,11 +581,8 @@ mod tests {
 
     #[test]
     fn saved_song_loads_and_prepares_with_the_current_format() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../data/songs/dammit.json"
-        );
-        let project = Song::read(path).unwrap();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/songs/dammit.json");
+        let project = crate::storage::songs::read(path).unwrap();
         assert_eq!(project.version, config::PROJECT_FORMAT_VERSION);
         assert_eq!(project.tracks.len(), 8);
         assert_eq!(project.instruments.len(), 8);
@@ -660,11 +625,9 @@ mod tests {
             "fur_elise",
             "bwv_847",
         ] {
-            let path = format!(
-                "{}/../data/songs/{name}.json",
-                env!("CARGO_MANIFEST_DIR")
-            );
-            let song = Song::read(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let path = format!("{}/../data/songs/{name}.json", env!("CARGO_MANIFEST_DIR"));
+            let song = crate::storage::songs::read(&path)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
             let rate = 44_100;
             let mut engine = song.prepare(rate, LoopMonitor::default());
             engine.handle(SynthEvent::PlayLoop(song.settings));
@@ -691,10 +654,8 @@ mod tests {
             (0..1600).map(|_| engine.next_sample()).collect::<Vec<_>>()
         };
         let standard = render(InstrumentSet::default());
-        let mellow = render(
-            InstrumentSet::default()
-                .with_pitched_preset(crate::instrument_set::PitchedPreset::Mellow),
-        );
+        let mellow =
+            render(InstrumentSet::default().with_pitched_preset("mellow".parse().unwrap()));
         assert!(standard.iter().any(|sample| sample.abs() > 0.01));
         assert!(mellow.iter().any(|sample| sample.abs() > 0.01));
         assert_ne!(standard, mellow);
@@ -942,12 +903,18 @@ mod tests {
         ));
         let path = path.to_str().unwrap();
         let mut p = example();
-        p.write(path).unwrap();
+        crate::storage::songs::write(path, &p).unwrap();
         p.instruments[0].name = "Edited".into();
-        p.write(path).unwrap();
-        assert_eq!(Song::read(path).unwrap().instruments[0].name, "Edited");
+        crate::storage::songs::write(path, &p).unwrap();
         assert_eq!(
-            Song::read(&format!("{path}.bak")).unwrap().instruments[0].name,
+            crate::storage::songs::read(path).unwrap().instruments[0].name,
+            "Edited"
+        );
+        assert_eq!(
+            crate::storage::songs::read(&format!("{path}.bak"))
+                .unwrap()
+                .instruments[0]
+                .name,
             "Bass"
         );
         std::fs::remove_file(path).unwrap();

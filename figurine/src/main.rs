@@ -1,8 +1,5 @@
-use ::figurine::{assignment, character};
-mod assignment_log;
 mod cli;
 mod conductor;
-mod fetch;
 mod figurine;
 mod input;
 mod network;
@@ -21,7 +18,7 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    ::figurine::profiles::install()?;
+    rust_synth_engine::storage::characters::install()?;
     let args = Args::parse();
 
     env_logger::Builder::new()

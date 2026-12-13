@@ -1,6 +1,4 @@
 use crate::{
-    character::Character,
-    conductor::HandoffPolicy,
     figurine::Figurine,
     input::{InputSource, RemoteOnly, TerminalInput},
     network::TcpConnector,
@@ -8,6 +6,7 @@ use crate::{
 };
 use clap::{CommandFactory, Parser, ValueEnum, error::ErrorKind};
 use controller::DEFAULT_CONDUCTOR;
+use rust_synth_engine::character::Character;
 use std::net::SocketAddr;
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -30,10 +29,6 @@ pub(crate) struct Args {
     #[arg(long, required_if_eq("role", "conductor"))]
     song: Option<String>,
 
-    /// Conductor only. When track changes take effect (default next-note).
-    #[arg(long = "schedule", value_enum)]
-    handoff_policy: Option<HandoffPolicy>,
-
     /// Address to listen on as conductor or connect to as bandmate.
     #[arg(long, default_value = DEFAULT_CONDUCTOR)]
     address: SocketAddr,
@@ -51,14 +46,13 @@ impl Args {
     pub(crate) fn into_startup(self) -> clap::error::Result<(Figurine, Role)> {
         let role = match self.role {
             CliRole::Conductor => Role::Conductor {
-                song: self.song.expect("clap requires --song for conductors"),
-                handoff_policy: self.handoff_policy.unwrap_or(HandoffPolicy::NextNote),
+                song: self.song.expect("--song is required for conductors"),
             },
             CliRole::Bandmate => {
-                if self.song.is_some() || self.handoff_policy.is_some() {
+                if self.song.is_some() {
                     return Err(Self::command().error(
                         ErrorKind::ArgumentConflict,
-                        "--song and --schedule are only available with --role conductor",
+                        "--song is only available with --role conductor",
                     ));
                 }
                 Role::Bandmate
@@ -101,10 +95,8 @@ mod tests {
         .unwrap();
         assert_eq!(args.address.to_string(), DEFAULT_CONDUCTOR);
         let (_, role) = args.into_startup().unwrap();
-        assert!(
-            matches!(role, Role::Conductor { song, handoff_policy: HandoffPolicy::NextNote }
-            if song == "dammit")
-        );
+        assert!(matches!(role, Role::Conductor { song }
+            if song == "dammit"));
     }
 
     #[test]
@@ -145,36 +137,39 @@ mod tests {
     }
 
     #[test]
-    fn only_conductors_can_select_a_song_or_schedule() {
-        for option in [["--song", "dammit"], ["--schedule", "next-note"]] {
-            let args = Args::try_parse_from(
-                ["figurine", "--role", "bandmate", "--character", "Wren"]
-                    .into_iter()
-                    .chain(option),
-            )
-            .unwrap();
-            let error = args.into_startup().err().expect("conductor-only flag");
-            assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
-        }
+    fn only_conductors_can_select_a_song_and_scheduling_belongs_to_the_controller() {
         let args = Args::try_parse_from([
             "figurine",
-            "--schedule",
-            "loop-boundary",
+            "--role",
+            "bandmate",
             "--character",
             "Wren",
             "--song",
             "dammit",
-            "--role",
-            "conductor",
         ])
         .unwrap();
-        assert!(matches!(
-            args.into_startup().unwrap().1,
-            Role::Conductor {
-                handoff_policy: HandoffPolicy::LoopBoundary,
-                ..
+        assert_eq!(
+            args.into_startup().err().unwrap().kind(),
+            ErrorKind::ArgumentConflict
+        );
+        for role in ["bandmate", "conductor"] {
+            let mut args = vec![
+                "figurine",
+                "--role",
+                role,
+                "--character",
+                "Wren",
+                "--schedule",
+                "next-note",
+            ];
+            if role == "conductor" {
+                args.extend(["--song", "dammit"]);
             }
-        ));
+            assert_eq!(
+                Args::try_parse_from(args).err().unwrap().kind(),
+                ErrorKind::UnknownArgument
+            );
+        }
     }
 
     #[test]

@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
     envelope::Adsr,
-    presets::synth_presets,
     synth::{ToneFilter, VoiceMode},
     synth_ui::WAVEFORM_SHORTCUTS,
 };
@@ -9,47 +8,9 @@ use rust_synth_engine::{
     instrument_set::{InstrumentSet, PitchedPreset},
     instrument_type::TrackRole,
 };
-use std::collections::BTreeMap;
-
-pub(super) const SOUNDS: &str = "data/sounds.json";
-pub(super) type Patches = BTreeMap<String, SynthSettings>;
-pub(super) const PRESETS: [PitchedPreset; 8] = [
-    PitchedPreset::Standard,
-    PitchedPreset::Piano,
-    PitchedPreset::Mellow,
-    PitchedPreset::Strings,
-    PitchedPreset::Chiptune,
-    PitchedPreset::MusicBox,
-    PitchedPreset::Marimba,
-    PitchedPreset::ReedOrgan,
-];
-
-pub(super) fn read(path: &str) -> Result<Patches, String> {
-    let bytes = match std::fs::read(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Patches::new()),
-        r => r.map_err(|e| e.to_string())?,
-    };
-    let patches: Patches = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    for patch in patches.values() {
-        patch.validate()?;
-    }
-    Ok(patches)
-}
-pub(super) fn save(path: &str, name: &str, patch: SynthSettings) -> Result<Patches, String> {
-    let name = name.trim();
-    if name.is_empty() || name.len() > 64 {
-        return Err("Enter a sound name of 1–64 bytes".into());
-    }
-    patch.validate()?;
-    let mut patches = read(path)?;
-    patches.insert(name.into(), patch);
-    crate::song::write_json_file(
-        path,
-        &serde_json::to_vec_pretty(&patches).map_err(|e| e.to_string())?,
-    )?;
-    Ok(patches)
-}
-
+use storage::sounds::Patches;
+#[cfg(test)]
+use storage::sounds::{patches, save};
 pub(super) struct Designer {
     pub library: Patches,
 
@@ -68,7 +29,7 @@ impl Default for Designer {
             track: None,
             pitch: 60,
             duration: 0.6,
-            preset: PitchedPreset::Standard,
+            preset: PitchedPreset::default(),
         }
     }
 }
@@ -163,12 +124,12 @@ impl Designer {
 
         panel(ui, "Sound library", |ui| {
             ui.horizontal_wrapped(|ui| {
-                egui::ComboBox::from_id_salt("factory")
-                    .selected_text("Factory sounds")
+                egui::ComboBox::from_id_salt("sounds")
+                    .selected_text("Saved sounds")
                     .show_ui(ui, |ui| {
-                        for p in synth_presets() {
-                            if ui.selectable_label(p.settings == *patch, p.name).clicked() {
-                                *patch = p.settings;
+                        for (name, settings) in &self.library {
+                            if ui.selectable_label(settings == patch, name).clicked() {
+                                *patch = *settings;
                             }
                         }
                     });
@@ -176,7 +137,7 @@ impl Designer {
                     egui::ComboBox::from_id_salt("variation")
                         .selected_text(self.preset.name())
                         .show_ui(ui, |ui| {
-                            for p in PRESETS {
+                            for p in PitchedPreset::all() {
                                 ui.selectable_value(&mut self.preset, p, p.name());
                             }
                         });
@@ -346,16 +307,23 @@ mod tests {
     use super::*;
     #[test]
     fn saved_patch_round_trips_and_rejected_edit_preserves_it() {
-        let file = std::env::temp_dir().join(format!("studio-sounds-{}.json", std::process::id()));
+        let file = std::env::temp_dir().join(format!("studio-sounds-{}", std::process::id()));
         let path = file.to_str().unwrap();
         let mut patch = InstrumentKind::Lead.preset().settings;
         patch.filter = ToneFilter::LowPass(850.);
-        save(path, "Velvet", patch).unwrap();
+        let library = save(path, "Velvet", patch).unwrap();
+        assert_eq!(library, patches(path).unwrap());
+        patch.amplitude = 0.5;
+        let updated = save(path, "Velvet", patch).unwrap();
+        assert_eq!(updated, patches(path).unwrap());
+        assert_eq!(updated.len(), 1);
         let mut invalid = patch;
         invalid.filter = ToneFilter::HighPass(-4.);
         assert!(save(path, "Velvet", invalid).is_err());
-        assert_eq!(read(path).unwrap()["Velvet"], patch);
-        std::fs::remove_file(path).unwrap();
+        assert_eq!(patches(path).unwrap()["Velvet"], patch);
+        std::fs::remove_file(file.join("velvet.json.bak")).unwrap();
+        std::fs::remove_file(file.join("velvet.json")).unwrap();
+        std::fs::remove_dir(file).unwrap();
     }
     #[test]
     fn filter_controls_change_the_audible_signal() {

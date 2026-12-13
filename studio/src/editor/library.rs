@@ -6,7 +6,7 @@ impl Editor {
         let draft = self.draft.as_ref().ok_or("No active editor")?;
         let (names, selected) = match tab {
             Tab::Sound => {
-                self.designer.library = sounds::read(sounds::SOUNDS)?;
+                self.designer.library = storage::sounds::patches(storage::sounds::DIRECTORY)?;
                 let sound = draft.settings(self.designer.target);
                 let name = self
                     .designer
@@ -17,11 +17,14 @@ impl Editor {
                 (self.designer.library.keys().cloned().collect(), name)
             }
             Tab::Drums => (
-                drums::Drums::names()?,
+                storage::drum_kits::saved_names()?,
                 self.drums.current(&draft.song).map(|i| i.name.clone()),
             ),
-            Tab::Character => (self.band.character_names()?, self.character.custom_name()),
-            Tab::Band => (band::Band::lineup_names()?, Some(self.band.name.clone())),
+            Tab::Character => (
+                self.band.character_names()?,
+                Some(self.character.profile.name.clone()),
+            ),
+            Tab::Band => (storage::bands::names()?, Some(self.band.name.clone())),
             Tab::Song => return Err("Songs use project files".into()),
         };
         Ok((names, selected.unwrap_or_default()))
@@ -34,14 +37,17 @@ impl Editor {
                 let patch = draft
                     .settings(self.designer.target)
                     .ok_or("Select a synth")?;
-                self.designer.library = sounds::save(sounds::SOUNDS, name, patch)?;
+                self.designer.library =
+                    storage::sounds::save(storage::sounds::DIRECTORY, name, patch)?;
             }
-            Tab::Drums => self.drums.save(draft, drums::KITS, name)?,
+            Tab::Drums => self
+                .drums
+                .save(draft, storage::drum_kits::DIRECTORY, name)?,
             Tab::Character => {
-                self.character.save(figurine::profiles::PATH, name)?;
+                self.character.save(storage::characters::DIRECTORY, name)?;
                 self.band.refresh()?;
             }
-            Tab::Band => self.band.save(band::BANDS, name)?,
+            Tab::Band => self.band.save(storage::bands::DIRECTORY, name)?,
             Tab::Song => return Err("Songs use project files".into()),
         }
         self.error.clear();
@@ -70,7 +76,8 @@ impl Editor {
                 }
             }
             Tab::Drums => {
-                self.drums.load(draft, drums::KITS, name)?;
+                self.drums
+                    .load(draft, storage::drum_kits::DIRECTORY, name)?;
                 Self::stop(output);
             }
             Tab::Character => {
@@ -78,7 +85,7 @@ impl Editor {
                 Self::stop(output);
             }
             Tab::Band => {
-                self.band.load(band::BANDS, name)?;
+                self.band.load(storage::bands::DIRECTORY, name)?;
                 Self::stop(output);
             }
             Tab::Song => return Err("Songs use project files".into()),

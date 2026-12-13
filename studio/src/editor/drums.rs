@@ -1,6 +1,8 @@
 use super::*;
 use crate::instrument::{DrumRange, Instrument};
 use rust_synth_engine::{instrument_set::DrumKit, instrument_type::TrackRole};
+use storage::drum_kits;
+
 #[derive(Default)]
 pub(super) struct Drums {
     id: u8,
@@ -18,28 +20,6 @@ fn range(key: u8, kind: InstrumentKind) -> DrumRange {
         gain: 0.7,
     }
 }
-pub(super) const KITS: &str = "data/drum_kits.json";
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Kit {
-    drums: DrumKit,
-    mappings: Vec<DrumRange>,
-}
-type Kits = std::collections::BTreeMap<String, Kit>;
-
-fn read(path: &str) -> Result<Kits, String> {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Kits::new()),
-        Err(e) => return Err(e.to_string()),
-    };
-    let kits: Kits = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    for (name, kit) in &kits {
-        Instrument::drum_kit(1, name.clone(), kit.mappings.clone())?;
-    }
-    Ok(kits)
-}
-
 impl Drums {
     fn add_track(song: &mut Song, map: Vec<DrumRange>) -> Result<u8, String> {
         let id = (1..=255)
@@ -64,9 +44,6 @@ impl Drums {
         });
         Ok(id)
     }
-    pub fn names() -> Result<Vec<String>, String> {
-        Ok(read(KITS)?.into_keys().collect())
-    }
     pub fn current<'a>(&self, song: &'a Song) -> Option<&'a Instrument> {
         song.instrument(self.id)
             .filter(|i| TrackRole::for_instrument(i.kind) == TrackRole::Percussion)
@@ -79,22 +56,18 @@ impl Drums {
                 config::MAX_SYNTH_NAME_BYTES
             ));
         }
-        let mapped = Instrument::drum_kit(1, name.into(), selected.drum_map.clone())?;
-        let mut kits = read(path)?;
-        kits.insert(
-            name.into(),
-            Kit {
-                drums: draft.kit,
-                mappings: mapped.drum_map,
-            },
-        );
-        crate::song::write_json_file(
-            path,
-            &serde_json::to_vec_pretty(&kits).map_err(|e| e.to_string())?,
-        )
+        let mut kit = draft.kit.definition();
+        kit.name = name.into();
+        kit.mappings = selected.drum_map.clone();
+        drum_kits::save(path, &kit)?;
+        DrumKit::register(kit)?;
+        Ok(())
     }
     pub fn load(&mut self, draft: &mut Draft, path: &str, name: &str) -> Result<(), String> {
-        let kit = read(path)?.remove(name).ok_or("Select a drum kit")?;
+        let kit = drum_kits::load(path)?
+            .into_iter()
+            .find(|k| k.name == name)
+            .ok_or("Select a drum kit")?;
         let mut song = draft.song.clone();
         let id = if self.current(&song).is_some() {
             self.id
@@ -103,7 +76,7 @@ impl Drums {
         };
         let slot = song.instruments.iter_mut().find(|i| i.id == id).unwrap();
         slot.name = name.into();
-        slot.drum_map = kit.mappings;
+        slot.drum_map = kit.mappings.clone();
         song.validate()?;
         if draft.settings(id).is_none() {
             draft
@@ -112,7 +85,7 @@ impl Drums {
         }
         draft.song = song;
         self.id = id;
-        draft.kit = kit.drums;
+        draft.kit = DrumKit::register(kit)?;
         Ok(())
     }
 
@@ -140,11 +113,7 @@ impl Drums {
             create = ui.button("+ Drum track").clicked();
         });
         if create {
-            let map = vec![
-                range(36, InstrumentKind::Kick),
-                range(38, InstrumentKind::Snare),
-                range(42, InstrumentKind::HiHat),
-            ];
+            let map = audition.definition().mappings;
             self.id = Self::add_track(song, map)?;
         }
         let Some(kit) = song.instruments.iter_mut().find(|i| i.id == self.id) else {
@@ -275,7 +244,7 @@ mod tests {
     use super::*;
     #[test]
     fn kit_load_checks_existing_notes_before_changing_the_draft() {
-        let song = Song::read(concat!(
+        let song = rust_synth_engine::storage::songs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/hey_jude.json"
         ))
@@ -283,7 +252,7 @@ mod tests {
         let mut draft = Draft {
             song,
             patches: vec![],
-            kit: DrumKit::Toy,
+            kit: "toy".parse::<DrumKit>().unwrap(),
         };
         let mut drums = Drums { id: 7 };
         let file = std::env::temp_dir().join(format!("studio-kits-{}.json", std::process::id()));
@@ -297,13 +266,16 @@ mod tests {
             .unwrap()
             .drum_map = vec![range(36, InstrumentKind::Kick)];
         drums.save(&bad, path, "Kick only").unwrap();
-        draft.kit = DrumKit::Room;
+        draft.kit = "room".parse::<DrumKit>().unwrap();
         let before = draft.clone();
         assert!(drums.load(&mut draft, path, "Kick only").is_err());
         assert!(draft == before);
         drums.load(&mut draft, path, "Toy kit").unwrap();
-        assert_eq!(draft.kit, DrumKit::Toy);
+        assert_eq!(draft.kit.name(), "Toy kit");
         assert_eq!(draft.song.instrument(7).unwrap().name, "Toy kit");
-        std::fs::remove_file(file).unwrap();
+        for f in ["toy_kit.json", "kick_only.json"] {
+            std::fs::remove_file(file.join(f)).unwrap();
+        }
+        std::fs::remove_dir(file).unwrap();
     }
 }
