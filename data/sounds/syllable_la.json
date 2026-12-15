@@ -1,0 +1,87 @@
+{
+  "name": "Syllable La",
+  "description": "A smooth L opening into Ah with a little delayed vibrato.",
+  "settings": {
+    "amplitude": 0.74,
+    "filter": {
+      "LowPass": 1900.0
+    },
+    "formants": {
+      "mix": 100,
+      "articulation": {
+        "consonant": "L",
+        "transition_ms": 76
+      },
+      "bands": [
+        {
+          "frequency_hz": 735,
+          "bandwidth_hz": 105,
+          "level_db": 2
+        },
+        {
+          "frequency_hz": 1190,
+          "bandwidth_hz": 135,
+          "level_db": 4
+        },
+        {
+          "frequency_hz": 2650,
+          "bandwidth_hz": 165,
+          "level_db": -3
+        },
+        {
+          "frequency_hz": 3350,
+          "bandwidth_hz": 190,
+          "level_db": -8
+        },
+        {
+          "frequency_hz": 4450,
+          "bandwidth_hz": 210,
+          "level_db": -16
+        }
+      ]
+    },
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100.0,
+        "key_track_db_per_octave": -2.5,
+        "octave": 0,
+        "detune_cents": 0
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 38,
+        "octave": 0,
+        "detune_cents": 0,
+        "damping": 32.0
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 6.0,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ],
+    "oscillator_mix": {
+      "pitch": {
+        "vibrato_cents": 16,
+        "rate_hz": 4.8,
+        "delay_ms": 160,
+        "scoop_cents": 17,
+        "scoop_ms": 75
+      },
+      "gain": 1.65,
+      "decay": 0.0,
+      "decay_per_khz": 0.0
+    },
+    "mode": "Monophonic",
+    "env": {
+      "attack_sec": 0.013,
+      "soft_attack_ms": 4,
+      "decay_sec": 0.11,
+      "sustain_level": 0.83,
+      "release_sec": 0.155
+    },
+    "octave_shift": -1
+  }
+}

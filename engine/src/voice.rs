@@ -2,7 +2,7 @@ use crate::{
     envelope::Adsr,
     note::Note,
     oscillator::{OscillatorBank, OscillatorMixer},
-    synth::{Onset, OnsetSettings, VoiceSample},
+    synth::{Formants, Onset, OnsetSettings, VoiceSample, Vowels},
 };
 
 pub(crate) struct Voice {
@@ -10,6 +10,10 @@ pub(crate) struct Voice {
     amplitude: f64,
     oscillators: OscillatorMixer,
     onset: Onset,
+    // Only phrases need independent vowels on overlapping notes.
+    vowel: Vowels,
+    articulation: Option<OnsetSettings>,
+    has_syllable: bool,
     elapsed_samples: usize,
     note_off_sec: f64,
     env: Adsr,
@@ -24,6 +28,9 @@ impl Voice {
             amplitude: 0.,
             oscillators: OscillatorMixer::new(bank.into()),
             onset: Onset::default(),
+            vowel: Default::default(),
+            articulation: None,
+            has_syllable: false,
             elapsed_samples: 0,
             note_off_sec: 0.0,
             strike_velocity: Default::default(),
@@ -34,6 +41,16 @@ impl Voice {
 
     pub(crate) fn reset_onset(&mut self) {
         self.onset.reset();
+        self.vowel.reset();
+    }
+
+    pub(crate) fn set_syllable(&mut self, settings: Option<Formants>) {
+        if settings.is_none() && !self.has_syllable {
+            return;
+        }
+        self.has_syllable = settings.is_some();
+        self.articulation = settings.and_then(OnsetSettings::from_formants);
+        self.vowel.set_formants(settings);
     }
 
     pub(crate) fn has_started(&self) -> bool {
@@ -83,6 +100,7 @@ impl Voice {
         self.strike_velocity = note.velocity;
         self.set_envelope(note.env);
 
+        self.set_syllable(None);
         self.oscillators.reset();
         self.onset.reset();
         self.elapsed_samples = 0;
@@ -119,6 +137,11 @@ impl Voice {
             self.oscillators
                 .render(time, sample_rate, &mut self.audio_error, gain * weight, tap);
         self.elapsed_samples += 1;
+        let settings = if self.has_syllable {
+            self.articulation.as_ref()
+        } else {
+            settings
+        };
         let mut frame = if let Some(settings) = settings {
             self.onset.render(sample, time, sample_rate, settings)
         } else {
@@ -128,6 +151,9 @@ impl Voice {
             }
         };
         frame.source *= gain;
+        if self.has_syllable {
+            frame.source = self.vowel.process(frame.source, sample_rate);
+        }
         frame.onset *= gain;
         frame
     }

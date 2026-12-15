@@ -1,4 +1,6 @@
 //! Shared resource limits, audio conventions, and UI settings.
+/// Maximum steps in a single vocal phrase.
+pub const MAX_SYLLABLES: usize = 64;
 /// Maximum simultaneous voices in each live synth or track; further polyphonic notes steal a voice.
 pub const LIVE_VOICES: usize = 8;
 /// Maximum oscillator layers per voice. Only active layers generate samples.

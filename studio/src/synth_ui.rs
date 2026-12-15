@@ -228,6 +228,7 @@ mod tests {
             filter: Default::default(),
             body_resonance: 0,
             formants: None,
+            phrase: None,
             oscillators: Waveform::Sine.into(),
             mode: VoiceMode::Polyphonic,
             env: Adsr::default(),

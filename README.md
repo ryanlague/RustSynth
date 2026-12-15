@@ -437,7 +437,7 @@ character ID, and each device looks up the character’s defaults locally.
 | Oriole | `Mellow lead` | `Strings` | `Mellow bass` | `soft` | `voices` |
 | Thrush | `Mellow lead` | `Strings` | `Mellow bass` | `soft` | `strings` |
 | Linnet | `Acoustic piano` | `Acoustic piano` | `Acoustic piano (custom)` | `acoustic` | `keys` |
-| Nightingale | `Syllable Da` | `Syllable Moh` | `Syllable Boo` | `soft` | `voices` |
+| Nightingale | `Choir lead` | `Choir chords` | `Choir bass` | `soft` | `voices` |
 
 ### Play Für Elise
 
@@ -725,6 +725,32 @@ In **Vocal articulation**, choose **+ Add formants** if needed. The four
 vowel buttons change only the five resonance bands. They preserve the
 oscillators, pitch, octave, envelope, mix and consonant. **Custom** opens
 the band editor. The syllable label follows the bands stored in the sound.
+
+Choose **Phrase** to sing up to 64 syllables. Select a numbered step to
+edit its vowel, consonant and transition. **+ Add** appends an open Ah.
+**Duplicate** inserts a copy after the selected step. The arrows move it.
+**▶ Step** auditions the selection and **▶ Phrase** plays one cycle at the
+audition pitch and duration. **Single** keeps only the selected syllable.
+All steps share the mix and one set of custom bands.
+
+- **Sequential** reads left to right. **Ping-pong** reverses at each end.
+- **Shuffle** uses each step once per pass. **Random** allows repeats.
+- Each track advances on distinct note starts. A chord takes one step,
+  and overlapping notes keep their own vowels through release. The pattern
+  restarts with the song loop. Seeking or changing players restores the
+  same step, including shuffle and random choices.
+
+Nightingale uses **Choir lead**, **Choir chords** and **Choir bass**.
+Hover over a phrase in the preset picker to see its syllables and order.
+**Choir echoes** moves back and forth between Hoh, La, Nee and Moo.
+**Choir scat** shuffles six short syllables. For a single sound, try
+**Syllable Da**, **Syllable La** or **Syllable Tee**.
+Try **Edit Lead**
+and **Preview song** with `cargo run --release -p studio -- --song fur_elise`.
+Save the character to keep a role's phrase tied to its preset. Saving a
+sound includes the phrase in the sound itself. Phrases are optional and
+songs need no pronunciation data.
+
 Try **Vowel Ah**, **Vowel Ee**, **Vowel Oh** or **Vowel Oo** in Sound Designer.
 Each combines a filtered sawtooth, a short breath and a quieter sustained noise layer.
 **Vowel Ah** plays an octave down to bring high melodies into a lower register.

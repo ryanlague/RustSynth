@@ -1,0 +1,122 @@
+{
+  "name": "Choir scat",
+  "description": "Six shuffled syllables with quick attacks for syncopated lines.",
+  "settings": {
+    "amplitude": 0.99,
+    "filter": {
+      "LowPass": 1900.0
+    },
+    "formants": {
+      "mix": 100,
+      "articulation": {
+        "consonant": "B",
+        "transition_ms": 72
+      },
+      "bands": [
+        {
+          "frequency_hz": 735,
+          "bandwidth_hz": 105,
+          "level_db": 2
+        },
+        {
+          "frequency_hz": 1190,
+          "bandwidth_hz": 135,
+          "level_db": 4
+        },
+        {
+          "frequency_hz": 2650,
+          "bandwidth_hz": 165,
+          "level_db": -3
+        },
+        {
+          "frequency_hz": 3350,
+          "bandwidth_hz": 190,
+          "level_db": -8
+        },
+        {
+          "frequency_hz": 4450,
+          "bandwidth_hz": 210,
+          "level_db": -16
+        }
+      ]
+    },
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100.0,
+        "key_track_db_per_octave": -2.5,
+        "octave": 0,
+        "detune_cents": 0
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 85.0,
+        "octave": 0,
+        "detune_cents": 0,
+        "damping": 55.0
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 6.0,
+        "octave": 0,
+        "detune_cents": 0
+      }
+    ],
+    "oscillator_mix": {
+      "pitch": {
+        "vibrato_cents": 6,
+        "rate_hz": 4.6,
+        "delay_ms": 272,
+        "scoop_cents": 24,
+        "scoop_ms": 64
+      },
+      "gain": 1.65,
+      "decay": 0.0,
+      "decay_per_khz": 0.0
+    },
+    "mode": "Monophonic",
+    "env": {
+      "attack_sec": 0.004,
+      "soft_attack_ms": 4,
+      "decay_sec": 0.11,
+      "sustain_level": 0.69,
+      "release_sec": 0.065
+    },
+    "octave_shift": -1,
+    "phrase": {
+      "playback": "Shuffle",
+      "syllables": [
+        {
+          "consonant": "B",
+          "vowel": "Ah",
+          "transition_ms": 66
+        },
+        {
+          "consonant": "D",
+          "vowel": "Oo",
+          "transition_ms": 50
+        },
+        {
+          "consonant": "T",
+          "vowel": "Ee",
+          "transition_ms": 43
+        },
+        {
+          "consonant": "B",
+          "vowel": "Oh",
+          "transition_ms": 68
+        },
+        {
+          "consonant": "D",
+          "vowel": "Ah",
+          "transition_ms": 53
+        },
+        {
+          "consonant": "L",
+          "vowel": "Oo",
+          "transition_ms": 65
+        }
+      ]
+    }
+  }
+}

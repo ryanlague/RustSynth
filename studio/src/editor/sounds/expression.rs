@@ -1,66 +1,105 @@
 use eframe::egui;
 use rust_synth_engine::{
+    config::MAX_SYLLABLES,
+    phrase::{Phrase, PhrasePlayback},
+    syllable::{Syllable, Vowel},
+};
+use rust_synth_engine::{
     oscillator::PitchMotion,
     synth::{Articulation, Consonant, Formant, Formants},
 };
-use std::sync::LazyLock;
 
-struct Vowel {
-    name: &'static str,
-    bands: [Formant; 5],
-}
-
-impl Vowel {
-    fn bundled(name: &'static str, json: &str) -> Self {
-        #[derive(serde::Deserialize)]
-        struct Sound {
-            settings: Settings,
-        }
-        #[derive(serde::Deserialize)]
-        struct Settings {
-            formants: Formants,
-        }
-        let sound: Sound = serde_json::from_str(json).expect("Invalid bundled vowel");
-        Self {
-            name,
-            bands: sound.settings.formants.bands,
-        }
+fn syllable(f: &Formants) -> String {
+    if Vowel::identify(&f.bands) == Vowel::Custom {
+        "Custom".into()
+    } else {
+        Syllable::from_formants(*f).to_string()
     }
 }
 
-// Keep the shortcuts independent of edits to a user's sound library.
-// Only the five bands are copied, so the saved sound stays self-contained.
-static VOWELS: LazyLock<[Vowel; 4]> = LazyLock::new(|| {
-    [
-        Vowel::bundled("Ah", include_str!("../../../../data/sounds/vowel_ah.json")),
-        Vowel::bundled("Ee", include_str!("../../../../data/sounds/vowel_ee.json")),
-        Vowel::bundled("Oh", include_str!("../../../../data/sounds/vowel_oh.json")),
-        Vowel::bundled("Oo", include_str!("../../../../data/sounds/vowel_oo.json")),
-    ]
-});
-
-fn syllable(formants: &Formants) -> String {
-    let Some(vowel) = VOWELS.iter().find(|v| v.bands == formants.bands) else {
-        return "Custom".into();
-    };
-    let Some(art) = formants.articulation else {
-        return vowel.name.into();
-    };
-    let ending = match vowel.name {
-        "Ah" => "a",
-        "Oh" => "oh",
-        "Ee" => "ee",
-        _ => "oo",
-    };
-    format!("{:?}{ending}", art.consonant)
+fn edit_steps(
+    ui: &mut egui::Ui,
+    phrase: &mut Phrase,
+    selected: &mut usize,
+    playing: Option<usize>,
+) {
+    let count = phrase.steps().len();
+    *selected = (*selected).min(count - 1);
+    ui.horizontal_wrapped(|ui| {
+        ui.weak("Order");
+        for mode in [
+            PhrasePlayback::Sequential,
+            PhrasePlayback::Shuffle,
+            PhrasePlayback::Random,
+            PhrasePlayback::PingPong,
+        ] {
+            ui.selectable_value(&mut phrase.playback, mode, mode.label());
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (i, step) in phrase.steps().iter().enumerate() {
+            let mut label = egui::RichText::new(format!("{}  {step}", i + 1));
+            if playing == Some(i) {
+                label = label.color(crate::theme::DYNAMICS).strong();
+            }
+            ui.selectable_value(selected, i, label);
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        let i = *selected;
+        ui.strong(format!("Step {} of {count}", i + 1));
+        let phrase_step = phrase.steps()[i];
+        let mut add = |label, position, step| {
+            if ui
+                .add_enabled(count < MAX_SYLLABLES, egui::Button::new(label))
+                .on_disabled_hover_text(format!("Maximum of {MAX_SYLLABLES} steps"))
+                .clicked()
+            {
+                phrase.insert(position, step).expect("step within capacity");
+                *selected = position;
+            }
+        };
+        add(
+            "+ Add",
+            count,
+            Syllable {
+                vowel: Vowel::Ah,
+                consonant: None,
+                transition_ms: 65,
+            },
+        );
+        add("Duplicate", i + 1, phrase_step);
+        for (label, j) in [("←", i.wrapping_sub(1)), ("→", i + 1)] {
+            if ui
+                .add_enabled(j < count, egui::Button::new(label))
+                .clicked()
+            {
+                phrase.steps_mut().swap(i, j);
+                *selected = j;
+            }
+        }
+        if ui
+            .add_enabled(count > 1, egui::Button::new("Delete step"))
+            .clicked()
+        {
+            phrase.remove(i).expect("valid step");
+            *selected = i.min(count - 2);
+        }
+    });
 }
 
-pub(super) fn vocal(ui: &mut egui::Ui, settings: &mut Option<Formants>) {
+pub(super) fn vocal(
+    ui: &mut egui::Ui,
+    settings: &mut Option<Formants>,
+    phrase: &mut Option<Phrase>,
+    selected: &mut usize,
+    playing: Option<usize>,
+) {
     let Some(formants) = settings else {
         ui.horizontal_wrapped(|ui| {
             if ui.button("+ Add formants").clicked() {
                 *settings = Some(Formants {
-                    bands: VOWELS[0].bands,
+                    bands: Vowel::Ah.bands(Formants::default().bands),
                     ..Default::default()
                 });
             }
@@ -68,6 +107,50 @@ pub(super) fn vocal(ui: &mut egui::Ui, settings: &mut Option<Formants>) {
         });
         return;
     };
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .selectable_label(phrase.is_none(), "Single")
+            .on_hover_text("Keep only the selected syllable")
+            .clicked()
+            && let Some(pattern) = phrase.take()
+        {
+            *formants =
+                pattern.steps()[(*selected).min(pattern.steps().len() - 1)].apply(*formants);
+            *selected = 0;
+        }
+        if ui.selectable_label(phrase.is_some(), "Phrase").clicked() && phrase.is_none() {
+            *phrase = Some(Phrase::new(Syllable::from_formants(*formants)));
+            *selected = 0;
+        }
+        if phrase.is_some() {
+            ui.weak("One step per note or chord. Mix and custom bands are shared.");
+        }
+    });
+    let remove = if let Some(pattern) = phrase {
+        edit_steps(ui, pattern, selected, playing);
+        let mut edited = pattern.steps()[*selected].apply(*formants);
+        let before = edited;
+        let remove = controls(ui, &mut edited);
+        formants.mix = edited.mix;
+        if before.bands != edited.bands || before.articulation != edited.articulation {
+            let step = Syllable::from_formants(edited);
+            if step.vowel == Vowel::Custom {
+                formants.bands = edited.bands;
+            }
+            pattern.steps_mut()[*selected] = step;
+        }
+        remove
+    } else {
+        controls(ui, formants)
+    };
+    if remove {
+        *settings = None;
+        *phrase = None;
+        *selected = 0;
+    }
+}
+
+fn controls(ui: &mut egui::Ui, formants: &mut Formants) -> bool {
     ui.horizontal_wrapped(|ui| {
         ui.label("Consonant");
         let mut choice = formants.articulation.map(|art| art.consonant);
@@ -101,13 +184,13 @@ pub(super) fn vocal(ui: &mut egui::Ui, settings: &mut Option<Formants>) {
     let mut open_custom = false;
     ui.horizontal_wrapped(|ui| {
         ui.label("Vowel");
-        for v in VOWELS.iter() {
+        for v in Vowel::STANDARD.into_iter() {
             if ui
-                .selectable_label(formants.bands == v.bands, v.name)
+                .selectable_label(Vowel::identify(&formants.bands) == v, format!("{v:?}"))
                 .on_hover_text("Replace only the five resonance bands.")
                 .clicked()
             {
-                formants.bands = v.bands;
+                formants.bands = v.bands(formants.bands);
             }
         }
         let label = syllable(formants);
@@ -138,18 +221,16 @@ pub(super) fn vocal(ui: &mut egui::Ui, settings: &mut Option<Formants>) {
                     .text("Mix"),
             )
             .on_hover_text("0% bypasses both consonant and vowel while keeping your settings.");
-            ui.button("Remove")
+            ui.button("Remove vocals")
                 .on_hover_text("Remove vocal articulation from this sound.")
                 .clicked()
         })
         .inner;
-    if remove {
-        *settings = None;
-        return;
-    }
+
     egui::CollapsingHeader::new("Advanced formant settings")
         .open(open_custom.then_some(true))
         .show(ui, |ui| bands(ui, formants));
+    remove
 }
 
 fn bands(ui: &mut egui::Ui, formants: &mut Formants) {
@@ -235,12 +316,14 @@ mod tests {
         ctx.style_mut(|style| style.animation_time = 0.);
         let mut settings = Some(Formants {
             mix: 68,
-            bands: VOWELS[0].bands,
+            bands: Vowel::Ah.bands(Formants::default().bands),
             articulation: Some(Articulation {
                 consonant: Consonant::D,
                 transition_ms: 42,
             }),
         });
+        let mut phrase = None;
+        let mut selected = 0;
         let mut draw = |events| {
             ctx.run(
                 egui::RawInput {
@@ -252,7 +335,9 @@ mod tests {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| vocal(ui, &mut settings));
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        vocal(ui, &mut settings, &mut phrase, &mut selected, None)
+                    });
                 },
             )
         };
@@ -276,6 +361,12 @@ mod tests {
             ("B", "Ba"),
             ("Oo", "Boo"),
             ("L", "Loo"),
+            ("Phrase", "Duplicate"),
+            ("Duplicate", "2  Loo"),
+            ("M", "Moo"),
+            ("←", "1  Moo"),
+            ("Delete step", "1  Loo"),
+            ("Single", "Loo"),
             ("Custom", "Width (Hz)"),
         ] {
             let pos = find(&draw(vec![]), button);
@@ -305,8 +396,8 @@ mod tests {
             }),
             ..Default::default()
         };
-        for (v, label) in VOWELS.iter().zip(["Da", "Dee", "Doh", "Doo"]) {
-            f.bands = v.bands;
+        for (v, label) in Vowel::STANDARD.into_iter().zip(["Da", "Dee", "Doh", "Doo"]) {
+            f.bands = v.bands(f.bands);
             assert_eq!(syllable(&f), label);
         }
         f.bands[0].frequency_hz += 1;

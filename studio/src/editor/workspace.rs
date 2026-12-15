@@ -124,15 +124,22 @@ impl Workspace {
                 .as_ref()
                 .and_then(|p| p.instruments.pitched_voice(self.role))
                 .map_or_else(|| voice.mode.unwrap_or(saved.mode), |v| v.settings().mode);
+            if let Some(role) = self
+                .saved
+                .as_ref()
+                .and_then(|p| p.instruments.pitched_voice(self.role))
+                && role.preset.name() == name
+                && role.phrase.is_some()
+            {
+                saved.phrase = role.phrase;
+            }
             if changes::show(ui, name, &mut patch, &saved) {
                 designer.monitor = Default::default();
             }
         }
         designer.controls(ui, &mut patch, action, true);
         if patch != original {
-            let mut base = *voice;
-            base.patch = None;
-            voice.patch = (base.settings() != patch).then_some(patch);
+            voice.set_settings(patch);
         }
         Ok(())
     }
@@ -240,6 +247,7 @@ impl Editor {
         self.song_unsaved
     }
     pub fn enter(&mut self, tab: Tab) {
+        self.designer.step = 0;
         self.designer.linked_preview = false;
         self.designer.monitor = Default::default();
         self.dragging = false;
@@ -280,6 +288,19 @@ impl Editor {
     ) -> Vec<(u8, SynthSettings)> {
         // A role can cover several kinds, and one kind can span several roles.
         let song = &draft.song;
+        // A piano score can be sung by different voices. Keep the other roles' lyrics intact.
+        if !self.workspace.session_sound && (sound.formants.is_some()) {
+            let mut ids = std::collections::BTreeSet::new();
+            for track in &song.tracks {
+                if let Some(i) = song.instrument(track.instrument_id)
+                    && i.drum_map.is_empty()
+                    && track.resolved_role(i.kind) == self.workspace.role
+                {
+                    ids.insert(i.id);
+                }
+            }
+            return ids.into_iter().map(|id| (id, sound)).collect();
+        }
         let mut kinds = std::collections::BTreeSet::new();
         if self.workspace.session_sound {
             if let Some(instrument) = song.instrument(self.designer.target) {
@@ -362,6 +383,29 @@ mod tests {
             assert!((0..128).any(|_| mix.next().unwrap().abs() > 0.001));
         }
         assert!(*draft == original);
+    }
+
+    #[test]
+    fn vocal_edits_keep_other_roles_on_their_own_phrase() {
+        let mut editor = Editor::default();
+        editor
+            .open(storage::songs::get("fur_elise").unwrap(), &[], None)
+            .unwrap();
+        let draft = editor.draft.as_ref().unwrap();
+        let sound = storage::characters::get("Nightingale")
+            .unwrap()
+            .instruments
+            .lead
+            .settings();
+        editor.workspace.role = TrackRole::Lead;
+        let patches = editor.preview_patches(draft, sound);
+        for t in &draft.song.tracks {
+            let kind = draft.song.instrument(t.instrument_id).unwrap().kind;
+            assert_eq!(
+                patches.iter().any(|(id, _)| *id == t.instrument_id),
+                t.resolved_role(kind) == TrackRole::Lead
+            );
+        }
     }
 
     #[test]

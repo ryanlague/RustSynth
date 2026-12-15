@@ -147,13 +147,16 @@ fn parameters(ui: &mut egui::Ui, patch: &mut SynthSettings, saved: &SynthSetting
         &mut patch.body_resonance,
         saved.body_resonance,
     );
-    if patch.formants != saved.formants
+    if (patch.formants != saved.formants || patch.phrase != saved.phrase)
         && ui
             .small_button(egui::RichText::new("Formants").color(theme::DYNAMICS))
-            .on_hover_text("Double-click to restore the saved consonant, mix and five bands.")
+            .on_hover_text(
+                "Double-click to restore the saved phrase, consonant, mix and five bands.",
+            )
             .double_clicked()
     {
         patch.formants = saved.formants;
+        patch.phrase = saved.phrase;
     }
     chip(ui, "Octave", &mut patch.octave_shift, saved.octave_shift);
     chip(ui, "Voice mode", &mut patch.mode, saved.mode);

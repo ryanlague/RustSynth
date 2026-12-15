@@ -15,7 +15,9 @@ pub(super) struct Designer {
     pub monitor: LayerMonitor,
     pub linked_preview: bool,
     pub target: u8,
-    track: Option<u8>,
+    pub track: Option<u8>,
+    pub step: usize,
+    pub playing: Option<usize>,
     pitch: u8,
     velocity: Velocity,
     duration: f64,
@@ -31,6 +33,8 @@ impl Default for Designer {
             linked_preview: false,
             target: 0,
             track: None,
+            step: 0,
+            playing: None,
             pitch: 60,
             velocity: Velocity::default(),
             duration: 0.6,
@@ -217,7 +221,24 @@ impl Designer {
         });
         if monitor {
             panel(ui, "Vocal articulation", |ui| {
-                expression::vocal(ui, &mut patch.formants)
+                expression::vocal(
+                    ui,
+                    &mut patch.formants,
+                    &mut patch.phrase,
+                    &mut self.step,
+                    self.playing,
+                );
+                if patch.phrase.is_some() {
+                    ui.horizontal(|ui| {
+                        if ui.button("▶ Step").clicked() {
+                            *action = Action::DesignNote(self.pitch, self.velocity, self.duration);
+                        }
+                        if ui.button("▶ Phrase").clicked() {
+                            *action =
+                                Action::DesignPhrase(self.pitch, self.velocity, self.duration);
+                        }
+                    });
+                }
             });
             panel(ui, "Pitch", |ui| {
                 expression::pitch(ui, &mut patch.oscillators.mix.pitch)
@@ -268,7 +289,14 @@ impl Designer {
                     self.velocity = Velocity::new(velocity).expect("slider range");
                 }
                 ui.add(egui::Slider::new(&mut self.duration, 0.05..=3.).suffix(" s"));
-                if ui.button("▶ Sound").clicked() {
+                if ui
+                    .button(if monitor && patch.phrase.is_some() {
+                        "▶ Step"
+                    } else {
+                        "▶ Sound"
+                    })
+                    .clicked()
+                {
                     *action = Action::DesignNote(self.pitch, self.velocity, self.duration);
                 }
                 if ui.button("▶ Piano").clicked() {
@@ -312,6 +340,9 @@ mod tests {
             }),
             ..Default::default()
         });
+        patch.phrase = Some(rust_synth_engine::phrase::Phrase::new(
+            rust_synth_engine::syllable::Syllable::from_formants(patch.formants.unwrap()),
+        ));
         patch.env = patch.env.with_second_decay(crate::envelope::SecondDecay {
             enabled: true,
             start_level: 0.95,

@@ -4,15 +4,15 @@
   "family": "Voices",
   "instruments": {
     "lead": {
-      "preset": "Syllable Da",
+      "preset": "Choir lead",
       "mode": "Monophonic"
     },
     "chordal": {
-      "preset": "Syllable Moh",
+      "preset": "Choir chords",
       "mode": "Polyphonic"
     },
     "bass": {
-      "preset": "Syllable Boo",
+      "preset": "Choir bass",
       "mode": "Monophonic"
     },
     "drums": "soft"

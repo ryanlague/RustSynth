@@ -177,6 +177,9 @@ pub struct PitchedVoice {
     pub mode: Option<VoiceMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub patch: Option<SynthSettings>,
+    /// Optional pronunciation override for a referenced character sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phrase: Option<crate::phrase::Phrase>,
 }
 
 impl PitchedVoice {
@@ -193,10 +196,39 @@ impl PitchedVoice {
             return patch;
         }
         let mut sound = self.preset.settings();
+        if self.phrase.is_some() {
+            sound.phrase = self.phrase;
+        }
         if let Some(mode) = self.mode {
             sound.mode = mode;
         }
         sound
+    }
+
+    /// Keep the preset reference when only the pronunciation changes.
+    pub fn set_settings(&mut self, settings: SynthSettings) {
+        self.patch = None;
+        self.phrase = None;
+        let mut original = self.settings();
+        if original == settings {
+            return;
+        }
+        original.phrase = settings.phrase;
+        if original == settings && settings.phrase.is_some() {
+            self.phrase = settings.phrase;
+        } else {
+            self.patch = Some(settings);
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.patch.is_some() && self.phrase.is_some() {
+            return Err(
+                "Store the phrase inside the custom patch or on a referenced sound, not both"
+                    .into(),
+            );
+        }
+        self.settings().validate()
     }
 
     /// Keep the role’s playing mode when changing its sound.
@@ -209,6 +241,7 @@ impl PitchedVoice {
             *self = Self::new(id, mode);
         } else {
             sound.mode = mode;
+            self.phrase = None;
             self.patch = Some(sound);
         }
     }
@@ -218,6 +251,7 @@ impl PitchedVoice {
             preset,
             mode: Some(mode),
             patch: None,
+            phrase: None,
         }
     }
 }
@@ -246,6 +280,7 @@ struct SavedVoice {
     preset: String,
     mode: Option<VoiceMode>,
     patch: Option<SynthSettings>,
+    phrase: Option<crate::phrase::Phrase>,
 }
 
 impl SavedVoice {
@@ -274,11 +309,14 @@ impl SavedVoice {
             ("strings", _) => "Strings",
             (name, _) => name,
         };
-        Ok(PitchedVoice {
+        let voice = PitchedVoice {
             preset: name.parse()?,
             mode: self.mode,
             patch: self.patch,
-        })
+            phrase: self.phrase,
+        };
+        voice.validate()?;
+        Ok(voice)
     }
 }
 
@@ -353,24 +391,29 @@ mod tests {
         let sound = preset.settings();
         let rate = 48_000;
         let mut energy = 0.0;
-        for (pitch, duration_ms) in [(60, 250), (64, 500), (57, 750), (67, 1000)] {
-            let mut synth = crate::synth::Synth::new(1, sound.oscillators, sound.mode);
-            synth.set_envelope(sound.env);
-            synth.set_tone(sound.filter, sound.body_resonance, sound.formants);
-            let octaves = f64::from(pitch - 69) / 12.0 + f64::from(sound.octave_shift);
-            synth.note_on(1, 440.0 * 2.0_f64.powf(octaves), sound.amplitude, 1.0, rate);
-            let mut low = 0.0;
-            let held = duration_ms * rate / 1000;
-            for frame in 0..held + rate * 3 / 4 {
-                if frame == held {
-                    synth.note_off(1, 1.0, rate);
+        let notes = [(60, 250), (64, 500), (57, 750), (67, 1000)];
+        // Compare every syllable using the same pitches and note lengths.
+        let count = sound.phrase.as_ref().map_or(1, |p| p.steps().len());
+        for step in 0..count {
+            for (pitch, duration_ms) in notes {
+                let mut synth = crate::synth::Synth::new(1, sound.oscillators, sound.mode);
+                synth.set_envelope(sound.env);
+                synth.set_tone(sound.filter, sound.body_resonance, sound.step(step));
+                let octaves = f64::from(pitch - 69) / 12.0 + f64::from(sound.octave_shift);
+                synth.note_on(1, 440.0 * 2.0_f64.powf(octaves), sound.amplitude, 1.0, rate);
+                let mut low = 0.0;
+                let held = duration_ms * rate / 1000;
+                for frame in 0..held + rate * 3 / 4 {
+                    if frame == held {
+                        synth.note_off(1, 1.0, rate);
+                    }
+                    let sample = synth.next_sample(rate);
+                    low += 0.15 * (sample - low);
+                    energy += sample * sample + 4.0 * (sample - low).powi(2);
                 }
-                let sample = synth.next_sample(rate);
-                low += 0.15 * (sample - low);
-                energy += sample * sample + 4.0 * (sample - low).powi(2);
             }
         }
-        energy
+        energy / count as f64
     }
 
     #[test]
@@ -443,6 +486,27 @@ mod tests {
         assert_eq!(restored.lead.name(), "Strings lead");
         assert_eq!(restored.chordal.name(), "Strings");
         assert_eq!(restored.bass, set.bass);
+    }
+
+    #[test]
+    fn pronunciation_edits_preserve_preset_links_and_round_trip() {
+        let mut set = crate::storage::characters::get("Nightingale")
+            .unwrap()
+            .instruments;
+        let original = set.lead;
+        let mut sound = original.settings();
+        sound.phrase.as_mut().unwrap().remove(0).unwrap();
+        set.lead.set_settings(sound);
+        assert!(set.lead.patch.is_none());
+        assert_eq!(set.lead.settings(), sound);
+        let restored: InstrumentSet = serde_json::from_value(serde_json::json!(set)).unwrap();
+        assert_eq!(restored, set);
+        sound.amplitude *= 0.5;
+        set.lead.set_settings(sound);
+        assert_eq!(set.lead.patch, Some(sound));
+        assert_eq!(set.lead.phrase, None);
+        set.lead.set_settings(original.settings());
+        assert_eq!(set.lead, original);
     }
 
     #[test]

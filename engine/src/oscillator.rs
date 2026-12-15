@@ -614,6 +614,7 @@ mod tests {
         let soft = Velocity::new(48).unwrap();
         synth.start_live_note(
             LiveKey {
+                syllable: None,
                 id: 1,
                 frequency: 440.,
                 amplitude: 0.6,

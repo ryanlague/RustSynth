@@ -125,7 +125,26 @@ pub struct RecordedEvent {
     pub event: LoopNoteEvent,
 }
 
+/// Count written attacks, grouping chord notes even if off events intervene.
+#[derive(Default)]
+struct NoteGroups {
+    last: Option<f64>,
+    current: usize,
+}
+
+impl NoteGroups {
+    fn observe(&mut self, event: &RecordedEvent) {
+        if matches!(event.event, LoopNoteEvent::On { .. }) {
+            if self.last.is_some_and(|b| b != event.position_beats) {
+                self.current += 1;
+            }
+            self.last = Some(event.position_beats);
+        }
+    }
+}
+
 pub struct Looper {
+    groups: NoteGroups,
     pub(crate) tempo: crate::tempo::TempoMap,
     state: LoopState,
     settings: LoopSettings,
@@ -149,6 +168,7 @@ impl Looper {
             length_samples: settings.length_samples(sample_rate),
             sample_rate,
             events: Vec::with_capacity(config::RECORDING_CAPACITY),
+            groups: Default::default(),
             next_event_idx: 0,
             held_notes: [false; config::NOTE_ID_COUNT],
             armed: false,
@@ -252,6 +272,7 @@ impl Looper {
         if self.state == LoopState::Stopped {
             self.position_samples = 0;
             self.next_event_idx = 0;
+            self.groups = Default::default();
             self.armed = false;
             self.state = LoopState::Playing;
         }
@@ -270,6 +291,7 @@ impl Looper {
         self.held_notes.fill(false);
         self.position_samples = 0;
         self.next_event_idx = 0;
+        self.groups = Default::default();
         self.state = LoopState::Recording;
     }
 
@@ -292,6 +314,7 @@ impl Looper {
         self.armed = false;
         self.position_samples = 0;
         self.next_event_idx = 0;
+        self.groups = Default::default();
         self.state = LoopState::Stopped;
     }
 
@@ -317,6 +340,7 @@ impl Looper {
                 self.start_recording();
             }
             self.next_event_idx = 0;
+            self.groups = Default::default();
         }
         self.position_samples = position;
     }
@@ -345,22 +369,32 @@ impl Looper {
                 .min(self.length_samples - 1)
                 < self.position_samples
         });
+        self.groups = Default::default();
+        for event in &self.events[..self.next_event_idx] {
+            self.groups.observe(event);
+        }
+    }
+
+    pub(crate) fn group(&self) -> Option<usize> {
+        self.groups.last.map(|_| self.groups.current)
     }
 
     /// Reconstruct active presses in playing order for last-note priority.
     pub(crate) fn playing_notes(
         &self,
-        out: &mut [(u8, u8, Velocity); config::NOTE_ID_COUNT],
+        out: &mut [(u8, u8, Velocity, usize); config::NOTE_ID_COUNT],
     ) -> usize {
         let mut len = 0;
+        let mut groups = NoteGroups::default();
         for recorded in &self.events[..self.next_event_idx] {
+            groups.observe(recorded);
             match recorded.event {
                 LoopNoteEvent::On {
                     id,
                     pitch,
                     velocity,
                 } => {
-                    out[len] = (id, pitch, velocity);
+                    out[len] = (id, pitch, velocity, groups.current);
                     len += 1;
                 }
                 LoopNoteEvent::Off { id } => {
@@ -389,6 +423,7 @@ impl Looper {
             return None;
         }
 
+        self.groups.observe(recorded);
         self.next_event_idx += 1;
         Some(recorded.event)
     }

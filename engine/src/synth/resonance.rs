@@ -16,7 +16,7 @@ impl Formant {
     pub const BANDWIDTH: RangeInclusive<u16> = 20..=2000;
     pub const LEVEL: RangeInclusive<i8> = -60..=12;
 
-    const fn new(frequency_hz: u16, bandwidth_hz: u16, level_db: i8) -> Self {
+    pub(crate) const fn new(frequency_hz: u16, bandwidth_hz: u16, level_db: i8) -> Self {
         Self {
             frequency_hz,
             bandwidth_hz,
@@ -77,9 +77,9 @@ impl Formants {
 }
 
 pub(super) type Body = Resonators<6>;
-pub(super) type Vowels = Resonators<5>;
+pub(crate) type Vowels = Resonators<5>;
 
-pub(super) struct Resonators<const N: usize> {
+pub(crate) struct Resonators<const N: usize> {
     bands: [Formant; N],
     modes: [(BandPass, f64); N],
     dry: f64,

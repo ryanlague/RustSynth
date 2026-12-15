@@ -229,6 +229,7 @@ impl SynthApp {
                     filter: Default::default(),
                     body_resonance: 0,
                     formants: None,
+                    phrase: None,
                     oscillators: waveform.into(),
                     octave_shift: 0,
                     mode: voice_mode,

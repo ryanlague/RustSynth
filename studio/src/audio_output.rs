@@ -316,6 +316,13 @@ impl AudioOutput {
         self.inbox.lock().unwrap().sequence(edit);
     }
 
+    pub fn preview_step(&self, tracks: impl Iterator<Item = u8>) -> Option<usize> {
+        let mut inbox = self.inbox.lock().unwrap();
+        inbox.watch_tracks.clear();
+        inbox.watch_tracks.extend(tracks);
+        inbox.playing_step
+    }
+
     pub fn preview_beat(&self) -> Option<f64> {
         self.inbox.lock().unwrap().beat
     }

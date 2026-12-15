@@ -14,7 +14,8 @@ use crate::{
     metronome::Metronome,
     mixer::{Mixer, MixerConfig, Source},
     oscilloscope::{Oscilloscope, ScopeWriter},
-    synth::{LiveKey, Synth, VoiceMode, VoiceSettings},
+    phrase::Phrase,
+    synth::{Formants, LiveKey, Synth, VoiceMode, VoiceSettings},
     synth_event::SynthEvent,
     transport::Transport,
     waveform::Waveform,
@@ -31,6 +32,8 @@ pub struct SynthSettings {
     pub body_resonance: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formants: Option<crate::synth::Formants>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phrase: Option<Phrase>,
     #[serde(flatten)]
     pub oscillators: OscillatorBank,
     pub mode: VoiceMode,
@@ -43,6 +46,22 @@ fn is_zero(value: &u8) -> bool {
 }
 
 impl SynthSettings {
+    pub fn step(&self, index: usize) -> Option<Formants> {
+        let base = self.formants?;
+        Some(
+            self.phrase
+                .as_ref()
+                .and_then(|p| p.steps().get(index))
+                .map_or(base, |s| s.apply(base)),
+        )
+    }
+
+    fn configure_tone(&self, synth: &mut Synth) {
+        // Phrase notes filter independently. Static vowels share one bank.
+        let shared = self.formants.filter(|_| self.phrase.is_none());
+        synth.set_tone(self.filter, self.body_resonance, shared);
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if !(0.0..=config::MAX_SYNTH_AMPLITUDE).contains(&self.amplitude) {
             return Err(format!(
@@ -63,6 +82,12 @@ impl SynthSettings {
         }
         if let Some(formants) = self.formants {
             formants.validate()?;
+        }
+        if let Some(phrase) = &self.phrase {
+            if self.formants.is_none() {
+                return Err("A vocal phrase needs formants".into());
+            }
+            phrase.validate()?;
         }
         self.filter.validate()?;
         self.env.validate()
@@ -87,6 +112,8 @@ pub struct Instrument {
     drum_map: Option<Box<[Option<NoteSound>; constants::MIDI_MAX_PITCH as usize + 1]>>,
     settings: SynthSettings,
     keyboard: Option<Synth>,
+    key_group: usize,
+    key_pressed: bool,
     scope: Option<Box<ScopeWriter>>,
     level: f32,
     next: Option<Box<Instrument>>,
@@ -100,12 +127,14 @@ impl Instrument {
     pub fn new(id: u8, settings: SynthSettings) -> Box<Self> {
         let mut keyboard = Synth::new(config::LIVE_VOICES, settings.oscillators, settings.mode);
         keyboard.set_envelope(settings.env);
-        keyboard.set_tone(settings.filter, settings.body_resonance, settings.formants);
+        settings.configure_tone(&mut keyboard);
         Box::new(Self {
             id,
             drum_map: None,
             settings,
             keyboard: Some(keyboard),
+            key_group: 0,
+            key_pressed: false,
             scope: None,
             level: 0.0,
             next: None,
@@ -339,6 +368,7 @@ pub struct LoopTrack {
     pub synth_id: u8,
     pub input: Option<InputId>,
     playback: Synth,
+    phrase: Option<(Phrase, Formants)>,
     looper: Looper,
     muted: bool,
     solo: bool,
@@ -355,27 +385,46 @@ impl LoopTrack {
         self.octave_shift = settings.octave_shift;
         self.playback.set_oscillators(settings.oscillators);
         self.playback.set_envelope(settings.env);
-        self.playback
-            .set_tone(settings.filter, settings.body_resonance, settings.formants);
+        settings.configure_tone(&mut self.playback);
+        self.phrase = settings.phrase.zip(settings.formants);
     }
 
-    fn play(&mut self, id: u8, mut sound: NoteSound, velocity: Velocity, rate: u32) {
+    fn play(&mut self, id: u8, mut sound: NoteSound, velocity: Velocity, rate: u32, group: usize) {
         if sound.component.is_none() {
             sound.octave_shift = self.octave_shift;
         }
-        LiveEngine::note_on(&mut self.playback, u16::from(id), sound, velocity, rate);
+        let syllable = self
+            .phrase
+            .as_ref()
+            .filter(|_| sound.component.is_none())
+            .map(|(phrase, base)| phrase.steps()[phrase.index(self.id, group)].apply(*base));
+        LiveEngine::note_on(
+            &mut self.playback,
+            u16::from(id),
+            sound,
+            velocity,
+            rate,
+            syllable,
+        );
     }
 
-    fn sync_voices(&mut self, instrument: &Instrument, previous: &[(u8, u8, Velocity)], rate: u32) {
-        let mut current = [(0, 0, Velocity::default()); config::NOTE_ID_COUNT];
+    fn sync_voices(
+        &mut self,
+        instrument: &Instrument,
+        previous: &[(u8, u8, Velocity, usize)],
+        rate: u32,
+    ) {
+        let mut current = [(0, 0, Velocity::default(), 0); config::NOTE_ID_COUNT];
         let count = self.looper.playing_notes(&mut current);
         let current = &current[..count];
         // Single-voice instruments must replay the suffix after a change in key order.
         let polyphonic = self.playback.voice_mode() == VoiceMode::Polyphonic;
         let mut keep = [None; config::NOTE_ID_COUNT];
         let mut next = 0;
-        for &(id, pitch, velocity) in previous {
-            let matches = |n: &(u8, u8, Velocity)| (n.0, n.1) == (id, pitch);
+        for &(id, pitch, velocity, group) in previous {
+            let matches = |n: &(u8, u8, Velocity, usize)| {
+                (n.0, n.1) == (id, pitch) && (self.phrase.is_none() || n.3 == group)
+            };
             let unchanged = if polyphonic {
                 current.iter().any(matches)
             } else {
@@ -389,7 +438,7 @@ impl LoopTrack {
                     .note_off(u16::from(id), config::LIVE_GLOBAL_AMPLITUDE, rate);
             }
         }
-        for &(id, pitch, velocity) in current {
+        for &(id, pitch, velocity, group) in current {
             let Some(sound) = instrument.note_sound(pitch) else {
                 continue;
             };
@@ -402,7 +451,7 @@ impl LoopTrack {
                     );
                 }
             } else {
-                self.play(id, sound, velocity, rate);
+                self.play(id, sound, velocity, rate, group);
             }
         }
     }
@@ -457,6 +506,7 @@ impl LoopTrack {
             synth_id: 1,
             input: Some(DEFAULT_INPUT_ID),
             playback,
+            phrase: None,
             looper: Looper::new(LoopSettings::default(), sample_rate),
             muted: false,
             solo: false,
@@ -620,6 +670,7 @@ impl LiveEngine {
                 filter: Default::default(),
                 body_resonance: 0,
                 formants: None,
+                phrase: None,
                 oscillators: bank,
                 octave_shift: 0,
                 mode,
@@ -888,6 +939,16 @@ impl LiveEngine {
             cursor = track.next.as_deref_mut();
         }
     }
+    /// Last syllable reached on this track, including after a seek.
+    pub fn phrase_step(&self, id: u8) -> Option<usize> {
+        let track = self.track(id)?;
+        let (phrase, _) = track.phrase.as_ref()?;
+        if !track.playback.is_active() {
+            return None;
+        }
+        Some(phrase.index(id, track.looper.group()?))
+    }
+
     fn track(&self, id: u8) -> Option<&LoopTrack> {
         std::iter::successors(self.tracks.as_deref(), |track| track.next.as_deref())
             .find(|track| track.id == id)
@@ -1136,7 +1197,12 @@ impl LiveEngine {
                 let rate = self.sample_rate;
                 for synth_id in 1..=u8::MAX {
                     if self.note_routes[index][usize::from(synth_id)] {
-                        let sound = self.instrument(synth_id).unwrap().note_sound(pitch);
+                        let node = self.instrument_mut(synth_id).unwrap();
+                        let sound = node.note_sound(pitch);
+                        let syllable = node.settings.phrase.as_ref().and_then(|phrase| {
+                            node.key_pressed = true;
+                            node.settings.step(phrase.index(synth_id, node.key_group))
+                        });
                         if let (Some(sound), Some(synth)) = (sound, self.live_synth_mut(synth_id)) {
                             Self::note_on(
                                 synth,
@@ -1144,6 +1210,7 @@ impl LiveEngine {
                                 sound,
                                 Velocity::default(),
                                 rate,
+                                syllable,
                             );
                         }
                     }
@@ -1294,7 +1361,14 @@ impl LiveEngine {
             }
         }
     }
-    fn note_on(synth: &mut Synth, id: u16, sound: NoteSound, velocity: Velocity, sample_rate: u32) {
+    fn note_on(
+        synth: &mut Synth,
+        id: u16,
+        sound: NoteSound,
+        velocity: Velocity,
+        sample_rate: u32,
+        syllable: Option<Formants>,
+    ) {
         let shifted_pitch = (i16::from(sound.pitch)
             + i16::from(constants::SEMITONES_PER_OCTAVE) * i16::from(sound.octave_shift))
         .clamp(0, i16::from(constants::MIDI_MAX_PITCH));
@@ -1305,6 +1379,7 @@ impl LiveEngine {
             );
         synth.start_live_note(
             LiveKey {
+                syllable,
                 id,
                 frequency,
                 amplitude: sound.gain,
@@ -1409,6 +1484,10 @@ impl LiveEngine {
     fn edit_keyboard(&mut self, id: u8, settings: SynthSettings) {
         let rate = self.sample_rate;
         if let Some(node) = self.instrument_mut(id) {
+            if node.settings.phrase != settings.phrase {
+                node.key_group = 0;
+                node.key_pressed = false;
+            }
             node.settings = settings;
         } else {
             return;
@@ -1416,7 +1495,7 @@ impl LiveEngine {
         if let Some(synth) = self.live_synth_mut(id) {
             synth.set_oscillators(settings.oscillators);
             synth.set_envelope(settings.env);
-            synth.set_tone(settings.filter, settings.body_resonance, settings.formants);
+            settings.configure_tone(synth);
             synth.set_voice_mode(settings.mode, rate);
         }
         if id == self.selected_synth {
@@ -1501,7 +1580,7 @@ impl LiveEngine {
                 track.volume = saved.volume;
                 let mode_changed = track.requires_polyphony != saved.requires_polyphony;
                 if timing_changed || mode_changed || track.looper.events() != saved.events {
-                    let mut old = [(0, 0, Velocity::default()); config::NOTE_ID_COUNT];
+                    let mut old = [(0, 0, Velocity::default(), 0); config::NOTE_ID_COUNT];
                     let count = track.looper.playing_notes(&mut old);
                     track.looper.restore(&saved.events);
                     track.looper.seek_playback(&self.transport);
@@ -1550,6 +1629,10 @@ impl LiveEngine {
         );
         let mut instruments = self.instruments.as_deref_mut();
         while let Some(instrument) = instruments {
+            if instrument.key_pressed {
+                instrument.key_pressed = false;
+                instrument.key_group = instrument.key_group.wrapping_add(1);
+            }
             let sample = if let Some(keyboard) = &mut instrument.keyboard {
                 render_keyboard(
                     keyboard,
@@ -1578,7 +1661,13 @@ impl LiveEngine {
                     } => {
                         if let Some(instrument) = Instrument::find(instruments, track.synth_id) {
                             if let Some(sound) = instrument.note_sound(pitch) {
-                                track.play(id, sound, velocity, rate);
+                                track.play(
+                                    id,
+                                    sound,
+                                    velocity,
+                                    rate,
+                                    track.looper.group().unwrap_or_default(),
+                                );
                             }
                         } else {
                             self.routing_error = Some(RoutingError::UnknownSynth);
@@ -1825,6 +1914,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn phrase_chords_seek_tempo_handoff_and_wrap_agree() {
+        use crate::{
+            looper::RecordedEvent,
+            storage::{characters, songs},
+        };
+        let mut song = songs::get("fur_elise").unwrap();
+        let set = characters::get("Nightingale").unwrap().instruments;
+        let on = |id| LoopNoteEvent::On {
+            id,
+            pitch: id,
+            velocity: Velocity::default(),
+        };
+        let off = |id| LoopNoteEvent::Off { id };
+        song.tracks[0].events = [
+            (0., on(60)),
+            (0., on(64)),
+            (0.25, off(64)),
+            (0.5, on(67)),
+            (1., off(60)),
+            (1.5, off(67)),
+        ]
+        .into_iter()
+        .map(|(position_beats, event)| RecordedEvent {
+            position_beats,
+            event,
+        })
+        .collect();
+        let prepare = |rate| {
+            song.prepare_for_player(Some(&[1]), rate, LoopMonitor::headless(), set)
+                .unwrap()
+        };
+        let mut engine = prepare(44100);
+        engine.start_at_beat(0.);
+        assert_eq!(engine.phrase_step(1), None);
+        engine.next_sample();
+        assert_eq!(engine.phrase_step(1), Some(0));
+        while engine.playback_beat() < 0.75 {
+            engine.next_sample();
+        }
+        assert_eq!(engine.phrase_step(1), Some(1));
+        let mut joined = prepare(48000);
+        joined.set_tempo_percent(125);
+        joined.start_at_beat(0.75);
+        assert_eq!(joined.phrase_step(1), engine.phrase_step(1));
+        engine.seek_preview(engine.transport.length - 1);
+        engine.next_sample();
+        engine.next_sample();
+        assert_eq!(engine.phrase_step(1), Some(0));
+    }
+
+    #[test]
     fn character_layers_reach_the_player_without_changing_the_song() {
         use crate::{
             oscillator::OscillatorSettings,
@@ -1901,7 +2041,7 @@ mod tests {
             track.looper.seek_playback(&clock);
             track.sync_voices(&instrument, &[], rate);
             let first = track.playback.lowest_oscillator().unwrap().0;
-            let mut old = [(0, 0, Velocity::default()); config::NOTE_ID_COUNT];
+            let mut old = [(0, 0, Velocity::default(), 0); config::NOTE_ID_COUNT];
             let len = track.looper.playing_notes(&mut old);
             track.looper.restore(&[press(69, 0.), press(60, 0.1)]);
             track.looper.seek_playback(&clock);
@@ -3132,6 +3272,7 @@ mod tests {
             filter: Default::default(),
             body_resonance: 0,
             formants: None,
+            phrase: None,
             oscillators: Waveform::WhiteNoise.into(),
             octave_shift: 0,
             mode: VoiceMode::Polyphonic,
@@ -3202,6 +3343,7 @@ mod tests {
             filter: Default::default(),
             body_resonance: 0,
             formants: None,
+            phrase: None,
             oscillators: Waveform::FilteredNoise.into(),
             octave_shift: 0,
             mode: VoiceMode::Polyphonic,
@@ -3259,6 +3401,7 @@ mod tests {
                 filter: Default::default(),
                 body_resonance: 0,
                 formants: None,
+                phrase: None,
                 oscillators: Waveform::Triangle.into(),
                 octave_shift: 0,
                 mode: VoiceMode::Legato,

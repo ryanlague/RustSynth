@@ -1,9 +1,10 @@
 mod articulation;
 mod resonance;
 use crate::oscillator::{LayerTap, OscillatorBank};
+pub use crate::syllable::{Articulation, Consonant};
 use crate::{envelope::Adsr, note::Note, voice::Voice, waveform::Waveform};
-pub use articulation::{Articulation, Consonant};
 pub(crate) use articulation::{Onset, OnsetSettings, VoiceSample};
+pub(crate) use resonance::Vowels;
 pub use resonance::{Formant, Formants};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -74,6 +75,7 @@ pub(crate) struct VoiceSettings {
 }
 
 pub(crate) struct LiveKey {
+    pub syllable: Option<Formants>,
     pub id: u16,
     pub frequency: f64,
     pub amplitude: f64,
@@ -81,6 +83,7 @@ pub(crate) struct LiveKey {
 }
 
 struct LiveNote {
+    syllable: Option<Formants>,
     id: u16,
     note: Note,
     voice_index: usize,
@@ -191,6 +194,14 @@ impl Synth {
     }
 
     pub fn set_tone(&mut self, filter: ToneFilter, body_resonance: u8, formants: Option<Formants>) {
+        if formants.is_some() {
+            for voice in &mut self.voices {
+                voice.set_syllable(None);
+            }
+            for held in &mut self.live_notes {
+                held.syllable = None;
+            }
+        }
         self.onset = formants.and_then(OnsetSettings::from_formants);
         self.formants.set_formants(formants);
         self.body.set_amount(body_resonance);
@@ -355,6 +366,7 @@ impl Synth {
     ) {
         self.start_live_note(
             LiveKey {
+                syllable: None,
                 id,
                 frequency,
                 amplitude,
@@ -374,6 +386,7 @@ impl Synth {
         component: Option<VoiceSettings>,
     ) {
         let LiveKey {
+            syllable,
             id,
             frequency,
             amplitude,
@@ -415,7 +428,9 @@ impl Synth {
             voice.start_held(&note, global_amplitude);
         }
 
+        voice.set_syllable(syllable);
         self.live_notes.push(LiveNote {
+            syllable,
             id,
             note,
             voice_index,
@@ -465,6 +480,7 @@ impl Synth {
                         self.fade.begin(voice, sample_rate);
                         voice.start_held(&held.note, global_amplitude);
                     }
+                    voice.set_syllable(held.syllable);
                 } else {
                     self.voices[0].release(sample_rate);
                 }
@@ -590,6 +606,50 @@ impl Synth {
 mod tests {
     use super::*;
     use crate::config;
+
+    #[test]
+    fn overlapping_vowels_keep_their_own_filter_during_release() {
+        use crate::syllable::Vowel;
+        let build = || Synth::new(2, Waveform::Sawtooth, VoiceMode::Polyphonic);
+        let (mut duo, mut a, mut b) = (build(), build(), build());
+        let start = |synth: &mut Synth, id, vowel: Vowel| {
+            let mut f = Formants::default();
+            f.bands = vowel.bands(f.bands);
+            synth.start_live_note(
+                LiveKey {
+                    syllable: Some(f),
+                    id,
+                    frequency: 220. * f64::from(id),
+                    amplitude: 0.5,
+                    velocity: Default::default(),
+                },
+                1.,
+                44100,
+                None,
+            );
+        };
+        let mut tail = 0.;
+        for i in 0..12000 {
+            if i == 0 {
+                start(&mut duo, 1, Vowel::Ah);
+                start(&mut a, 1, Vowel::Ah);
+            }
+            if i == 5000 {
+                start(&mut duo, 2, Vowel::Oo);
+                start(&mut b, 2, Vowel::Oo);
+            }
+            if i == 7000 {
+                duo.note_off(1, 1., 44100);
+                a.note_off(1, 1., 44100);
+            }
+            let first = a.next_sample(44100);
+            if i > 7000 {
+                tail += first.abs();
+            }
+            assert!((duo.next_sample(44100) - first - b.next_sample(44100)).abs() < 1e-10);
+        }
+        assert!(tail > 0.);
+    }
 
     #[test]
     fn invalid_notes_do_not_steal_or_poison_an_existing_voice() {

@@ -98,6 +98,7 @@ enum Action {
     Song(bool),
     DesignTrack(u8),
     DesignNote(u8, Velocity, f64),
+    DesignPhrase(u8, Velocity, f64),
     Band(Option<usize>),
     EditCharacter,
     EditVoice(TrackRole),
@@ -338,6 +339,22 @@ impl Editor {
         let mut action = Action::None;
         let playhead = output.and_then(AudioOutput::preview_beat);
         self.designer.scopes = output.map(|out| out.layers.clone());
+        if tab == Tab::Sound {
+            let song = &self.draft.as_ref().unwrap().song;
+            let tracks = song
+                .tracks
+                .iter()
+                .filter(|t| {
+                    if self.workspace.session_sound {
+                        Some(t.id) == self.designer.track
+                    } else {
+                        song.instrument(t.instrument_id)
+                            .is_some_and(|i| t.resolved_role(i.kind) == self.workspace.role)
+                    }
+                })
+                .map(|t| t.id);
+            self.designer.playing = output.and_then(|out| out.preview_step(tracks));
+        }
         let old_stack = self.stack(tab);
         let old_kit = self.instruments().drums;
         if !self.error.is_empty() {
@@ -437,6 +454,7 @@ impl Editor {
         }
         let switched = old_stack != self.stack(tab);
         if switched {
+            self.designer.step = 0;
             self.designer.linked_preview = false;
             self.checkpoint(tab);
             Self::stop(output);

@@ -220,8 +220,27 @@ impl Editor {
             }
             Action::DesignNote(pitch, velocity, duration) => {
                 let settings = self.audition_sound(draft)?;
-                Preview::design_note(settings, pitch, velocity, duration, rate)
+                if settings.phrase.is_some() {
+                    Preview::phrase(
+                        settings,
+                        pitch,
+                        velocity,
+                        duration,
+                        rate,
+                        Some(self.designer.step),
+                    )
+                } else {
+                    Preview::design_note(settings, pitch, velocity, duration, rate)
+                }
             }
+            Action::DesignPhrase(pitch, velocity, duration) => Preview::phrase(
+                self.audition_sound(draft)?,
+                pitch,
+                velocity,
+                duration,
+                rate,
+                None,
+            ),
             Action::Song(solo) => {
                 let set = self.character.profile.instruments;
                 let single;

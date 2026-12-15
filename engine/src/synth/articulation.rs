@@ -1,29 +1,8 @@
-//! The consonant belongs to a single strike. Once it opens, the shared
-//! vowel bank handles the sustain and release as usual.
+//! The consonant belongs to a single strike. The vowel bank can be shared
+//! for a single syllable or separate for each overlapping phrase note.
 use super::Formants;
 use crate::filter::BandPass;
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Consonant {
-    B,
-    D,
-    M,
-    L,
-    N,
-    H,
-    T,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Articulation {
-    pub consonant: Consonant,
-    pub transition_ms: u8,
-}
-
-impl Articulation {
-    pub const DURATION: std::ops::RangeInclusive<u8> = 20..=150;
-}
+use crate::syllable::{Articulation, Consonant};
 
 pub(crate) struct OnsetSettings {
     articulation: Articulation,

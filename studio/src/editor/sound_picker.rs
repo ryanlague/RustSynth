@@ -22,7 +22,25 @@ fn picker<'a>(
         .show_ui(ui, |ui| {
             let mut choice = None;
             for (name, sound) in library {
-                if ui.selectable_label(name == label, name).clicked() {
+                let mut entry = ui.selectable_label(name == label, name);
+                if let Some(phrase) = &sound.phrase {
+                    entry = entry.on_hover_ui(|ui| {
+                        ui.strong(format!(
+                            "{} steps · {}",
+                            phrase.steps().len(),
+                            phrase.playback.label()
+                        ));
+                        ui.label(
+                            phrase
+                                .steps()
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect::<Vec<_>>()
+                                .join(" · "),
+                        );
+                    });
+                }
+                if entry.clicked() {
                     choice = Some((name.as_str(), *sound));
                 }
             }

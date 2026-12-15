@@ -27,9 +27,7 @@ impl Profile {
             self.instruments.chordal,
             self.instruments.bass,
         ] {
-            if let Some(patch) = voice.patch {
-                patch.validate()?;
-            }
+            voice.validate()?;
         }
         Ok(())
     }
