@@ -1534,7 +1534,7 @@ pub(crate) fn run(
         "RustSynth Studio",
         options,
         Box::new(move |cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            crate::theme::install(&cc.egui_ctx);
             let mut app = SynthApp::new(sender, waveform, voice_mode, scope, env);
             app.loop_monitor = audio.0;
             app.audio_output = Some(audio.1);

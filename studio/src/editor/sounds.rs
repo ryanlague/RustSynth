@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     synth::{ToneFilter, VoiceMode},
-    synth_ui::{LayerMonitor, envelope, oscillators},
+    synth_ui::{LayerMonitor, envelope, knob, oscillators},
 };
 use storage::sounds::Patches;
 #[cfg(test)]
@@ -146,18 +146,16 @@ impl Designer {
         monitor: bool,
     ) {
         ui.add_space(7.);
-        egui::Frame::group(ui.style())
-            .fill(Color32::from_rgb(32, 36, 42))
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                oscillators(
-                    ui,
-                    patch,
-                    monitor.then_some(&mut self.monitor),
-                    self.scopes.as_ref(),
-                    None,
-                );
-            });
+        crate::theme::panel(ui).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            oscillators(
+                ui,
+                patch,
+                monitor.then_some(&mut self.monitor),
+                self.scopes.as_ref(),
+                None,
+            );
+        });
         ui.columns(2, |cols| {
             panel(&mut cols[0], "Shared voice", |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -187,35 +185,28 @@ impl Designer {
                     ui.selectable_value(&mut patch.filter, ToneFilter::LowPass(hz), "Low-pass");
                     ui.selectable_value(&mut patch.filter, ToneFilter::HighPass(hz), "High-pass");
                 });
-                if patch.filter != ToneFilter::Off {
-                    ui.add(
-                        egui::Slider::new(&mut hz, 20.0..=20000.0)
-                            .logarithmic(true)
-                            .suffix(" Hz"),
-                    );
-                    patch.filter = if matches!(patch.filter, ToneFilter::LowPass(_)) {
-                        ToneFilter::LowPass(hz)
-                    } else {
-                        ToneFilter::HighPass(hz)
-                    };
-                }
-                ui.separator();
-                crate::synth_ui::body_resonance(ui, &mut patch.body_resonance);
+                ui.horizontal_wrapped(|ui| {
+                    if patch.filter != ToneFilter::Off {
+                        ui.horizontal(|ui| knob::cutoff(ui, &mut hz));
+                        patch.filter = if matches!(patch.filter, ToneFilter::LowPass(_)) {
+                            ToneFilter::LowPass(hz)
+                        } else {
+                            ToneFilter::HighPass(hz)
+                        };
+                    }
+                    ui.horizontal(|ui| knob::body(ui, &mut patch.body_resonance));
+                });
             });
             panel(&mut cols[1], "Envelope", |ui| {
                 ui.horizontal(|ui| envelope::mode(ui, &mut patch.env));
-                envelope::sliders(ui, &mut patch.env);
-                envelope::graph(ui, patch.env, ACCENT);
+                let highlight = envelope::sliders(ui, &mut patch.env);
+                envelope::graph(ui, &mut patch.env, highlight);
             })
             .on_hover_text(envelope::HELP);
         });
         panel(ui, "Level & audition", |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.add(
-                    egui::Slider::new(&mut patch.amplitude, 0.0..=config::MAX_SYNTH_AMPLITUDE)
-                        .text("Amplitude")
-                        .max_decimals(3),
-                );
+                ui.horizontal(|ui| knob::amplitude(ui, &mut patch.amplitude));
                 ui.label(format!(
                     "{:+.1} dB vs default",
                     20. * (patch.amplitude / config::LIVE_NOTE_AMPLITUDE).log10()

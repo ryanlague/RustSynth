@@ -109,6 +109,12 @@ and volume unchanged.
 - **Sound Designer** opens on a character role. Use **+ Oscillator** to
   layer more waveforms, then adjust the shared envelope, filter, gain,
   octave and voice mode while listening. **Sound** plays a single note.
+  Drag a rotary control up or right to increase its value. Hold Shift for fine
+  adjustments or click its number to type. Green controls affect level, blue
+  marks tuning, amber highlights dynamics and purple marks the envelope.
+  Hover over an envelope slider to find its segment. Drag a graph point
+  horizontally for duration or vertically for level. The graph expands short
+  stages so the handles stay accessible, even for a zero-second attack.
   **Track** auditions a part matching the chosen character role. Switch to
   **Mixer synth** to audition any pitched track with a session synth.
   **Preview song** respects mute and solo settings. Sound edits and

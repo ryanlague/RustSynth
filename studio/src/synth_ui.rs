@@ -1,5 +1,6 @@
 //! One synth front-panel card; all settings stay visible independently of selection.
 pub(crate) mod envelope;
+pub(crate) mod knob;
 mod monitor;
 mod oscillators;
 use crate::{
@@ -147,7 +148,7 @@ pub(crate) fn card(
                 ui.add(egui::Slider::new(&mut synth.settings.amplitude,0.0..=config::MAX_SYNTH_AMPLITUDE).text("Amplitude").max_decimals(3));
                 ui.separator();
                 ui.horizontal(|ui| {
-                    ui.strong("Envelope").on_hover_text(envelope::HELP);
+                    ui.colored_label(crate::theme::ENVELOPE,egui::RichText::new("Envelope").strong()).on_hover_text(envelope::HELP);
                     envelope::mode(ui, &mut synth.settings.env);
                 });
                 ui.spacing_mut().slider_width = 110.;

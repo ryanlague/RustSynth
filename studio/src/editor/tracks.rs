@@ -80,8 +80,7 @@ impl Tracks {
         sounds: &storage::sounds::Patches,
     ) -> Result<bool, String> {
         ui.add_space(4.);
-        egui::Frame::group(ui.style())
-            .fill(Color32::from_rgb(32, 36, 42))
+        crate::theme::panel(ui)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 5.;

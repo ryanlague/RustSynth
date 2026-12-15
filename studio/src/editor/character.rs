@@ -104,12 +104,12 @@ fn card(ui: &mut egui::Ui, fill: Color32, content: impl FnOnce(&mut egui::Ui)) {
         });
 }
 
-const PANEL: Color32 = Color32::from_rgb(32, 36, 42);
+use crate::theme::PANEL;
 
 fn identity(ui: &mut egui::Ui, profile: &mut Profile, player: usize, action: &mut Action) {
     card(ui, Color32::from_rgb(25, 46, 47), |ui| {
         ui.horizontal(|ui| {
-            songbird(ui);
+            portrait::show(ui, profile, 48.);
             let name = RichText::new(&profile.name)
                 .size(26.)
                 .strong()
@@ -147,26 +147,6 @@ fn identity(ui: &mut egui::Ui, profile: &mut Profile, player: usize, action: &mu
             }
         });
     });
-}
-
-fn songbird(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(vec2(48., 48.), egui::Sense::hover());
-    let p = ui.painter();
-    let at = |x, y| rect.min + vec2(x, y);
-    p.circle_filled(rect.center(), 24., Color32::from_rgb(13, 31, 34));
-    let triangle = |points: [egui::Pos2; 3], color| {
-        p.add(egui::Shape::convex_polygon(
-            points.into(),
-            color,
-            Stroke::NONE,
-        ));
-    };
-    triangle([at(6., 25.), at(20., 27.), at(19., 35.)], ACCENT);
-    p.circle_filled(at(23., 26.), 12., ACCENT);
-    triangle([at(35., 16.), at(43., 20.), at(34., 22.)], GOLD);
-    p.circle_filled(at(29., 19.), 9., ACCENT);
-    p.circle_filled(at(32., 17.), 2., PANEL);
-    p.circle_filled(at(19., 26.), 7., Color32::from_rgb(41, 133, 125));
 }
 
 fn voice_card(

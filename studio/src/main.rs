@@ -16,6 +16,7 @@ mod mixer_ui;
 mod output_buffer;
 mod scope_ui;
 mod synth_ui;
+mod theme;
 mod ui;
 mod wav;
 

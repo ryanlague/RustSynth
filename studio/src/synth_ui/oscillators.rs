@@ -1,6 +1,7 @@
 //! Oscillator cards shared by sound, drum and mixer editors.
 use super::monitor::Audibility;
 use super::{LayerMonitor, LayerScopes, SynthSettings, WAVEFORM_SHORTCUTS, Waveform};
+use crate::theme;
 use crate::{config, layer_scopes::Traces};
 use eframe::egui::{self, Color32};
 use rust_synth_engine::oscillator::{
@@ -498,7 +499,11 @@ impl Group {
                             egui::RichText::new(title)
                                 .size(10.)
                                 .strong()
-                                .color(Color32::from_rgb(179, 197, 217)),
+                                .color(match self {
+                                    Self::Amplitude => theme::LEVEL,
+                                    Self::Dynamics => theme::DYNAMICS,
+                                    Self::Tuning => theme::TUNING,
+                                }),
                         );
                         ui.horizontal_wrapped(|ui| controls(ui, layer));
                     });
@@ -696,25 +701,14 @@ fn string_key(ui: &mut egui::Ui, label: &str, key: &mut u8, range: std::ops::Ran
 }
 
 fn mix_controls(ui: &mut egui::Ui, mix: &mut OscillatorMix) {
-    let gain = egui::DragValue::new(&mut mix.gain)
-        .range(0.0..=OscillatorMix::MAX_GAIN)
-        .speed(0.01)
-        .prefix("×")
-        .max_decimals(5);
-    field(
-        ui,
-        "Gain",
-        80.,
-        gain,
-        "Boost or trim the normalized oscillator mix. Values above 1 can clip.",
-    );
+    super::knob::gain(ui, &mut mix.gain);
     let decay = egui::DragValue::new(&mut mix.decay)
         .range(0.0..=OscillatorMix::MAX_DECAY)
         .speed(0.01);
     field(
         ui,
         "Fade",
-        66.,
+        55.,
         decay,
         "Exponential decay per second while a note rings. Zero keeps the full level.",
     );
@@ -724,7 +718,7 @@ fn mix_controls(ui: &mut egui::Ui, mix: &mut OscillatorMix) {
     field(
         ui,
         "Treble",
-        66.,
+        55.,
         treble,
         "Extra decay per kHz of note pitch. Higher notes fade faster.",
     );

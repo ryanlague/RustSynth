@@ -5,6 +5,7 @@ mod controls;
 mod drums;
 mod history;
 mod library;
+mod portrait;
 mod preview;
 mod recovery;
 mod roll;
@@ -34,8 +35,7 @@ const PITCHED_ROLES: [(TrackRole, &str); 3] = [
     (TrackRole::Chordal, "Chords"),
     (TrackRole::Bass, "Bass"),
 ];
-const ACCENT: Color32 = Color32::from_rgb(96, 210, 182);
-const GOLD: Color32 = Color32::from_rgb(248, 192, 102);
+use crate::theme::{DYNAMICS as GOLD, LEVEL as ACCENT};
 
 fn pitch_name(key: u8) -> String {
     format!("{} · {key}", note_name(key))
@@ -52,11 +52,15 @@ fn kit_picker(ui: &mut egui::Ui, kit: &mut DrumKit) {
 }
 fn panel(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) -> egui::Response {
     ui.add_space(7.);
-    egui::Frame::group(ui.style())
-        .fill(Color32::from_rgb(32, 36, 42))
+    crate::theme::panel(ui)
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            let heading = ui.colored_label(ACCENT, egui::RichText::new(title).strong());
+            let color = match title {
+                "Envelope" => crate::theme::ENVELOPE,
+                "Shared voice" => crate::theme::TUNING,
+                _ => ACCENT,
+            };
+            let heading = ui.colored_label(color, egui::RichText::new(title).strong().size(15.));
             ui.add_space(4.);
             content(ui);
             heading

@@ -146,15 +146,16 @@ impl Band {
                     .iter()
                     .find(|p| p.player_id as usize == i + 1)
                     .map_or(&[][..], |p| p.track_ids.as_slice());
-                egui::Frame::group(ui.style())
+                crate::theme::panel(ui)
                     .fill(if i == self.selected {
                         egui::Color32::from_rgb(29, 53, 55)
                     } else {
-                        egui::Color32::from_gray(33)
+                        crate::theme::PANEL
                     })
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal_wrapped(|ui| {
+                            portrait::show(ui, m, 32.);
                             if ui
                                 .selectable_label(self.selected == i, format!("Player {}", i + 1))
                                 .clicked()
