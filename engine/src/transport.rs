@@ -3,6 +3,7 @@ use crate::looper::LoopSettings;
 /// The single sample clock followed by every loop track and the metronome.
 pub struct Transport {
     pub(crate) tempo: crate::tempo::TempoMap,
+    pub time_signature: crate::tempo::TimeSignature,
     pub running: bool,
     pub settings: LoopSettings,
     pub position: usize,
@@ -14,6 +15,7 @@ impl Transport {
         let settings = LoopSettings::default();
         Self {
             tempo: Default::default(),
+            time_signature: Default::default(),
             running: false,
             settings,
             position: 0,

@@ -38,6 +38,8 @@ pub struct Song {
     pub inputs: Option<Vec<crate::input::InputConfig>>,
     pub sample_rate: u32,
     pub settings: LoopSettings,
+    #[serde(default)]
+    pub time_signature: crate::tempo::TimeSignature,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tempo_changes: Vec<crate::tempo::TempoChange>,
     pub click_enabled: bool,
@@ -242,6 +244,7 @@ impl Song {
             ));
         }
         self.settings.validate().map_err(|e| e.to_string())?;
+        self.time_signature.validate()?;
         crate::tempo::TempoMap::validate(&self.tempo_changes, self.settings)?;
         if self.instruments.is_empty() {
             return Err("A project needs at least one instrument".into());
@@ -413,6 +416,7 @@ mod tests {
             note_routes: None,
             inputs: None,
             sample_rate: 8000,
+            time_signature: Default::default(),
             tempo_changes: vec![],
             settings: LoopSettings {
                 bpm: 300.0,

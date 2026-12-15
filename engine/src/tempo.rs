@@ -3,6 +3,63 @@ use crate::{config, looper::LoopSettings};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+/// Song positions and BPM always use quarter notes, independent of meter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeSignature {
+    pub numerator: u8,
+    pub denominator: u8,
+    /// Length of an incomplete opening bar, in denominator notes.
+    #[serde(default)]
+    pub pickup: u8,
+}
+
+impl Default for TimeSignature {
+    fn default() -> Self {
+        Self {
+            numerator: 4,
+            denominator: 4,
+            pickup: 0,
+        }
+    }
+}
+
+impl TimeSignature {
+    pub const DENOMINATORS: [u8; 5] = [1, 2, 4, 8, 16];
+    pub const MAX_NUMERATOR: u8 = 32;
+
+    pub fn validate(self) -> Result<(), String> {
+        if !(1..=Self::MAX_NUMERATOR).contains(&self.numerator)
+            || !Self::DENOMINATORS.contains(&self.denominator)
+        {
+            return Err(
+                "Time signature needs 1–32 beats and a note value of 1, 2, 4, 8 or 16".into(),
+            );
+        }
+        if self.pickup >= self.numerator {
+            return Err("Pickup must be shorter than a full bar".into());
+        }
+        Ok(())
+    }
+
+    pub fn unit(self) -> f64 {
+        4. / f64::from(self.denominator)
+    }
+
+    /// One-based bar number, with zero reserved for the pickup.
+    pub fn bar(self, beat: f64) -> u32 {
+        let index = (beat / self.unit()) as u32;
+        index
+            .checked_sub(u32::from(self.pickup))
+            .map_or(0, |n| n / u32::from(self.numerator) + 1)
+    }
+
+    pub fn downbeat(self, index: u32) -> bool {
+        index
+            .checked_sub(u32::from(self.pickup))
+            .is_some_and(|n| n.is_multiple_of(u32::from(self.numerator)))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TempoChange {
     pub position_beats: f64,

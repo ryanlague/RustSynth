@@ -170,6 +170,7 @@ struct SynthApp {
     scope_samples: Vec<f32>,
     loop_monitor: LoopMonitor,
     loop_status: LoopStatus,
+    time_signature: rust_synth_engine::tempo::TimeSignature,
     tempo: rust_synth_engine::tempo::TempoMap,
     loop_settings: LoopSettings,
     mixer: MixerUi,
@@ -213,6 +214,7 @@ impl SynthApp {
             scope,
             loop_monitor: LoopMonitor::default(),
             loop_status: LoopStatus::default(),
+            time_signature: Default::default(),
             tempo: Default::default(),
             loop_settings: LoopSettings::default(),
             mixer: MixerUi::new(2),
@@ -317,6 +319,7 @@ impl SynthApp {
             inputs: Some(self.inputs.clone()),
             sample_rate: self.loop_status.sample_rate,
             settings: self.loop_settings,
+            time_signature: self.time_signature,
             tempo_changes: self.tempo.changes().to_vec(),
             click_enabled: self.loop_status.click_enabled,
             click_solo: self.loop_status.click_solo,
@@ -444,6 +447,7 @@ impl SynthApp {
         self.keys.clear();
         self.selected_track = None;
         self.loop_monitor.replace_tracks(&project);
+        self.time_signature = project.time_signature;
         self.tempo = rust_synth_engine::tempo::TempoMap::new(&project.tempo_changes);
         self.loop_settings = project.settings;
         self.selected_synth = project.selected_instrument;
@@ -1150,16 +1154,7 @@ impl SynthApp {
                         {
                             result = self.open_tab(Tab::Character);
                         }
-                        if home {
-                            ui.separator();
-                            ui.weak("Song");
-                            ui.label(
-                                std::path::Path::new(&self.project_path)
-                                    .file_stem()
-                                    .unwrap_or_default()
-                                    .to_string_lossy(),
-                            );
-                        } else {
+                        if !home {
                             ui.strong(self.editor.character_name());
                         }
                         if let Page::Edit(tab) = self.page
@@ -1290,7 +1285,7 @@ impl SynthApp {
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.pending_load.is_some() {ui.disable();}
-            let restored = if let Page::Edit(tab) = self.page {self.editor.header(ui,tab,self.audio_output.as_ref(),self.loop_status.sample_rate)}else{false};
+            let restored = if let Page::Edit(tab) = self.page {self.editor.header(ui,tab,&self.project_path,self.audio_output.as_ref(),self.loop_status.sample_rate)}else{false};
             if self.editor.take_recovered(){self.project_path=songs::default_path("recovered");}
             egui::ScrollArea::vertical()
                 .id_salt(match self.page { Page::Audio => "audio_page", Page::Main=>"main_controls",Page::Edit(t)=>t.title() })

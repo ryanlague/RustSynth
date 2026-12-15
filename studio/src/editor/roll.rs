@@ -6,7 +6,7 @@ use crate::looper::{
     RecordedEvent,
 };
 use egui::{Color32, Rect, pos2, vec2};
-use rust_synth_engine::tempo::TempoChange;
+use rust_synth_engine::tempo::{TempoChange, TimeSignature};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Note {
@@ -114,6 +114,7 @@ fn move_to(n: &mut Note, beat: f64, last: f64) {
     n.end = (n.start + duration).min(last);
 }
 struct GridView<'a> {
+    meter: TimeSignature,
     map: &'a [crate::instrument::DrumRange],
     playhead: Option<f64>,
     span: u32,
@@ -153,11 +154,11 @@ impl Roll {
             self.tempo_beat = 4.0;
         }
         self.low = first.map_or(48, |n| n.pitch.saturating_sub(10).min(104));
-        self.origin = first.map_or(0, |n| n.start as u32 / 4 * 4);
-        self.clear_selection();
         if self.span == 0 {
             self.span = 8;
         }
+        self.origin = first.map_or(0, |n| n.start as u32 / self.span * self.span);
+        self.clear_selection();
     }
     pub fn show(
         &mut self,
@@ -234,6 +235,7 @@ impl Roll {
         let left = f64::from(self.origin);
         let span = self.span.max(1).min(beats - self.origin);
         let view = GridView {
+            meter: song.time_signature,
             map,
             playhead,
             span,
@@ -339,6 +341,7 @@ impl Roll {
         view: GridView<'_>,
     ) -> (bool, Option<(u8, Velocity)>, bool) {
         let GridView {
+            meter,
             map,
             playhead,
             span,
@@ -406,24 +409,41 @@ impl Roll {
                 let divisions = (1. / g).round() as u32;
                 for tick in 0..=span * divisions {
                     let beat = left + f64::from(tick) * g;
-                    let major = tick % divisions == 0;
-                    let color = Color32::from_gray(if !major {
-                        47
-                    } else if (beat as u32).is_multiple_of(4) {
-                        107
+                    let shade = if tick % divisions == 0 { 73 } else { 48 };
+                    p.vline(x(beat), y0..=rect.bottom(), (1., Color32::from_gray(shade)));
+                }
+                let unit = meter.unit();
+                let mut last_label = x0 - 100.;
+                let right = left + f64::from(span);
+                for index in (left / unit).ceil() as u32..(right / unit).ceil() as u32 {
+                    let beat = f64::from(index) * unit;
+                    let bar = meter.downbeat(index);
+                    let px = x(beat);
+                    if bar {
+                        p.vline(px, rect.y_range(), (1.6, ACCENT.gamma_multiply(0.7)));
                     } else {
-                        70
-                    });
-                    p.vline(x(beat), y0..=rect.bottom(), (1., color));
-                    if major && tick < span * divisions {
-                        p.text(
-                            pos2(x(beat) + 4., rect.top() + 4.),
-                            egui::Align2::LEFT_TOP,
-                            format!("{beat:.0}"),
-                            egui::FontId::monospace(11.),
-                            Color32::LIGHT_GRAY,
-                        );
+                        p.vline(px, y0..=rect.bottom(), (1., Color32::from_gray(77)));
                     }
+                    let label = if bar && px - last_label >= 46. {
+                        format!("Bar {}", meter.bar(beat))
+                    } else if beat == 0.
+                        && meter.pickup > 0
+                        && f64::from(meter.pickup) * unit * f64::from(bw) > 48.
+                    {
+                        "Pickup".into()
+                    } else if !bar && px - last_label >= 46. && unit * f64::from(bw) >= 38. {
+                        beat.to_string()
+                    } else {
+                        continue;
+                    };
+                    p.text(
+                        pos2(px + 4., rect.top() + 4.),
+                        egui::Align2::LEFT_TOP,
+                        label,
+                        egui::FontId::monospace(11.),
+                        if bar { ACCENT } else { Color32::LIGHT_GRAY },
+                    );
+                    last_label = px;
                 }
                 let pos = response.interact_pointer_pos();
                 let hit_pos = if response.drag_started() {
@@ -465,7 +485,18 @@ impl Roll {
                     }
                 }
                 if let Some(b) = playhead.filter(|b| *b >= left && *b < left + f64::from(span)) {
-                    p.vline(x(b), rect.y_range(), (2., Color32::WHITE));
+                    let head = pos2(x(b), rect.top());
+                    p.vline(head.x, rect.y_range(), (5., Color32::from_black_alpha(120)));
+                    p.vline(head.x, rect.y_range(), (2., GOLD));
+                    p.add(egui::Shape::convex_polygon(
+                        vec![
+                            head + vec2(-6., 0.),
+                            head + vec2(6., 0.),
+                            head + vec2(0., 9.),
+                        ],
+                        GOLD,
+                        egui::Stroke::NONE,
+                    ));
                 }
                 if response.hovered() {
                     let hover = ui.input(|i| i.pointer.hover_pos());
@@ -688,7 +719,21 @@ impl Roll {
                 egui::DragValue::new(&mut song.settings.beats)
                     .range((end as u32 + 1)..=config::MAX_LOOP_BEATS),
             );
-            ui.weak("Beat numbers start at 0");
+            let meter = &mut song.time_signature;
+            ui.label("Time signature");
+            ui.add(egui::DragValue::new(&mut meter.numerator).range(1..=TimeSignature::MAX_NUMERATOR));
+            ui.label("/");
+            egui::ComboBox::from_id_salt("denominator").width(48.)
+                .selected_text(meter.denominator.to_string()).show_ui(ui, |ui| {
+                    for d in TimeSignature::DENOMINATORS {
+                        ui.selectable_value(&mut meter.denominator, d, d.to_string());
+                    }
+                });
+            meter.pickup = meter.pickup.min(meter.numerator - 1);
+            ui.label("Pickup");
+            ui.add(egui::DragValue::new(&mut meter.pickup).range(0..=meter.numerator-1))
+                .on_hover_text("Notes before bar 1, measured in units of the bottom number. Zero starts on the downbeat.");
+            ui.weak("Beat 0 starts the song · BPM counts quarters");
         });
         egui::CollapsingHeader::new(format!("Tempo changes ({})", song.tempo_changes.len()))
             .id_salt("tempo_changes")

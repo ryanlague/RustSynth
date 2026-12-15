@@ -90,6 +90,24 @@ mod tests {
     }
 
     #[test]
+    fn missing_meter_defaults_to_common_time_and_invalid_meters_fail() {
+        let mut song = get("fur_elise").unwrap();
+        assert_eq!(song.time_signature.denominator, 8);
+        let mut value = serde_json::to_value(SongFile::from_song(&song).unwrap()).unwrap();
+        value.as_object_mut().unwrap().remove("time_signature");
+        let legacy: SongFile = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            legacy.into_song().unwrap().time_signature,
+            Default::default()
+        );
+        song.time_signature.denominator = 0;
+        assert!(song.validate().is_err());
+        song.time_signature.denominator = 4;
+        song.time_signature.pickup = song.time_signature.numerator;
+        assert!(song.validate().is_err());
+    }
+
+    #[test]
     fn files_embed_track_metadata_and_keep_drum_mappings() {
         for id in names().unwrap() {
             let song = get(&id).unwrap();

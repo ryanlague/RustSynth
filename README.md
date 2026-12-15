@@ -95,6 +95,12 @@ and volume unchanged.
   stays in Studio across tracks. **Strength** controls how far quantization
   moves the selected notes toward the grid. With no selection it affects
   the whole track.
+  **Time signature** groups the ruler into numbered bars. **Pickup** counts
+  denominator notes before bar 1. For example, Für Elise starts with one
+  eighth note of pickup in 3/8. The metronome clicks on each denominator
+  note and accents bar starts. Positions and BPM still use quarter notes.
+  Old songs open in 4/4. The fixed editor transport displays the song,
+  current tempo, time signature, bar and zero-based beat.
   Use **From beat** and **Loop to** for a repeating preview region in
   zero-based beats. **Track** isolates a part even when muted. During
   **Track** or **Preview song** playback, edit notes, levels and tempo or

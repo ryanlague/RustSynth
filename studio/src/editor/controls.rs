@@ -5,6 +5,7 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         tab: Tab,
+        project_path: &str,
         output: Option<&AudioOutput>,
         rate: u32,
     ) -> bool {
@@ -71,9 +72,69 @@ impl Editor {
             self.restore(tab, undo);
         }
         self.roll.shortcuts = shortcuts;
-        let length = f64::from(self.draft.as_ref().unwrap().song.settings.beats);
+        let song = &self.draft.as_ref().unwrap().song;
+        let length = f64::from(song.settings.beats);
         let old_loop = (self.start, self.loop_end);
+        let beat = playhead.unwrap_or(self.start);
+        let bpm = song
+            .tempo_changes
+            .iter()
+            .rev()
+            .find(|t| t.position_beats <= beat)
+            .map_or(song.settings.bpm, |t| t.bpm);
+        let meter = song.time_signature;
+        let bar = meter.bar(beat);
+        let position = if bar == 0 {
+            "Pickup".into()
+        } else {
+            format!("Bar {bar}")
+        };
+        let title = std::path::Path::new(project_path)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy();
         ui.horizontal_wrapped(|ui| {
+            let band = tab == Tab::Band;
+            let label = if band {
+                "▶ Play band"
+            } else {
+                "▶ Preview song"
+            };
+            if ui
+                .add_enabled(
+                    !song.tracks.is_empty(),
+                    egui::Button::new(label).selected(playhead.is_some()),
+                )
+                .on_hover_text("Space plays or stops the preview")
+                .clicked()
+            {
+                action = if band {
+                    Action::Band(None)
+                } else {
+                    Action::Song(false)
+                };
+            }
+            if tab == Tab::Song && ui.button("▶ Track").clicked() {
+                action = Action::Song(true);
+            }
+            if ui.button("■ Stop").clicked() {
+                action = Action::Stop;
+            }
+            ui.separator();
+            ui.add_sized(
+                [100., 18.],
+                egui::Label::new(egui::RichText::new(title).strong()).truncate(),
+            )
+            .on_hover_text(project_path);
+            ui.monospace(format!(
+                "{bpm:.1} BPM  {}/{}",
+                meter.numerator, meter.denominator
+            ));
+            ui.colored_label(
+                ACCENT,
+                egui::RichText::new(format!("{position} · Beat {beat:.2}")).monospace(),
+            );
+            ui.separator();
             ui.label("From beat");
             ui.add(
                 egui::DragValue::new(&mut self.start)
@@ -91,22 +152,9 @@ impl Editor {
                         .range((self.start + 0.01).min(length)..=length),
                 );
             }
-            if tab != Tab::Band && ui.button("▶ Preview song").clicked() {
-                action = Action::Song(false);
-            }
-            if tab == Tab::Song && ui.button("▶ Track").clicked() {
-                action = Action::Song(true);
-            }
-            if ui.button("■ Stop").clicked() {
-                action = Action::Stop;
-            }
-            if let Some(b) = playhead {
-                ui.colored_label(ACCENT, format!("Beat {b:.2}"));
-            }
             if tab == Tab::Character && ui.button("Edit song").clicked() {
                 action = Action::EditSong;
             }
-            ui.weak("Space · play / stop");
         });
         if old_loop != (self.start, self.loop_end)
             && playhead.is_some()

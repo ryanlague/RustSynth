@@ -54,6 +54,7 @@ pub(super) fn blank(rate: u32) -> Song {
         note_routes: None,
         sample_rate: rate,
         settings: Default::default(),
+        time_signature: Default::default(),
         tempo_changes: vec![],
         click_enabled: false,
         click_solo: false,

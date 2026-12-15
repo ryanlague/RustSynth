@@ -19,6 +19,8 @@ pub(super) struct SongFile<'a> {
     inputs: Option<Vec<InputConfig>>,
     sample_rate: u32,
     settings: LoopSettings,
+    #[serde(default)]
+    time_signature: crate::tempo::TimeSignature,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tempo_changes: Vec<TempoChange>,
     click_enabled: bool,
@@ -102,6 +104,7 @@ impl<'a> SongFile<'a> {
             inputs: song.inputs.clone(),
             sample_rate: song.sample_rate,
             settings: song.settings,
+            time_signature: song.time_signature,
             tempo_changes: song.tempo_changes.clone(),
             click_enabled: song.click_enabled,
             click_solo: song.click_solo,
@@ -158,6 +161,7 @@ impl<'a> SongFile<'a> {
             inputs: self.inputs,
             sample_rate: self.sample_rate,
             settings: self.settings,
+            time_signature: self.time_signature,
             tempo_changes: self.tempo_changes,
             click_enabled: self.click_enabled,
             click_solo: self.click_solo,

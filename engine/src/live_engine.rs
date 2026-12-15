@@ -717,6 +717,7 @@ impl LiveEngine {
             .unwrap()
             .settings;
         engine.keyboard_amplitude = settings.amplitude;
+        engine.transport.time_signature = project.time_signature;
         engine.transport.tempo = crate::tempo::TempoMap::new(&project.tempo_changes);
         engine.transport.play(project.settings, rate);
         engine.transport.stop();
@@ -1472,6 +1473,10 @@ impl LiveEngine {
         let rate = self.sample_rate;
         let timing_changed = self.transport.settings != song.settings
             || self.transport.tempo.changes() != tempo.changes();
+        if self.transport.time_signature != song.time_signature {
+            self.transport.time_signature = song.time_signature;
+            self.metronome.seek(&self.transport);
+        }
         if timing_changed {
             let beat = self.playback_beat() % f64::from(song.settings.beats);
             self.transport.tempo = tempo.clone();
@@ -2897,6 +2902,7 @@ mod tests {
             inputs: None,
             sample_rate: 8000,
             settings,
+            time_signature: Default::default(),
             tempo_changes: vec![],
             click_enabled: false,
             click_solo: false,

@@ -132,12 +132,6 @@ impl Band {
                 *action = Action::Stop;
                 self.reset();
             }
-            if ui
-                .add_enabled(playable, egui::Button::new("▶ Play band"))
-                .clicked()
-            {
-                *action = Action::Band(None);
-            }
             ui.weak(format!("{} / 8 players", self.members.len()));
         });
         if playable && self.parts.is_empty() {
