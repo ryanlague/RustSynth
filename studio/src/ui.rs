@@ -224,6 +224,7 @@ impl SynthApp {
                 settings: SynthSettings {
                     amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
                     filter: Default::default(),
+                    body_resonance: 0,
                     oscillators: waveform.into(),
                     octave_shift: 0,
                     mode: voice_mode,
@@ -1718,7 +1719,19 @@ mod tests {
         text_position(&removed, "▼ 1");
         text_position(&removed, "▶ 2");
         text_position(&removed, "14.0%");
+        let tuning = press("Harmonic stretch");
+        for label in ["Bass · C2", "Middle · C4", "Treble · C6"] {
+            text_position(&tuning, label);
+        }
+        press("Reset to zero");
+        press("Harmonic stretch");
+        let strings = press("String count");
+        text_position(&strings, "C2 (36)");
+        text_position(&strings, "C3 (48)");
+        press("Vary string count by pitch");
         let mut expected = original;
+        expected.oscillators.mix.string_count = None;
+        expected.oscillators.mix.harmonic_stretch = Default::default();
         expected.oscillators.remove(0).unwrap();
         assert_eq!(expected, patch);
         assert!(!monitor.active());

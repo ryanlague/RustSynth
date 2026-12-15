@@ -16,6 +16,24 @@ use eframe::egui;
 pub(crate) use monitor::LayerMonitor;
 pub(crate) use oscillators::oscillators;
 
+pub(crate) fn body_resonance(ui: &mut egui::Ui, amount: &mut u8) {
+    ui.add(
+        egui::Slider::new(amount, 0..=100)
+            .text("Body resonance")
+            .suffix("%"),
+    )
+    .on_hover_text(
+        "All voices excite a shared resonant body after the tone filter. Zero bypasses it.",
+    );
+}
+
+pub(crate) fn note_name(key: u8) -> String {
+    let names = [
+        "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
+    ];
+    format!("{}{}", names[(key % 12) as usize], i16::from(key) / 12 - 1)
+}
+
 pub(crate) const WAVEFORM_SHORTCUTS: [(egui::Key, Waveform); 7] = [
     (egui::Key::Num1, Waveform::Sine),
     (egui::Key::Num2, Waveform::Triangle),
@@ -129,11 +147,13 @@ pub(crate) fn card(
                 ui.add(egui::Slider::new(&mut synth.settings.amplitude,0.0..=config::MAX_SYNTH_AMPLITUDE).text("Amplitude").max_decimals(3));
                 ui.separator();
                 ui.horizontal(|ui| {
-                    ui.strong("Envelope");
+                    ui.strong("Envelope").on_hover_text(envelope::HELP);
                     envelope::mode(ui, &mut synth.settings.env);
                 });
                 ui.spacing_mut().slider_width = 110.;
                 envelope::sliders(ui, &mut synth.settings.env);
+                ui.separator();
+                body_resonance(ui, &mut synth.settings.body_resonance);
             });
         });
     select
@@ -152,6 +172,7 @@ mod tests {
         let settings = SynthSettings {
             amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
             filter: Default::default(),
+            body_resonance: 0,
             oscillators: Waveform::Sine.into(),
             mode: VoiceMode::Polyphonic,
             env: Adsr::default(),

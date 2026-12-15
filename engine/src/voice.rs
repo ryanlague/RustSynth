@@ -11,6 +11,7 @@ pub(crate) struct Voice {
     elapsed_samples: usize,
     note_off_sec: f64,
     env: Adsr,
+    strike_velocity: crate::looper::Velocity,
     pub(crate) audio_error: Option<crate::audio_error::AudioError>,
 }
 
@@ -22,6 +23,7 @@ impl Voice {
             oscillators: OscillatorMixer::new(bank.into()),
             elapsed_samples: 0,
             note_off_sec: 0.0,
+            strike_velocity: Default::default(),
             env: Adsr::new(0.0, 0.0, 1.0, 0.0),
             audio_error: None,
         }
@@ -49,7 +51,7 @@ impl Voice {
     }
 
     pub(crate) fn set_envelope(&mut self, env: Adsr) {
-        self.env = env;
+        self.env = env.for_velocity(self.strike_velocity);
     }
 
     pub(crate) fn oscillator_position(&self) -> Option<(f64, f64)> {
@@ -71,6 +73,7 @@ impl Voice {
     pub(crate) fn start(&mut self, note: &Note, global_amplitude: f64) {
         self.set_dynamics(note, global_amplitude);
         self.note_off_sec = note.duration_sec;
+        self.strike_velocity = note.velocity;
         self.set_envelope(note.env);
 
         self.oscillators.reset();
@@ -127,6 +130,29 @@ impl Voice {
 mod tests {
     use super::*;
     use crate::waveform::Waveform;
+
+    #[test]
+    fn only_a_new_strike_recalculates_attack_velocity() {
+        let mut voice = Voice::new(Waveform::Sine);
+        let mut note = Note {
+            frequency: 440.,
+            start_sec: 0.,
+            duration_sec: 1.,
+            amplitude: 1.,
+            velocity: crate::looper::Velocity::new(64).unwrap(),
+            env: Adsr::new(0.002, 0., 1., 0.).with_soft_attack_ms(8),
+        };
+        voice.start_held(&note, 1.);
+        let soft = voice.env.attack_sec();
+        assert!((soft - 0.006).abs() < 0.0001);
+        note.velocity = Default::default();
+        voice.transition_held(&note, 1., 44100);
+        voice.set_envelope(note.env);
+        assert_eq!(voice.env.attack_sec(), soft);
+        voice.start_held(&note, 1.);
+        assert_eq!(voice.env.attack_sec(), 0.002);
+        assert!(note.env.with_soft_attack_ms(101).validate().is_err());
+    }
 
     #[test]
     fn kick_retriggers_consistently_and_decays_while_held() {

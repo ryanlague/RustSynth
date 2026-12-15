@@ -3,7 +3,9 @@ use super::monitor::Audibility;
 use super::{LayerMonitor, LayerScopes, SynthSettings, WAVEFORM_SHORTCUTS, Waveform};
 use crate::{config, layer_scopes::Traces};
 use eframe::egui::{self, Color32};
-use rust_synth_engine::oscillator::{OscillatorBank, OscillatorMix, OscillatorSettings};
+use rust_synth_engine::oscillator::{
+    HarmonicStretch, OscillatorBank, OscillatorMix, OscillatorSettings, StringCount,
+};
 
 fn accent(waveform: Waveform) -> Color32 {
     match waveform {
@@ -148,6 +150,15 @@ fn oscillator_controls(
             |ui| {
                 ui.spacing_mut().item_spacing.x = 5.;
                 mix_controls(ui, &mut bank.mix);
+            },
+        );
+        ui.allocate_ui_with_layout(
+            egui::vec2(120., 42.),
+            egui::Layout::top_down_justified(egui::Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                stretch_controls(ui, &mut bank.mix.harmonic_stretch);
+                string_controls(ui, &mut bank.mix.string_count);
             },
         );
         let mut auto_zoom = !view.fixed_scale;
@@ -626,6 +637,62 @@ fn tuning(ui: &mut egui::Ui, layer: &mut OscillatorSettings) {
         offset,
         "Fixed frequency offset after tuning. A small difference creates beating.",
     );
+}
+
+fn stretch_controls(ui: &mut egui::Ui, stretch: &mut HarmonicStretch) {
+    let button = ui
+        .add(egui::Button::new("Harmonic stretch").selected(*stretch != HarmonicStretch::default()))
+        .on_hover_text("Adjust how much upper harmonics sharpen across the keyboard.");
+    egui::Popup::menu(&button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(230.);
+            ui.strong("String stiffness (ppm)");
+            ui.label("Higher values sharpen upper harmonics. The fundamental stays in tune.");
+            ui.horizontal(|ui| {
+                for (label, value) in [
+                    ("Bass · C2", &mut stretch.bass),
+                    ("Middle · C4", &mut stretch.middle),
+                    ("Treble · C6", &mut stretch.treble),
+                ] {
+                    field(ui, label, 70., egui::DragValue::new(value)
+                        .range(0..=HarmonicStretch::MAX_PPM),
+                        "Stiffness in parts per million. Notes between keys blend the two nearest values.");
+                }
+            });
+            if ui.small_button("Reset to zero").clicked() {
+                *stretch = HarmonicStretch::default();
+            }
+        });
+}
+
+fn string_controls(ui: &mut egui::Ui, strings: &mut Option<StringCount>) {
+    let button = ui
+        .add(egui::Button::new("String count").selected(strings.is_some()))
+        .on_hover_text("Fade extra unison strings in as you play higher notes.");
+    egui::Popup::menu(&button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(260.);
+            let mut enabled = strings.is_some();
+            if ui.checkbox(&mut enabled, "Vary string count by pitch").changed() {
+                *strings = enabled.then(StringCount::default);
+            }
+            ui.label("Uses up to three ×1 pitched layers in the same octave, starting with the first. Lower notes shift level to the first string.");
+            if let Some(keys) = strings {
+                ui.label(format!("Each extra string fades in over {} semitones up to its selected key.", StringCount::FADE_SEMITONES));
+                string_key(ui, "Second", &mut keys.second_key, 0..=keys.third_key);
+                string_key(ui, "Third", &mut keys.third_key, keys.second_key..=crate::constants::MIDI_MAX_PITCH);
+            }
+        });
+}
+
+fn string_key(ui: &mut egui::Ui, label: &str, key: &mut u8, range: std::ops::RangeInclusive<u8>) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.add(egui::Slider::new(key, range).show_value(false));
+        ui.monospace(format!("{} ({key})", super::note_name(*key)));
+    });
 }
 
 fn mix_controls(ui: &mut egui::Ui, mix: &mut OscillatorMix) {

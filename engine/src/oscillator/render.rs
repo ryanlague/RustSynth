@@ -1,8 +1,8 @@
 //! Per-voice phases and noise filters. Recalculate gain on pitch, velocity or patch changes.
-use super::{MAX_OSCILLATORS, OscillatorBank, OscillatorSettings};
+use super::{MAX_OSCILLATORS, OscillatorBank, OscillatorSettings, StringCount};
 use crate::{
     audio_error::AudioError,
-    constants::MIDDLE_C_HZ,
+    constants::{MIDDLE_C_HZ, SEMITONES_PER_OCTAVE},
     looper::Velocity,
     waveform::{Noise, Waveform},
 };
@@ -43,11 +43,15 @@ impl OscillatorMixer {
     }
 
     pub fn set_note(&mut self, frequency: f64, velocity: Velocity) {
-        if self.frequency != frequency || self.velocity != velocity {
-            self.frequency = frequency;
-            self.velocity = velocity;
-            self.update_gains();
+        if self.frequency == frequency && self.velocity == velocity {
+            return;
         }
+        if self.frequency != frequency {
+            self.frequency = frequency;
+            self.update_pitch();
+        }
+        self.velocity = velocity;
+        self.update_gains();
     }
 
     fn configure(&mut self, previous: usize) {
@@ -57,7 +61,15 @@ impl OscillatorMixer {
             }
             self.layers[i].configure(*setting);
         }
+        self.update_pitch();
         self.update_gains();
+    }
+
+    fn update_pitch(&mut self) {
+        let b = self.bank.mix.harmonic_stretch.coefficient(self.frequency);
+        for (osc, setting) in self.layers.iter_mut().zip(self.bank.active()) {
+            osc.tune(self.frequency, setting, b);
+        }
     }
 
     fn update_gains(&mut self) {
@@ -77,6 +89,16 @@ impl OscillatorMixer {
             }
             osc.gain = level;
             total += level;
+        }
+
+        if let Some(strings) = self.bank.mix.string_count {
+            let distance = octaves.unwrap_or_else(|| (self.frequency / MIDDLE_C_HZ).log2());
+            balance_strings(
+                &mut self.layers,
+                settings,
+                strings,
+                60. + f64::from(SEMITONES_PER_OCTAVE) * distance,
+            );
         }
 
         // Normalize before velocity and solo/mute, preserving intentionally quiet mixes.
@@ -105,7 +127,7 @@ impl OscillatorMixer {
     pub fn lowest_position(&self) -> Option<(f64, f64)> {
         self.layers[..self.bank.active().len()]
             .iter()
-            .filter_map(|osc| osc.position(self.frequency))
+            .filter_map(Oscillator::position)
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
@@ -126,7 +148,7 @@ impl OscillatorMixer {
         let mut mix = 0.;
         let mut layers = [0.; MAX_OSCILLATORS];
         for (i, layer) in self.active_mut().iter_mut().enumerate() {
-            let sample = layer.sample(frequency, time, rate, error);
+            let sample = layer.sample(time, rate, error);
             mix += sample;
             if T::ENABLED {
                 layers[i] = sample;
@@ -152,11 +174,35 @@ impl OscillatorMixer {
     }
 }
 
+/// Keep the combined fundamental level steady as extra strings fade in.
+fn balance_strings(
+    layers: &mut [Oscillator],
+    settings: &[OscillatorSettings],
+    strings: StringCount,
+    key: f64,
+) {
+    let mut unisons = layers
+        .iter_mut()
+        .zip(settings)
+        .filter(|(osc, setting)| setting.harmonic == 1 && osc.is_periodic());
+    let Some((first, root)) = unisons.next() else {
+        return;
+    };
+    let matching = unisons.filter(|(_, setting)| setting.octave == root.octave);
+    for ((extra, _), full_key) in matching.zip([strings.second_key, strings.third_key]) {
+        let fade =
+            ((f64::from(full_key) - key) / f64::from(StringCount::FADE_SEMITONES)).clamp(0., 1.);
+        let transfer = extra.gain * fade;
+        first.gain += transfer;
+        extra.gain -= transfer;
+    }
+}
+
 struct Oscillator {
     waveform: Waveform,
     phase: f64,
     ratio: f64,
-    offset_hz: f64,
+    hz: f64,
     damping: f64,
     gain: f64,
     noise: Noise,
@@ -168,7 +214,7 @@ impl Oscillator {
             waveform: Waveform::Sine,
             phase: 0.,
             ratio: 1.,
-            offset_hz: 0.,
+            hz: 0.,
             damping: 0.,
             gain: 1.,
             noise: Noise::new(),
@@ -182,7 +228,6 @@ impl Oscillator {
         }
         self.waveform = waveform;
         self.ratio = tuning.ratio();
-        self.offset_hz = tuning.offset_hz.into();
         self.damping = tuning.damping.into();
     }
 
@@ -191,22 +236,32 @@ impl Oscillator {
         self.phase = 0.;
     }
 
-    fn position(&self, base: f64) -> Option<(f64, f64)> {
-        let hz = base * self.ratio + self.offset_hz;
-        (hz > 0.
-            && self.gain > 0.
-            && !matches!(
-                self.waveform,
-                Waveform::WhiteNoise | Waveform::FilteredNoise | Waveform::Kick
-            ))
-        .then_some((hz, self.phase))
+    fn is_periodic(&self) -> bool {
+        matches!(
+            self.waveform,
+            Waveform::Sine | Waveform::Triangle | Waveform::Sawtooth | Waveform::Square
+        )
     }
 
-    fn sample(&mut self, base: f64, time: f64, rate: u32, error: &mut Option<AudioError>) -> f64 {
+    fn tune(&mut self, base: f64, setting: &OscillatorSettings, b: f64) {
+        let mut hz = base * self.ratio;
+        if b > 0. && setting.harmonic > 1 && self.is_periodic() {
+            // Normalize the stiff-string model to keep the fundamental in tune.
+            let n = f64::from(setting.harmonic);
+            hz *= ((1. + b * n * n) / (1. + b)).sqrt();
+        }
+        self.hz = hz + f64::from(setting.offset_hz);
+    }
+
+    fn position(&self) -> Option<(f64, f64)> {
+        (self.hz > 0. && self.gain > 0. && self.is_periodic()).then_some((self.hz, self.phase))
+    }
+
+    fn sample(&mut self, time: f64, rate: u32, error: &mut Option<AudioError>) -> f64 {
         if self.gain == 0. {
             return 0.;
         }
-        let hz = base * self.ratio + self.offset_hz;
+        let hz = self.hz;
         // Transposed partials outside the playable range must not alias.
         if self.waveform != Waveform::WhiteNoise && (hz <= 0. || hz >= f64::from(rate) * 0.5) {
             return 0.;
@@ -234,6 +289,36 @@ mod tests {
     use crate::presets::InstrumentKind;
 
     #[test]
+    fn piano_crossfades_unisons_without_changing_the_harmonic_balance() {
+        let bank = InstrumentKind::Piano.preset().settings.oscillators;
+        let mut mixer = OscillatorMixer::new(bank);
+        let mut fixed = bank;
+        fixed.mix.string_count = None;
+        let mut reference = OscillatorMixer::new(fixed);
+        for (key, second, third) in [
+            (28., 0., 0.),
+            (34., 0.5, 0.),
+            (36., 1., 0.),
+            (46., 1., 0.5),
+            (48., 1., 1.),
+            (72., 1., 1.),
+        ] {
+            let hz = MIDDLE_C_HZ * 2_f64.powf((key - 60.) / 12.);
+            mixer.set_frequency(hz);
+            reference.set_frequency(hz);
+            for (index, fraction) in [(1, second), (2, third)] {
+                assert!(
+                    (mixer.layers[index].gain - reference.layers[index].gain * fraction).abs()
+                        < 1e-12
+                );
+            }
+            let sum = |m: &OscillatorMixer| m.layers[..3].iter().map(|o| o.gain).sum::<f64>();
+            assert!((sum(&mixer) - sum(&reference)).abs() < 1e-12);
+            assert_eq!(mixer.layers[3].gain, reference.layers[3].gain);
+        }
+    }
+
+    #[test]
     fn piano_tracks_the_played_key_and_preserves_the_middle_c_balance() {
         let bank = InstrumentKind::Piano.preset().settings.oscillators;
         let mut mixer = OscillatorMixer::new(bank);
@@ -242,11 +327,14 @@ mod tests {
             mixer.set_frequency(MIDDLE_C_HZ * 2_f64.powf(octaves));
             let total: f64 = mixer.active_mut().iter().map(|layer| layer.gain).sum();
             assert!((total - 1.).abs() < 1e-10);
-            for (i, layer) in levels.iter().enumerate().skip(1) {
+            let fundamental: f64 = mixer.layers[..3].iter().map(|layer| layer.gain).sum();
+            let original_fundamental: f64 =
+                levels[..3].iter().map(|layer| f64::from(layer.level)).sum();
+            for (i, layer) in levels.iter().enumerate().skip(3) {
                 let slope = f64::from(layer.key_track_db_per_octave)
                     - f64::from(levels[0].key_track_db_per_octave);
-                let relative = mixer.layers[i].gain / mixer.layers[0].gain;
-                let original = f64::from(layer.level) / f64::from(levels[0].level);
+                let relative = mixer.layers[i].gain / fundamental;
+                let original = f64::from(layer.level) / original_fundamental;
                 let db = 20. * (relative / original).log10();
                 assert!((db - slope * octaves).abs() < 1e-10);
             }
@@ -269,6 +357,69 @@ mod tests {
             mixer.set_bank(solo);
             assert_eq!(mixer.layers[0].gain, 0.);
             assert_eq!(mixer.layers[3].gain, gain);
+        }
+    }
+
+    #[test]
+    fn stretch_retunes_live_layers_without_resetting_phase() {
+        let mut bank = OscillatorBank::new(OscillatorSettings {
+            harmonic: 4,
+            offset_hz: -0.5,
+            ..Default::default()
+        });
+        let mut mixer = OscillatorMixer::new(bank);
+        mixer.sample(0., 44100, &mut None);
+        let (hz, phase) = mixer.lowest_position().unwrap();
+        assert_eq!(hz, 4. * MIDDLE_C_HZ - 0.5);
+        assert!(phase > 0.);
+        bank.mix.harmonic_stretch = crate::oscillator::HarmonicStretch {
+            bass: 300,
+            middle: 100,
+            treble: 500,
+        };
+        mixer.set_bank(bank);
+        for (ratio, ppm) in [
+            (1., 100.),
+            (0.5, 200.),
+            (0.125, 300.),
+            (2., 300.),
+            (8., 500.),
+        ] {
+            let base = ratio * MIDDLE_C_HZ;
+            mixer.set_frequency(base);
+            let (hz, current_phase) = mixer.lowest_position().unwrap();
+            let b: f64 = ppm / 1e6;
+            let expected = 4. * base * ((1. + 16. * b) / (1. + b)).sqrt() - 0.5;
+            assert!((hz - expected).abs() < 1e-9);
+            assert_eq!(phase, current_phase);
+        }
+        mixer.set_frequency(5500.);
+        assert_eq!(mixer.sample(0., 44100, &mut None), 0.);
+    }
+
+    #[test]
+    fn stretch_preserves_unisons_noise_and_kick_tuning() {
+        let mut bank = OscillatorBank::new(OscillatorSettings {
+            offset_hz: 0.75,
+            ..Default::default()
+        });
+        for waveform in [
+            Waveform::Kick,
+            Waveform::FilteredNoise,
+            Waveform::WhiteNoise,
+        ] {
+            bank.add(OscillatorSettings {
+                waveform,
+                harmonic: 3,
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        bank.mix.harmonic_stretch.middle = 500;
+        let mixer = OscillatorMixer::new(bank);
+        assert_eq!(mixer.layers[0].hz, MIDDLE_C_HZ + 0.75);
+        for layer in &mixer.layers[1..4] {
+            assert_eq!(layer.hz, MIDDLE_C_HZ * 3.);
         }
     }
 }

@@ -129,13 +129,86 @@ impl OscillatorSettings {
     }
 }
 
-/// Gain and exponential decay applied once to the combined oscillators.
+/// String stiffness coefficient B in parts per million at C2, C4 and C6.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HarmonicStretch {
+    pub bass: u16,
+    pub middle: u16,
+    pub treble: u16,
+}
+
+impl HarmonicStretch {
+    pub const MAX_PPM: u16 = 10_000;
+
+    fn is_off(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn validate(self) -> Result<(), String> {
+        if [self.bass, self.middle, self.treble]
+            .into_iter()
+            .any(|v| v > Self::MAX_PPM)
+        {
+            return Err(format!("Harmonic stretch must be 0–{} ppm", Self::MAX_PPM));
+        }
+        Ok(())
+    }
+
+    /// Interpolate in octaves and hold the end values outside C2–C6.
+    fn coefficient(self, hz: f64) -> f64 {
+        if self.is_off() {
+            return 0.;
+        }
+        let distance = (hz / crate::constants::MIDDLE_C_HZ).log2() / 2.;
+        let end = if distance < 0. {
+            self.bass
+        } else {
+            self.treble
+        };
+        let middle = f64::from(self.middle);
+        (middle + (f64::from(end) - middle) * distance.abs().min(1.)) / 1_000_000.
+    }
+}
+
+/// MIDI keys where the second and third unison strings reach full level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StringCount {
+    pub second_key: u8,
+    pub third_key: u8,
+}
+
+impl Default for StringCount {
+    fn default() -> Self {
+        Self {
+            second_key: 36,
+            third_key: 48,
+        }
+    }
+}
+
+impl StringCount {
+    pub const FADE_SEMITONES: u8 = 4;
+
+    fn validate(self) -> Result<(), String> {
+        if self.second_key > self.third_key || self.third_key > crate::constants::MIDI_MAX_PITCH {
+            return Err("String keys must be in ascending order from 0 to 127".into());
+        }
+        Ok(())
+    }
+}
+
+/// Shared tuning, gain and decay for an oscillator bank.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OscillatorMix {
     pub gain: f32,
     pub decay: f32,
     pub decay_per_khz: f32,
+    #[serde(skip_serializing_if = "HarmonicStretch::is_off")]
+    pub harmonic_stretch: HarmonicStretch,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub string_count: Option<StringCount>,
 }
 
 impl Default for OscillatorMix {
@@ -144,6 +217,8 @@ impl Default for OscillatorMix {
             gain: 1.,
             decay: 0.,
             decay_per_khz: 0.,
+            harmonic_stretch: HarmonicStretch::default(),
+            string_count: None,
         }
     }
 }
@@ -153,6 +228,10 @@ impl OscillatorMix {
     pub const MAX_DECAY: f32 = 100.;
 
     fn validate(self) -> Result<(), String> {
+        self.harmonic_stretch.validate()?;
+        if let Some(strings) = self.string_count {
+            strings.validate()?;
+        }
         if !(0.0..=Self::MAX_GAIN).contains(&self.gain) {
             return Err(format!("Oscillator gain must be 0–{}", Self::MAX_GAIN));
         }
@@ -279,6 +358,20 @@ mod tests {
         synth.set_envelope(Adsr::new(0., 0., 1., 0.));
         synth.note_on(1, 440., 1., 1., RATE);
         synth
+    }
+
+    #[test]
+    fn stretch_is_optional_and_bounded() {
+        let mut mix: OscillatorMix = serde_json::from_str(r#"{"gain":0.9}"#).unwrap();
+        assert!(mix.harmonic_stretch.is_off());
+        assert!(
+            serde_json::to_value(mix)
+                .unwrap()
+                .get("harmonic_stretch")
+                .is_none()
+        );
+        mix.harmonic_stretch.bass = HarmonicStretch::MAX_PPM + 1;
+        assert!(mix.validate().is_err());
     }
 
     #[test]
@@ -454,6 +547,19 @@ mod tests {
         assert_eq!(bank.mix.gain, reference.mix.gain / 2.);
         assert_eq!(bank.mix.decay_per_khz, reference.mix.decay_per_khz / 2.);
         assert!(bank.active().iter().all(|layer| layer.octave == -1));
+    }
+
+    #[test]
+    fn string_count_is_opt_in_and_validates_key_order() {
+        let mut bank = pair();
+        assert!(bank.mix.string_count.is_none());
+        for (second_key, third_key) in [(48, 36), (36, 128)] {
+            bank.mix.string_count = Some(StringCount {
+                second_key,
+                third_key,
+            });
+            assert!(bank.validate().is_err());
+        }
     }
 
     #[test]

@@ -199,6 +199,8 @@ mod tests {
 
     fn patch() -> crate::live_engine::SynthSettings {
         let mut sound = InstrumentKind::Piano.preset().settings;
+        // Per-layer taps measure the dry signal before shared effects.
+        sound.body_resonance = 0;
         sound.oscillators = OscillatorBank::from(Waveform::Sine);
         sound
             .oscillators

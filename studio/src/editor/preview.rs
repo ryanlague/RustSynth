@@ -48,7 +48,7 @@ impl Preview {
     ) -> Self {
         let hz = Self::frequency(sound, pitch);
         let mut synth = Synth::new(1, sound.oscillators, sound.mode);
-        synth.set_filter(sound.filter);
+        synth.set_tone(sound.filter, sound.body_resonance);
         let note = rust_synth_engine::note::Note {
             frequency: hz,
             start_sec: 0.0,
@@ -284,7 +284,7 @@ impl PreviewMix {
         {
             *gain = selected.amplitude;
             synth.set_oscillators(selected.oscillators);
-            synth.set_filter(selected.filter);
+            synth.set_tone(selected.filter, selected.body_resonance);
             synth.set_preview_envelope(selected.env);
             synth.retune_preview_note(Preview::frequency(selected, *pitch), *rate);
         }

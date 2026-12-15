@@ -232,6 +232,9 @@ and Release from 0–3 seconds. In ADDSR, **Decay 1** drops from the peak to
 **D1 level**, then **Decay 2** fades to Sustain over 0–10 seconds.
 Switch back to ADSR to bypass the second stage without losing its settings.
 Releasing a key during either decay starts the release at the current level.
+**Soft attack** adds up to 100 ms to the attack for gentle strikes. The extra
+time decreases linearly with velocity, reaching zero at velocity 127.
+The piano uses a 2 ms attack with up to 8 ms extra on soft notes.
 
 In the live mixer, changes apply to new notes. Existing voices and release tails keep their settings;
 connected legato notes preserve the current phrase's envelope. Returning
@@ -649,6 +652,19 @@ sound or a quieter sine one octave below a triangle for a fuller bass.
 - **Detune** adjusts tuning by up to 100 cents either way (one semitone).
 - **Offset** adds a fixed offset of up to ±100 Hz afterward.
 
+**Harmonic stretch** models string stiffness across the keyboard. Set the
+stiffness coefficient in parts per million at C2, C4 and C6. Values blend
+smoothly by octave and hold steady beyond the end keys. Higher values sharpen
+layers with higher **Harmonic** numbers more. The fundamental, kick and noise
+layers stay unchanged. **Offset** still applies last. Set all three values to
+zero to disable stretch, the default for older sounds.
+
+**String count** lets the bass play fewer unison strings. It uses the first
+pitched ×1 layer and the next two ×1 layers in that octave. Set the keys where
+the second and third strings reach full level. Each fades in over the preceding
+four semitones, transferring level from the first string. The piano uses C2 and
+C3. Turn the option off to play all layers at their usual levels on every key.
+
 White noise ignores tuning. Filtered noise uses it for the center frequency.
 
 Each oscillator has its own card. The number, waveform selector, accent stripe and
@@ -676,6 +692,9 @@ Try the **Velocity** slider under **Level & audition** at 40 and 127,
 then press **Sound** at each setting to compare the tone.
 
 All oscillators share the note envelope, voice mode and synth filter.
+**Body resonance** blends six damped resonances into the filtered voice mix.
+Each synth processes its voices together. Zero bypasses the effect. The piano
+starts at 24%. Higher settings can increase peak levels.
 **Gain** scales the combined layers after normalization. **Fade** sets an
 exponential decay rate per second. **Treble** adds extra decay per kHz of
 note pitch. Set both rates to zero to leave decay entirely to the envelope

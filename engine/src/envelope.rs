@@ -27,6 +27,8 @@ impl SecondDecay {
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Adsr {
     attack_sec: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    soft_attack_ms: u8,
     decay_sec: f64,
     sustain_level: f64,
     release_sec: f64,
@@ -34,10 +36,33 @@ pub struct Adsr {
     second_decay: SecondDecay,
 }
 
+fn is_zero(value: &u8) -> bool {
+    *value == 0
+}
+
 impl Adsr {
+    pub const MAX_SOFT_ATTACK_MS: u8 = 100;
+
+    pub fn with_soft_attack_ms(mut self, extra: u8) -> Self {
+        self.soft_attack_ms = extra;
+        self
+    }
+
+    pub fn soft_attack_ms(self) -> u8 {
+        self.soft_attack_ms
+    }
+
+    /// Capture the strike once. Legato changes keep the original attack.
+    pub(crate) fn for_velocity(mut self, velocity: crate::looper::Velocity) -> Self {
+        let softness = 1. - velocity.gain();
+        self.attack_sec += softness * f64::from(self.soft_attack_ms) / 1000.;
+        self
+    }
+
     pub fn new(a: f64, d: f64, s: f64, r: f64) -> Self {
         Self {
             attack_sec: a,
+            soft_attack_ms: 0,
             decay_sec: d,
             sustain_level: s,
             release_sec: r,
@@ -57,6 +82,11 @@ impl Adsr {
     pub fn validate(&self) -> Result<(), String> {
         for (name, value, max) in [
             ("attack", self.attack_sec, config::MAX_ATTACK_SEC),
+            (
+                "soft attack (ms)",
+                f64::from(self.soft_attack_ms),
+                f64::from(Self::MAX_SOFT_ATTACK_MS),
+            ),
             ("decay", self.decay_sec, config::MAX_DECAY_SEC),
             ("decay 1 level", self.second_decay.start_level, 1.0),
             (

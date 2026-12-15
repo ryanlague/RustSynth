@@ -1,3 +1,4 @@
+mod body;
 use crate::oscillator::{LayerTap, OscillatorBank};
 use crate::{envelope::Adsr, note::Note, voice::Voice, waveform::Waveform};
 
@@ -134,6 +135,7 @@ impl RetriggerFade {
 
 pub struct Synth {
     tone: Tone,
+    body: body::Body,
     fade: RetriggerFade,
     voices: Vec<Voice>,
     next_voice: usize,
@@ -158,6 +160,7 @@ impl Synth {
 
         Self {
             tone: Tone::default(),
+            body: body::Body::default(),
             fade: RetriggerFade::new(bank),
             voices,
             next_voice: 0,
@@ -171,6 +174,11 @@ impl Synth {
             voice_limit_reached: false,
             audio_error: None,
         }
+    }
+
+    pub fn set_tone(&mut self, filter: ToneFilter, body_resonance: u8) {
+        self.body.set_amount(body_resonance);
+        self.set_filter(filter);
     }
 
     pub fn set_filter(&mut self, filter: ToneFilter) {
@@ -191,6 +199,15 @@ impl Synth {
     pub fn set_oscillators(&mut self, bank: OscillatorBank) {
         if self.sound.oscillators == bank {
             return;
+        }
+        // Muting every layer in Studio must also silence the shared effects.
+        if bank
+            .active()
+            .iter()
+            .all(|layer| layer.preview_muted || layer.level == 0.)
+        {
+            self.tone.low = 0.;
+            self.body.reset();
         }
         self.sound.oscillators = bank;
         for voice in &mut self.voices {
@@ -242,7 +259,9 @@ impl Synth {
     }
 
     pub fn is_active(&self) -> bool {
-        self.fade.remaining > 0 || self.voices.iter().any(|voice| voice.active)
+        self.body.is_active()
+            || self.fade.remaining > 0
+            || self.voices.iter().any(|voice| voice.active)
     }
 
     pub fn envelope(&self) -> Adsr {
@@ -524,7 +543,8 @@ impl Synth {
         for voice in rest {
             mixed_sample += voice.render(sample_rate, 1., tap);
         }
-        self.tone.process(mixed_sample, sample_rate)
+        let filtered = self.tone.process(mixed_sample, sample_rate);
+        self.body.process(filtered, sample_rate)
     }
 
     pub fn lowest_oscillator(&self) -> Option<(f64, f64)> {

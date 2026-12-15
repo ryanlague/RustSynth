@@ -20,7 +20,7 @@ use crate::{
     looper::Velocity,
     presets::InstrumentKind,
     song::{Song, SongTrack},
-    synth_ui::NamedSynth,
+    synth_ui::{NamedSynth, note_name},
 };
 use eframe::egui::{self, Color32};
 pub(crate) use preview::{Preview, PreviewInbox, PreviewMix};
@@ -41,12 +41,6 @@ fn pitch_name(key: u8) -> String {
     format!("{} · {key}", note_name(key))
 }
 
-fn note_name(key: u8) -> String {
-    let names = [
-        "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
-    ];
-    format!("{}{}", names[(key % 12) as usize], i16::from(key) / 12 - 1)
-}
 fn kit_picker(ui: &mut egui::Ui, kit: &mut DrumKit) {
     egui::ComboBox::from_id_salt("kit")
         .selected_text(kit.name())
@@ -56,16 +50,18 @@ fn kit_picker(ui: &mut egui::Ui, kit: &mut DrumKit) {
             }
         });
 }
-fn panel(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) {
+fn panel(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) -> egui::Response {
     ui.add_space(7.);
     egui::Frame::group(ui.style())
         .fill(Color32::from_rgb(32, 36, 42))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.colored_label(ACCENT, egui::RichText::new(title).strong());
+            let heading = ui.colored_label(ACCENT, egui::RichText::new(title).strong());
             ui.add_space(4.);
             content(ui);
-        });
+            heading
+        })
+        .inner
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

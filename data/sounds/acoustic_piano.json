@@ -6,6 +6,7 @@
     "amplitude": 0.5,
     "env": {
       "attack_sec": 0.002,
+      "soft_attack_ms": 8,
       "decay_sec": 0.3,
       "release_sec": 0.24,
       "sustain_level": 0.15,
@@ -16,6 +17,7 @@
       }
     },
     "filter": "Off",
+    "body_resonance": 24,
     "mode": "Polyphonic",
     "octave_shift": 0,
     "oscillators": [
@@ -47,7 +49,6 @@
         "waveform": "Sine",
         "level": 43,
         "harmonic": 2,
-        "offset_hz": 0.12,
         "damping": 0.65,
         "velocity_sensitivity": 24,
         "key_track_db_per_octave": -0.5
@@ -56,7 +57,6 @@
         "waveform": "Sine",
         "level": 27,
         "harmonic": 3,
-        "offset_hz": 0.48,
         "damping": 1.3,
         "velocity_sensitivity": 40,
         "key_track_db_per_octave": -1
@@ -65,7 +65,6 @@
         "waveform": "Sine",
         "level": 15,
         "harmonic": 4,
-        "offset_hz": 1.2,
         "damping": 2.2,
         "velocity_sensitivity": 55,
         "key_track_db_per_octave": -1.5
@@ -74,7 +73,6 @@
         "waveform": "Sine",
         "level": 9,
         "harmonic": 5,
-        "offset_hz": 2.4,
         "damping": 4,
         "velocity_sensitivity": 68,
         "key_track_db_per_octave": -1.5
@@ -83,7 +81,6 @@
         "waveform": "Sine",
         "level": 5,
         "harmonic": 6,
-        "offset_hz": 4.2,
         "damping": 5.5,
         "velocity_sensitivity": 76,
         "key_track_db_per_octave": -1.5
@@ -92,7 +89,6 @@
         "waveform": "Sine",
         "level": 2.5,
         "harmonic": 7,
-        "offset_hz": 6.72,
         "damping": 7,
         "velocity_sensitivity": 82,
         "key_track_db_per_octave": -2
@@ -101,7 +97,6 @@
         "waveform": "Sine",
         "level": 3.8,
         "harmonic": 9,
-        "offset_hz": 14.4,
         "damping": 12,
         "velocity_sensitivity": 90,
         "key_track_db_per_octave": -2
@@ -110,7 +105,6 @@
         "waveform": "Sine",
         "level": 3,
         "harmonic": 10,
-        "offset_hz": 19.8,
         "damping": 15,
         "velocity_sensitivity": 95,
         "key_track_db_per_octave": -2
@@ -119,7 +113,6 @@
         "waveform": "Sine",
         "level": 1.8,
         "harmonic": 12,
-        "offset_hz": 34.32,
         "damping": 20,
         "velocity_sensitivity": 100,
         "key_track_db_per_octave": -2
@@ -137,7 +130,16 @@
     "oscillator_mix": {
       "gain": 1.24758,
       "decay": 0.19,
-      "decay_per_khz": 1.4
+      "decay_per_khz": 1.4,
+      "string_count": {
+        "second_key": 36,
+        "third_key": 48
+      },
+      "harmonic_stretch": {
+        "bass": 240,
+        "middle": 153,
+        "treble": 520
+      }
     }
   }
 }

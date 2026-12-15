@@ -199,12 +199,15 @@ impl Designer {
                         ToneFilter::HighPass(hz)
                     };
                 }
+                ui.separator();
+                crate::synth_ui::body_resonance(ui, &mut patch.body_resonance);
             });
             panel(&mut cols[1], "Envelope", |ui| {
                 ui.horizontal(|ui| envelope::mode(ui, &mut patch.env));
                 envelope::sliders(ui, &mut patch.env);
                 envelope::graph(ui, patch.env, ACCENT);
-            });
+            })
+            .on_hover_text(envelope::HELP);
         });
         panel(ui, "Level & audition", |ui| {
             ui.horizontal_wrapped(|ui| {

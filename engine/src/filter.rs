@@ -1,6 +1,6 @@
 use crate::audio_error::AudioError;
 
-/// A unity-peak band-pass biquad with a fixed, broad Q of 1.
+/// A unity-peak band-pass biquad. Noise uses Q = 1, body modes use narrower bands.
 /// Coefficients: https://www.w3.org/TR/audio-eq-cookbook/ (RBJ).
 #[derive(Default)]
 pub(crate) struct BandPass {
@@ -24,13 +24,26 @@ impl BandPass {
         }
         self.frequency = frequency;
         self.sample_rate = rate;
+        self.configure(frequency, rate, 1.);
+        Ok(())
+    }
+
+    /// Fixed body mode. Omit modes too close to or above Nyquist.
+    pub(crate) fn resonance(hz: f64, bandwidth: f64, rate: u32) -> Self {
+        let mut mode = Self::default();
+        if hz < f64::from(rate) * 0.45 {
+            mode.configure(hz, rate, hz / bandwidth);
+        }
+        mode
+    }
+
+    fn configure(&mut self, frequency: f64, rate: u32, q: f64) {
         let omega = std::f64::consts::TAU * frequency / f64::from(rate);
-        let alpha = omega.sin() / 2.0;
+        let alpha = omega.sin() / (2. * q);
         let a0 = 1.0 + alpha;
         self.b0 = alpha / a0;
         self.a1 = -2.0 * omega.cos() / a0;
         self.a2 = (1.0 - alpha) / a0;
-        Ok(())
     }
 
     pub(crate) fn reset(&mut self) {
