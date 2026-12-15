@@ -74,6 +74,7 @@ pub(crate) fn cutoff(ui: &mut egui::Ui, hz: &mut f64) {
         *hz = 20. * 10f64.powf(3. * position);
     }
     ui.vertical(|ui| {
+        ui.set_width(68.);
         ui.colored_label(theme::TUNING, "Cutoff");
         ui.add(
             egui::DragValue::new(hz)

@@ -1,5 +1,6 @@
 //! Edits stay in a stopped-session draft until the user applies them to Mixer.
 mod band;
+mod changes;
 mod character;
 mod controls;
 mod drums;
@@ -202,6 +203,7 @@ impl Editor {
             .iter()
             .position(|t| Some(t.id) == selected)
             .unwrap_or(0);
+        self.designer.references.clear_mixer();
         self.designer.focus(&draft.song, selected);
         self.draft = Some(draft);
         self.tracks = Default::default();

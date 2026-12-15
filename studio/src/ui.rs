@@ -1225,13 +1225,6 @@ impl SynthApp {
                                     if ui.button("Cancel").clicked() {
                                         self.confirm_new = false;
                                     }
-                                } else {
-                                    ui.weak(
-                                        std::path::Path::new(&self.project_path)
-                                            .file_stem()
-                                            .unwrap_or_default()
-                                            .to_string_lossy(),
-                                    );
                                 }
                             } else {
                                 ui.weak("Session edits only");
@@ -2401,7 +2394,7 @@ mod tests {
         assert_eq!(ranked[0].assignment_priority, 3);
         assert_eq!(ranked[1].assignment_priority, 2);
         press(&mut app, "Done");
-        press(&mut app, "⋯");
+        press(&mut app, "…");
         press(&mut app, "Duplicate track");
         press(&mut app, "Piano");
         press(&mut app, "Guitar");

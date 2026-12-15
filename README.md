@@ -117,6 +117,10 @@ and volume unchanged.
   stages so the handles stay accessible, even for a zero-second attack.
   **Track** auditions a part matching the chosen character role. Switch to
   **Mixer synth** to audition any pitched track with a session synth.
+  **Changes from** lists settings that differ from the saved preset or kit.
+  Hover over a highlighted name to compare values and double-click to restore
+  that setting. When the layer count differs, double-click **Layers** to
+  restore the saved layer arrangement while keeping the current mix.
   **Preview song** respects mute and solo settings. Sound edits and
   undo/redo keep the playhead moving. Choose **Piano** for a fixed reference
   and use **Match piano**

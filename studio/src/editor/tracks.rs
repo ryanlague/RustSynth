@@ -133,7 +133,7 @@ impl Tracks {
             };
             let id = track.id;
             let mut duplicate = false;
-            ui.menu_button("⋯", |ui| {
+            ui.menu_button("…", |ui| {
                 if ui.button("Duplicate track").clicked() {
                     duplicate = true;
                     ui.close();

@@ -9,6 +9,7 @@ use storage::sounds::{patches, save};
 pub(super) struct Designer {
     pub scopes: Option<crate::layer_scopes::LayerScopes>,
     pub library: Patches,
+    pub references: changes::References,
 
     pub monitor: LayerMonitor,
     pub linked_preview: bool,
@@ -22,6 +23,7 @@ impl Default for Designer {
     fn default() -> Self {
         Self {
             library: Patches::new(),
+            references: Default::default(),
             scopes: None,
 
             monitor: LayerMonitor::default(),
@@ -130,7 +132,15 @@ impl Designer {
                 ui.label(format!("Sound for {}", kind.preset().name));
                 sound_picker::mixer(ui, patch, &self.library);
             });
-            ui.weak("Save a sound to reuse it in other songs or characters.");
+            if let Some((name, saved)) = self.references.resolve(
+                changes::Target::Mixer(self.target),
+                patch,
+                &self.library,
+                kind.preset().name,
+            ) && changes::show(ui, name, patch, &saved)
+            {
+                self.monitor = Default::default();
+            }
         });
         if previous != patch.oscillators || old_target != self.target {
             self.monitor = Default::default();
@@ -185,16 +195,16 @@ impl Designer {
                     ui.selectable_value(&mut patch.filter, ToneFilter::LowPass(hz), "Low-pass");
                     ui.selectable_value(&mut patch.filter, ToneFilter::HighPass(hz), "High-pass");
                 });
-                ui.horizontal_wrapped(|ui| {
+                ui.horizontal(|ui| {
                     if patch.filter != ToneFilter::Off {
-                        ui.horizontal(|ui| knob::cutoff(ui, &mut hz));
+                        knob::cutoff(ui, &mut hz);
                         patch.filter = if matches!(patch.filter, ToneFilter::LowPass(_)) {
                             ToneFilter::LowPass(hz)
                         } else {
                             ToneFilter::HighPass(hz)
                         };
                     }
-                    ui.horizontal(|ui| knob::body(ui, &mut patch.body_resonance));
+                    knob::body(ui, &mut patch.body_resonance);
                 });
             });
             panel(&mut cols[1], "Envelope", |ui| {

@@ -135,9 +135,9 @@ impl Editor {
                 egui::RichText::new(format!("{position} · Beat {beat:.2}")).monospace(),
             );
             ui.separator();
-            ui.label("From beat");
             ui.add(
                 egui::DragValue::new(&mut self.start)
+                    .prefix("From beat ")
                     .speed(0.25)
                     .range(0.0..=length - 0.01),
             );

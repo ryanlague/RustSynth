@@ -47,6 +47,12 @@ impl Editor {
                 let patch = self.selected_sound(draft)?;
                 self.designer.library =
                     storage::sounds::save(storage::sounds::DIRECTORY, name, patch)?;
+                let target = if self.workspace.session_sound {
+                    changes::Target::Mixer(self.designer.target)
+                } else {
+                    changes::Target::Role(self.character.profile.id, self.workspace.role)
+                };
+                self.designer.references.select(target, name);
             }
             Tab::Drums if !self.workspace.song_mapping => {
                 let mut file = self.workspace.kit.clone().ok_or("No drum kit")?;
@@ -89,6 +95,10 @@ impl Editor {
             Tab::Sound if !self.workspace.session_sound => {
                 let patch = *self.designer.library.get(name).ok_or("Select a sound")?;
                 self.designer.monitor = Default::default();
+                self.designer.references.select(
+                    changes::Target::Role(self.character.profile.id, self.workspace.role),
+                    name,
+                );
                 self.workspace
                     .voice(&mut self.character.profile.instruments)
                     .select(name, patch);
@@ -102,6 +112,9 @@ impl Editor {
             Tab::Sound => {
                 let patch = *self.designer.library.get(name).ok_or("Select a sound")?;
                 self.designer.monitor = Default::default();
+                self.designer
+                    .references
+                    .select(changes::Target::Mixer(self.designer.target), name);
                 let (_, target) = draft
                     .patches
                     .iter_mut()

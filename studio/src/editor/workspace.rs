@@ -107,17 +107,32 @@ impl Workspace {
                 *action = Action::DesignTrack(t.id);
             }
         });
-        ui.weak(
-            "Save the character to keep this role’s edits. Save the sound to reuse it elsewhere.",
-        );
         let mut patch = self.component_sound(*set);
         if before.oscillators != patch.oscillators {
             designer.monitor = Default::default();
         }
         let original = patch;
+        let voice = self.voice(set);
+        if let Some((name, mut saved)) = designer.references.resolve(
+            changes::Target::Role(profile.id, self.role),
+            &patch,
+            &designer.library,
+            voice.preset.name(),
+        ) {
+            saved.mode = self
+                .saved
+                .as_ref()
+                .and_then(|p| p.instruments.pitched_voice(self.role))
+                .map_or_else(|| voice.mode.unwrap_or(saved.mode), |v| v.settings().mode);
+            if changes::show(ui, name, &mut patch, &saved) {
+                designer.monitor = Default::default();
+            }
+        }
         designer.controls(ui, &mut patch, action, true);
         if patch != original {
-            self.voice(set).patch = Some(patch);
+            let mut base = *voice;
+            base.patch = None;
+            voice.patch = (base.settings() != patch).then_some(patch);
         }
         Ok(())
     }
@@ -171,6 +186,13 @@ impl Workspace {
                 *action = Action::note(*patch, pitch, 1., Velocity::default(), 0.35);
             }
         });
+        if let Some(saved) = self
+            .saved_kit
+            .as_ref()
+            .and_then(|kit| kit.sounds.get(&self.component))
+        {
+            changes::show(ui, &kit.name, patch, saved);
+        }
         designer.controls(ui, patch, action, false);
         if let Action::DesignNote(p, velocity, d) = *action {
             *action = Action::note(*patch, p, 1., velocity, d);

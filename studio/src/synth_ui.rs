@@ -30,7 +30,7 @@ pub(crate) fn body_resonance(ui: &mut egui::Ui, amount: &mut u8) {
 
 pub(crate) fn note_name(key: u8) -> String {
     let names = [
-        "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
     ];
     format!("{}{}", names[(key % 12) as usize], i16::from(key) / 12 - 1)
 }
@@ -168,6 +168,57 @@ mod tests {
         input::{InputId, InputKind},
         live_engine::SynthSettings,
     };
+    #[test]
+    fn pointer_drags_edit_resonance_and_attack() {
+        use egui::{Event, PointerButton, vec2};
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut amount = 25;
+        let mut env = Adsr::default();
+        let mut draw = |events| {
+            ctx.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.set_width(360.);
+                        ui.horizontal(|ui| knob::body(ui, &mut amount));
+                        envelope::graph(ui, &mut env, None);
+                    });
+                },
+            )
+        };
+        draw(vec![]);
+        let frame = draw(vec![]);
+        let center = |radius| {
+            frame
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Circle(c) if c.radius == radius => Some(c.center),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        for (pos, delta) in [(center(14.), vec2(0., -18.)), (center(3.5), vec2(12., 0.))] {
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: PointerButton::Primary,
+                modifiers: Default::default(),
+            };
+            draw(vec![Event::PointerMoved(pos)]);
+            draw(vec![button(pos, true)]);
+            draw(vec![Event::PointerMoved(pos + delta)]);
+            draw(vec![button(pos + delta, false)]);
+        }
+        assert!(amount > 25);
+        assert!(env.attack_sec() > Adsr::default().attack_sec());
+        env.validate().unwrap();
+    }
+
     #[test]
     fn two_cards_show_all_settings_and_connected_inputs_without_changing_sound() {
         let settings = SynthSettings {
