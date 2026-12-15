@@ -1,14 +1,20 @@
 {
-  "description": "A picked triangle tone.",
+  "description": "Picked strings with a short pick transient and a warm resonant body.",
   "instrument": "guitar",
   "name": "Guitar",
   "settings": {
-    "amplitude": 0.5,
+    "amplitude": 0.684834,
     "env": {
       "attack_sec": 0.002,
-      "decay_sec": 0.18,
+      "decay_sec": 0.11,
       "release_sec": 0.12,
-      "sustain_level": 0.32
+      "sustain_level": 0.32,
+      "soft_attack_ms": 6,
+      "second_decay": {
+        "enabled": true,
+        "start_level": 0.53,
+        "duration_sec": 0.65
+      }
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -19,7 +25,47 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 38,
+        "harmonic": 2,
+        "damping": 1.6,
+        "velocity_sensitivity": 46,
+        "key_track_db_per_octave": -0.8
+      },
+      {
+        "waveform": "Sine",
+        "level": 22,
+        "harmonic": 3,
+        "damping": 3,
+        "velocity_sensitivity": 70,
+        "key_track_db_per_octave": -1.2
+      },
+      {
+        "waveform": "Sine",
+        "level": 13,
+        "harmonic": 5,
+        "damping": 9,
+        "velocity_sensitivity": 95,
+        "key_track_db_per_octave": -1.6
+      },
+      {
+        "waveform": "FilteredNoise",
+        "level": 6,
+        "harmonic": 8,
+        "damping": 38,
+        "velocity_sensitivity": 95,
+        "key_track_db_per_octave": -2
       }
-    ]
+    ],
+    "body_resonance": 18,
+    "oscillator_mix": {
+      "harmonic_stretch": {
+        "bass": 95,
+        "middle": 55,
+        "treble": 110
+      }
+    }
   }
 }

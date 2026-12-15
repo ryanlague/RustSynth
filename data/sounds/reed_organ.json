@@ -1,12 +1,13 @@
 {
   "name": "Reed organ",
   "settings": {
-    "amplitude": 0.14091914656322269,
+    "amplitude": 0.200669,
     "env": {
       "attack_sec": 0.032,
       "decay_sec": 0.12,
       "release_sec": 0.075,
-      "sustain_level": 0.78
+      "sustain_level": 0.78,
+      "soft_attack_ms": 9
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +18,31 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 33,
+        "harmonic": 2,
+        "velocity_sensitivity": 12,
+        "key_track_db_per_octave": -0.8
+      },
+      {
+        "waveform": "Sine",
+        "level": 13,
+        "harmonic": 3,
+        "damping": 0.15,
+        "velocity_sensitivity": 27,
+        "key_track_db_per_octave": -1
+      },
+      {
+        "waveform": "Sine",
+        "level": 10,
+        "harmonic": 4,
+        "damping": 8,
+        "velocity_sensitivity": 69,
+        "key_track_db_per_octave": -2
       }
-    ]
+    ],
+    "body_resonance": 6
   }
 }

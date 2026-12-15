@@ -1,12 +1,13 @@
 {
   "name": "Music box bass",
   "settings": {
-    "amplitude": 0.39716411736214075,
+    "amplitude": 0.491802,
     "env": {
       "attack_sec": 0.002,
       "decay_sec": 0.36,
       "release_sec": 0.13,
-      "sustain_level": 0.1
+      "sustain_level": 0.1,
+      "soft_attack_ms": 4
     },
     "filter": "Off",
     "mode": "Monophonic",
@@ -17,7 +18,25 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 13,
+        "harmonic": 3,
+        "damping": 3,
+        "velocity_sensitivity": 54,
+        "key_track_db_per_octave": -1
+      },
+      {
+        "waveform": "Sine",
+        "level": 21,
+        "harmonic": 6,
+        "detune_cents": 58,
+        "damping": 6,
+        "velocity_sensitivity": 83,
+        "key_track_db_per_octave": -2
       }
-    ]
+    ],
+    "body_resonance": 12
   }
 }

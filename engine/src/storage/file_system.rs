@@ -2,7 +2,7 @@
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 
-fn directory(dir: &str) -> PathBuf {
+pub(super) fn directory(dir: &str) -> PathBuf {
     // Cargo runs each crate's tests from its own package directory.
     if dir.starts_with("data/")
         && !Path::new("data").exists()

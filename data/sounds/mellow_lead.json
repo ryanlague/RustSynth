@@ -1,12 +1,13 @@
 {
   "name": "Mellow lead",
   "settings": {
-    "amplitude": 0.23657562948074023,
+    "amplitude": 0.268355,
     "env": {
       "attack_sec": 0.018,
       "decay_sec": 0.16,
       "release_sec": 0.22,
-      "sustain_level": 0.72
+      "sustain_level": 0.72,
+      "soft_attack_ms": 7
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +18,24 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 12,
+        "harmonic": 2,
+        "damping": 0.7,
+        "velocity_sensitivity": 63,
+        "key_track_db_per_octave": -1
+      },
+      {
+        "waveform": "Sine",
+        "level": 5,
+        "harmonic": 3,
+        "damping": 3,
+        "velocity_sensitivity": 85,
+        "key_track_db_per_octave": -1
       }
-    ]
+    ],
+    "body_resonance": 5
   }
 }

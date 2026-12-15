@@ -29,6 +29,8 @@ pub struct SynthSettings {
     /// Parallel body resonance in percent, shared by all voices.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub body_resonance: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formants: Option<crate::synth::Formants>,
     #[serde(flatten)]
     pub oscillators: OscillatorBank,
     pub mode: VoiceMode,
@@ -58,6 +60,9 @@ impl SynthSettings {
         self.oscillators.validate()?;
         if self.body_resonance > 100 {
             return Err("Body resonance must be 0–100%".into());
+        }
+        if let Some(formants) = self.formants {
+            formants.validate()?;
         }
         self.filter.validate()?;
         self.env.validate()
@@ -95,7 +100,7 @@ impl Instrument {
     pub fn new(id: u8, settings: SynthSettings) -> Box<Self> {
         let mut keyboard = Synth::new(config::LIVE_VOICES, settings.oscillators, settings.mode);
         keyboard.set_envelope(settings.env);
-        keyboard.set_tone(settings.filter, settings.body_resonance);
+        keyboard.set_tone(settings.filter, settings.body_resonance, settings.formants);
         Box::new(Self {
             id,
             drum_map: None,
@@ -351,7 +356,7 @@ impl LoopTrack {
         self.playback.set_oscillators(settings.oscillators);
         self.playback.set_envelope(settings.env);
         self.playback
-            .set_tone(settings.filter, settings.body_resonance);
+            .set_tone(settings.filter, settings.body_resonance, settings.formants);
     }
 
     fn play(&mut self, id: u8, mut sound: NoteSound, velocity: Velocity, rate: u32) {
@@ -614,6 +619,7 @@ impl LiveEngine {
                 amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
                 filter: Default::default(),
                 body_resonance: 0,
+                formants: None,
                 oscillators: bank,
                 octave_shift: 0,
                 mode,
@@ -1410,7 +1416,7 @@ impl LiveEngine {
         if let Some(synth) = self.live_synth_mut(id) {
             synth.set_oscillators(settings.oscillators);
             synth.set_envelope(settings.env);
-            synth.set_tone(settings.filter, settings.body_resonance);
+            synth.set_tone(settings.filter, settings.body_resonance, settings.formants);
             synth.set_voice_mode(settings.mode, rate);
         }
         if id == self.selected_synth {
@@ -3125,6 +3131,7 @@ mod tests {
             amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
             filter: Default::default(),
             body_resonance: 0,
+            formants: None,
             oscillators: Waveform::WhiteNoise.into(),
             octave_shift: 0,
             mode: VoiceMode::Polyphonic,
@@ -3194,6 +3201,7 @@ mod tests {
             amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
             filter: Default::default(),
             body_resonance: 0,
+            formants: None,
             oscillators: Waveform::FilteredNoise.into(),
             octave_shift: 0,
             mode: VoiceMode::Polyphonic,
@@ -3250,6 +3258,7 @@ mod tests {
                 amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
                 filter: Default::default(),
                 body_resonance: 0,
+                formants: None,
                 oscillators: Waveform::Triangle.into(),
                 octave_shift: 0,
                 mode: VoiceMode::Legato,

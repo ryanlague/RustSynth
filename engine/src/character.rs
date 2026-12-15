@@ -96,19 +96,25 @@ mod tests {
             assert_eq!(sound.mode, Monophonic);
             let mut synth = Synth::new(1, sound.oscillators, sound.mode);
             synth.set_envelope(sound.env);
+            synth.set_tone(sound.filter, sound.body_resonance, sound.formants);
             synth.note_on(1, hz, 1.0, 1.0, rate);
             for _ in 0..rate / 10 {
                 synth.next_sample(rate);
             }
             synth.note_off(1, 1.0, rate);
-            for _ in 0..rate / 50 {
+            // A ringing voice can cross zero exactly at the handoff. Check the
+            // preceding 10 ms for audible output, then measure the single sample jump.
+            for _ in 0..rate / 100 {
                 synth.next_sample(rate);
             }
+            let tail_peak = (0..rate / 100)
+                .map(|_| synth.next_sample(rate).abs())
+                .fold(0.0_f64, f64::max);
             let before = synth.next_sample(rate);
             synth.note_on(2, hz * 1.5, 1.0, 1.0, rate);
             let jump = (synth.next_sample(rate) - before).abs();
             // Even a full-scale 440 Hz sine moves less than 0.06 per sample here.
-            assert!(before.abs() > 0.1, "expected an audible {role:?} tail");
+            assert!(tail_peak > 0.1, "expected an audible {role:?} tail");
             assert!(jump < 0.07, "{role:?} jumped by {jump}");
         }
     }

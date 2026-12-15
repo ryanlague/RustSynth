@@ -1,3 +1,4 @@
+mod expression;
 use super::*;
 use crate::{
     synth::{ToneFilter, VoiceMode},
@@ -214,6 +215,14 @@ impl Designer {
             })
             .on_hover_text(envelope::HELP);
         });
+        if monitor {
+            panel(ui, "Vocal articulation", |ui| {
+                expression::vocal(ui, &mut patch.formants)
+            });
+            panel(ui, "Pitch", |ui| {
+                expression::pitch(ui, &mut patch.oscillators.mix.pitch)
+            });
+        }
         panel(ui, "Level & audition", |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.horizontal(|ui| knob::amplitude(ui, &mut patch.amplitude));
@@ -275,6 +284,7 @@ impl Designer {
         });
     }
 }
+
 fn energy(settings: SynthSettings, key: u8, velocity: Velocity, duration: f64) -> f64 {
     let rate = config::LIVE_SAMPLE_RATE;
     let mut preview = Preview::note(settings, key, 1., velocity, duration, rate);
@@ -286,12 +296,22 @@ fn energy(settings: SynthSettings, key: u8, velocity: Velocity, duration: f64) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::synth::{Articulation, Consonant, Formants};
     #[test]
     fn saved_patch_round_trips_and_rejected_edit_preserves_it() {
         let file = std::env::temp_dir().join(format!("studio-sounds-{}", std::process::id()));
         let path = file.to_str().unwrap();
         let mut patch = InstrumentKind::Lead.preset().settings;
         patch.filter = ToneFilter::LowPass(850.);
+        patch.oscillators.mix.pitch.vibrato_cents = 17;
+        patch.oscillators.mix.pitch.scoop_cents = 62;
+        patch.formants = Some(Formants {
+            articulation: Some(Articulation {
+                consonant: Consonant::B,
+                transition_ms: 60,
+            }),
+            ..Default::default()
+        });
         patch.env = patch.env.with_second_decay(crate::envelope::SecondDecay {
             enabled: true,
             start_level: 0.95,

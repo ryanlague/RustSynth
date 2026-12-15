@@ -1,12 +1,13 @@
 {
   "name": "Mellow bass",
   "settings": {
-    "amplitude": 0.3154786722400966,
+    "amplitude": 0.370851,
     "env": {
       "attack_sec": 0.01,
       "decay_sec": 0.2,
       "release_sec": 0.12,
-      "sustain_level": 0.65
+      "sustain_level": 0.65,
+      "soft_attack_ms": 5
     },
     "filter": "Off",
     "mode": "Monophonic",
@@ -17,7 +18,24 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 16,
+        "harmonic": 2,
+        "damping": 1.5,
+        "velocity_sensitivity": 58,
+        "key_track_db_per_octave": -0.75
+      },
+      {
+        "waveform": "Sine",
+        "level": 8,
+        "harmonic": 3,
+        "damping": 4,
+        "velocity_sensitivity": 79,
+        "key_track_db_per_octave": -1.4
       }
-    ]
+    ],
+    "body_resonance": 9
   }
 }

@@ -3,12 +3,13 @@
   "instrument": "harmony_voice",
   "name": "Harmony voice",
   "settings": {
-    "amplitude": 0.5,
+    "amplitude": 0.54162,
     "env": {
       "attack_sec": 0.025,
       "decay_sec": 0.2,
       "release_sec": 0.18,
-      "sustain_level": 0.42
+      "sustain_level": 0.42,
+      "soft_attack_ms": 12
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -19,6 +20,14 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 9,
+        "harmonic": 2,
+        "damping": 0.7,
+        "velocity_sensitivity": 65,
+        "key_track_db_per_octave": -0.75
       }
     ]
   }

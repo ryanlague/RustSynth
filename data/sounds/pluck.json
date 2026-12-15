@@ -1,14 +1,15 @@
 {
-  "description": "A short triangle pluck that decays even while held.",
+  "description": "A short triangle pluck with a bright, velocity-sensitive attack.",
   "instrument": "pluck",
   "name": "Pluck",
   "settings": {
-    "amplitude": 0.5,
+    "amplitude": 0.646964,
     "env": {
       "attack_sec": 0.001,
       "decay_sec": 0.22,
       "release_sec": 0.08,
-      "sustain_level": 0.0
+      "sustain_level": 0.0,
+      "soft_attack_ms": 4
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -19,7 +20,23 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 23,
+        "harmonic": 2,
+        "damping": 4,
+        "velocity_sensitivity": 40
+      },
+      {
+        "waveform": "Sine",
+        "level": 17,
+        "harmonic": 5,
+        "damping": 12,
+        "velocity_sensitivity": 87,
+        "key_track_db_per_octave": -1.5
       }
-    ]
+    ],
+    "body_resonance": 9
   }
 }

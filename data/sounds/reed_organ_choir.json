@@ -1,12 +1,13 @@
 {
   "name": "Reed organ choir",
   "settings": {
-    "amplitude": 0.1990535852767486,
+    "amplitude": 0.282957,
     "env": {
       "attack_sec": 0.085,
       "decay_sec": 0.16,
       "release_sec": 0.17,
-      "sustain_level": 0.87
+      "sustain_level": 0.87,
+      "soft_attack_ms": 18
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +18,26 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 23,
+        "harmonic": 2,
+        "velocity_sensitivity": 9
+      },
+      {
+        "waveform": "Sine",
+        "level": 14,
+        "harmonic": 3,
+        "velocity_sensitivity": 30,
+        "key_track_db_per_octave": -1
+      },
+      {
+        "waveform": "Sine",
+        "level": 21,
+        "detune_cents": -5
       }
-    ]
+    ],
+    "body_resonance": 6
   }
 }

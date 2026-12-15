@@ -3,12 +3,13 @@
   "instrument": "pad",
   "name": "Soft pad",
   "settings": {
-    "amplitude": 0.5,
+    "amplitude": 0.693921,
     "env": {
       "attack_sec": 0.45,
       "decay_sec": 0.5,
       "release_sec": 1.1,
-      "sustain_level": 0.75
+      "sustain_level": 0.75,
+      "soft_attack_ms": 30
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -19,6 +20,19 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 22,
+        "detune_cents": 5
+      },
+      {
+        "waveform": "Sine",
+        "level": 13,
+        "harmonic": 2,
+        "damping": 0.2,
+        "velocity_sensitivity": 59,
+        "key_track_db_per_octave": -0.8
       }
     ]
   }

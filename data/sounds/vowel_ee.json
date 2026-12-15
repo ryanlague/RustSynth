@@ -1,0 +1,67 @@
+{
+  "name": "Vowel Ee",
+  "settings": {
+    "amplitude": 0.46,
+    "env": {
+      "attack_sec": 0.021,
+      "decay_sec": 0.11,
+      "release_sec": 0.105,
+      "sustain_level": 0.83,
+      "soft_attack_ms": 9
+    },
+    "filter": {
+      "LowPass": 1950
+    },
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100,
+        "key_track_db_per_octave": -1
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 54,
+        "damping": 32
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 6
+      }
+    ],
+    "formants": {
+      "mix": 100,
+      "bands": [
+        {
+          "frequency_hz": 285,
+          "bandwidth_hz": 90,
+          "level_db": 1
+        },
+        {
+          "frequency_hz": 2380,
+          "bandwidth_hz": 160,
+          "level_db": 9
+        },
+        {
+          "frequency_hz": 3030,
+          "bandwidth_hz": 175,
+          "level_db": 4
+        },
+        {
+          "frequency_hz": 3650,
+          "bandwidth_hz": 190,
+          "level_db": -8
+        },
+        {
+          "frequency_hz": 4550,
+          "bandwidth_hz": 240,
+          "level_db": -15
+        }
+      ]
+    },
+    "oscillator_mix": {
+      "gain": 1.65
+    }
+  }
+}

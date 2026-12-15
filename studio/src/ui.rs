@@ -183,6 +183,7 @@ struct SynthApp {
     mixer_path: String,
     confirm_new: bool,
     project_path: String,
+    song_choices: Option<Result<Vec<String>, String>>,
     project_message: String,
     project_error: bool,
 
@@ -227,6 +228,7 @@ impl SynthApp {
                     amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
                     filter: Default::default(),
                     body_resonance: 0,
+                    formants: None,
                     oscillators: waveform.into(),
                     octave_shift: 0,
                     mode: voice_mode,
@@ -241,6 +243,7 @@ impl SynthApp {
             mixer_path: format!("{}/default.json", mixers::DIRECTORY),
             confirm_new: false,
             project_path: songs::default_path("recording"),
+            song_choices: None,
             project_message: String::new(),
             project_error: false,
 
@@ -393,7 +396,13 @@ impl SynthApp {
         let song = songs::read(path).map_err(|e| format!("{path}: {e}"))?;
         self.install_project(song.clone(), None)?;
         self.editor.open(song, &self.synths, None)?;
-        self.page = Page::Edit(Tab::Song);
+        match self.page {
+            Page::Edit(tab) => self.editor.enter(tab),
+            Page::Main => self.editor.draft = None,
+            Page::Audio => unreachable!("Audio settings have no file actions"),
+        }
+        self.confirm_new = false;
+        self.project_path = path.to_owned();
         Ok(())
     }
 
@@ -1126,6 +1135,7 @@ impl SynthApp {
                                 self.open_files(operation);
                             }
                         }
+                        ui.add_enabled_ui(ready, |ui| self.song_picker(ui));
                     }
                 });
             });
@@ -1278,7 +1288,7 @@ impl SynthApp {
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.pending_load.is_some() {ui.disable();}
-            let restored = if let Page::Edit(tab) = self.page {self.editor.header(ui,tab,&self.project_path,self.audio_output.as_ref(),self.loop_status.sample_rate)}else{false};
+            let restored = if let Page::Edit(tab) = self.page {self.editor.header(ui,tab,self.audio_output.as_ref(),self.loop_status.sample_rate)}else{false};
             if self.editor.take_recovered(){self.project_path=songs::default_path("recovered");}
             egui::ScrollArea::vertical()
                 .id_salt(match self.page { Page::Audio => "audio_page", Page::Main=>"main_controls",Page::Edit(t)=>t.title() })
@@ -1875,6 +1885,70 @@ mod tests {
     }
 
     #[test]
+    fn header_switches_songs_in_place_and_confirms_pending_edits() {
+        let (sender, rx) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(44100),
+            Adsr::default(),
+        );
+        let mut engine = crate::live_engine::LiveEngine::new(
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            44100,
+            app.loop_monitor.clone(),
+        );
+        let mut pump = |app: &mut SynthApp| {
+            for event in rx.try_iter() {
+                engine.handle(event);
+            }
+            engine.publish_status();
+            app.poll_project();
+        };
+        app.start(Some((
+            songs::default_path("fur_elise"),
+            songs::get("fur_elise").unwrap(),
+        )))
+        .unwrap();
+        pump(&mut app);
+        let ctx = egui::Context::default();
+        ctx.style_mut(|s| s.animation_time = 0.);
+        let press = |app: &mut SynthApp, label: &str| {
+            draw(app, &ctx, vec![]);
+            let pos = text_position(&draw(app, &ctx, vec![]), label);
+            draw(app, &ctx, vec![Event::PointerMoved(pos)]);
+            click(app, &ctx, pos);
+        };
+        press(&mut app, "Edit Lead");
+        press(&mut app, "+ Oscillator");
+        assert!(app.editor.character_changed());
+        let character = app.editor.instruments();
+        press(&mut app, "Song · fur_elise");
+        press(&mut app, "hey_jude");
+        assert!(app.pending_load.is_some(), "{}", app.project_message);
+        pump(&mut app);
+        assert!(app.page == Page::Edit(Tab::Sound));
+        assert_eq!(app.editor.instruments(), character);
+        assert_eq!(app.project_path, songs::default_path("hey_jude"));
+        assert_eq!(app.loop_settings, songs::get("hey_jude").unwrap().settings);
+        app.editor.dirty = true;
+        press(&mut app, "Song · hey_jude");
+        press(&mut app, "dammit");
+        press(&mut app, "Cancel");
+        assert!(app.file_dialog.is_none() && app.pending_load.is_none());
+        assert_eq!(app.project_path, songs::default_path("hey_jude"));
+        app.return_to_mixer(false).unwrap();
+        press(&mut app, "Song · hey_jude");
+        press(&mut app, "dammit");
+        press(&mut app, "Switch song");
+        pump(&mut app);
+        assert!(app.page == Page::Main && app.editor.draft.is_none());
+        assert_eq!(app.project_path, songs::default_path("dammit"));
+    }
+
+    #[test]
     fn startup_opens_the_named_song_on_the_character_and_drills_into_its_sounds() {
         let (sender, rx) = mpsc::channel();
         let mut app = SynthApp::new(
@@ -1913,6 +1987,12 @@ mod tests {
         press(&mut app, "Edit Bass");
         assert!(app.page == Page::Edit(Tab::Sound));
         let original = app.editor.instruments();
+        assert_eq!(
+            original,
+            rust_synth_engine::storage::characters::get("Nightingale")
+                .unwrap()
+                .instruments
+        );
         press(&mut app, "S");
         press(&mut app, "Clear S/M");
         press(&mut app, "M");
@@ -2695,7 +2775,7 @@ mod tests {
         text_position(&output, "Save mixer profile");
         assert!(!output.shapes.iter().any(|s|matches!(&s.shape, egui::Shape::Text(t) if matches!(t.galley.job.text.as_str(),"Load mixer profile"|"Save song"))));
 
-        assert_eq!(app.project_path, "data/songs/recording.json");
+        assert_eq!(app.project_path, songs::default_path("recording"));
         assert!(receiver.try_recv().is_err());
         draw(&mut app, &ctx, vec![key(Key::Escape, true)]);
         assert!(app.file_dialog.is_none());

@@ -147,6 +147,14 @@ fn parameters(ui: &mut egui::Ui, patch: &mut SynthSettings, saved: &SynthSetting
         &mut patch.body_resonance,
         saved.body_resonance,
     );
+    if patch.formants != saved.formants
+        && ui
+            .small_button(egui::RichText::new("Formants").color(theme::DYNAMICS))
+            .on_hover_text("Double-click to restore the saved consonant, mix and five bands.")
+            .double_clicked()
+    {
+        patch.formants = saved.formants;
+    }
     chip(ui, "Octave", &mut patch.octave_shift, saved.octave_shift);
     chip(ui, "Voice mode", &mut patch.mode, saved.mode);
     if patch.env != saved.env {
@@ -154,6 +162,36 @@ fn parameters(ui: &mut egui::Ui, patch: &mut SynthSettings, saved: &SynthSetting
     }
     let mix = &mut patch.oscillators.mix;
     let old = saved.oscillators.mix;
+    chip(
+        ui,
+        "Vibrato",
+        &mut mix.pitch.vibrato_cents,
+        old.pitch.vibrato_cents,
+    );
+    chip(
+        ui,
+        "Vibrato rate",
+        &mut mix.pitch.rate_hz,
+        old.pitch.rate_hz,
+    );
+    chip(
+        ui,
+        "Vibrato delay",
+        &mut mix.pitch.delay_ms,
+        old.pitch.delay_ms,
+    );
+    chip(
+        ui,
+        "Scoop",
+        &mut mix.pitch.scoop_cents,
+        old.pitch.scoop_cents,
+    );
+    chip(
+        ui,
+        "Scoop duration",
+        &mut mix.pitch.scoop_ms,
+        old.pitch.scoop_ms,
+    );
     chip(ui, "Gain", &mut mix.gain, old.gain);
     chip(ui, "Fade", &mut mix.decay, old.decay);
     chip(ui, "Treble", &mut mix.decay_per_khz, old.decay_per_khz);

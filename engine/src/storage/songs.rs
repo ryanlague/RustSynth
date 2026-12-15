@@ -28,7 +28,11 @@ pub fn adjacent(current: &str, forward: bool) -> Result<String, String> {
 }
 
 pub fn default_path(name: &str) -> String {
-    format!("{}/{name}{}", DIRECTORY, config::PROJECT_FILE_SUFFIX)
+    format!(
+        "{}/{name}{}",
+        file_system::directory(DIRECTORY).display(),
+        config::PROJECT_FILE_SUFFIX
+    )
 }
 
 pub fn read(path: &str) -> Result<Song, String> {

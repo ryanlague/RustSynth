@@ -1,12 +1,13 @@
 {
   "name": "Mellow harmony",
   "settings": {
-    "amplitude": 0.28117066259517454,
+    "amplitude": 0.299561,
     "env": {
       "attack_sec": 0.045,
       "decay_sec": 0.22,
       "release_sec": 0.26,
-      "sustain_level": 0.52
+      "sustain_level": 0.52,
+      "soft_attack_ms": 14
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +18,16 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 9,
+        "harmonic": 2,
+        "damping": 0.55,
+        "velocity_sensitivity": 76,
+        "key_track_db_per_octave": -1
       }
-    ]
+    ],
+    "body_resonance": 4
   }
 }

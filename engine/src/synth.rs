@@ -1,6 +1,10 @@
-mod body;
+mod articulation;
+mod resonance;
 use crate::oscillator::{LayerTap, OscillatorBank};
 use crate::{envelope::Adsr, note::Note, voice::Voice, waveform::Waveform};
+pub use articulation::{Articulation, Consonant};
+pub(crate) use articulation::{Onset, OnsetSettings, VoiceSample};
+pub use resonance::{Formant, Formants};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum VoiceMode {
@@ -87,8 +91,8 @@ struct RetriggerFade {
     outgoing: Voice,
     remaining: u32,
     length: u32,
-    last_mix: f64,
-    interrupted: Option<f64>,
+    last_mix: VoiceSample,
+    interrupted: Option<VoiceSample>,
 }
 
 impl RetriggerFade {
@@ -99,7 +103,7 @@ impl RetriggerFade {
             outgoing: Voice::new(bank),
             remaining: 0,
             length: 0,
-            last_mix: 0.0,
+            last_mix: VoiceSample::default(),
             interrupted: None,
         }
     }
@@ -121,21 +125,29 @@ impl RetriggerFade {
         self.remaining = self.length;
     }
 
-    fn blend(&mut self, voice: &mut Voice, sample_rate: u32, tap: &mut impl LayerTap) -> f64 {
+    fn blend(
+        &mut self,
+        voice: &mut Voice,
+        sample_rate: u32,
+        tap: &mut impl LayerTap,
+        settings: Option<&OnsetSettings>,
+    ) -> VoiceSample {
         let weight = f64::from(self.remaining) / f64::from(self.length);
-        let incoming = voice.render(sample_rate, 1. - weight, tap);
+        let incoming = voice.render(sample_rate, 1. - weight, tap, settings);
         self.remaining -= 1;
         let outgoing = self
             .interrupted
-            .unwrap_or_else(|| self.outgoing.render(sample_rate, weight, tap));
-        self.last_mix = outgoing * weight + incoming * (1.0 - weight);
+            .unwrap_or_else(|| self.outgoing.render(sample_rate, weight, tap, settings));
+        self.last_mix = outgoing.blend(incoming, weight);
         self.last_mix
     }
 }
 
 pub struct Synth {
     tone: Tone,
-    body: body::Body,
+    body: resonance::Body,
+    formants: resonance::Vowels,
+    onset: Option<OnsetSettings>,
     fade: RetriggerFade,
     voices: Vec<Voice>,
     next_voice: usize,
@@ -160,7 +172,9 @@ impl Synth {
 
         Self {
             tone: Tone::default(),
-            body: body::Body::default(),
+            body: Default::default(),
+            formants: Default::default(),
+            onset: None,
             fade: RetriggerFade::new(bank),
             voices,
             next_voice: 0,
@@ -176,7 +190,9 @@ impl Synth {
         }
     }
 
-    pub fn set_tone(&mut self, filter: ToneFilter, body_resonance: u8) {
+    pub fn set_tone(&mut self, filter: ToneFilter, body_resonance: u8, formants: Option<Formants>) {
+        self.onset = formants.and_then(OnsetSettings::from_formants);
+        self.formants.set_formants(formants);
         self.body.set_amount(body_resonance);
         self.set_filter(filter);
     }
@@ -208,6 +224,11 @@ impl Synth {
         {
             self.tone.low = 0.;
             self.body.reset();
+            self.formants.reset();
+            self.fade.remaining = 0;
+            for voice in &mut self.voices {
+                voice.reset_onset();
+            }
         }
         self.sound.oscillators = bank;
         for voice in &mut self.voices {
@@ -260,6 +281,7 @@ impl Synth {
 
     pub fn is_active(&self) -> bool {
         self.body.is_active()
+            || self.formants.is_active()
             || self.fade.remaining > 0
             || self.voices.iter().any(|voice| voice.active)
     }
@@ -535,16 +557,18 @@ impl Synth {
             return 0.0;
         }
         let (first, rest) = self.voices.split_first_mut().expect("at least one voice");
+        let settings = self.onset.as_ref();
         let mut mixed_sample = if self.fade.remaining > 0 {
-            self.fade.blend(first, sample_rate, tap)
+            self.fade.blend(first, sample_rate, tap, settings)
         } else {
-            first.render(sample_rate, 1., tap)
+            first.render(sample_rate, 1., tap, settings)
         };
         for voice in rest {
-            mixed_sample += voice.render(sample_rate, 1., tap);
+            mixed_sample.add(voice.render(sample_rate, 1., tap, settings));
         }
-        let filtered = self.tone.process(mixed_sample, sample_rate);
-        self.body.process(filtered, sample_rate)
+        let filtered = self.tone.process(mixed_sample.source, sample_rate);
+        let shaped = self.formants.process(filtered, sample_rate);
+        self.body.process(shaped + mixed_sample.onset, sample_rate)
     }
 
     pub fn lowest_oscillator(&self) -> Option<(f64, f64)> {

@@ -145,10 +145,11 @@ impl OscillatorMixer {
         tap: &mut T,
     ) -> f64 {
         let frequency = self.frequency;
+        let pitch = self.bank.mix.pitch.ratio(time);
         let mut mix = 0.;
         let mut layers = [0.; MAX_OSCILLATORS];
         for (i, layer) in self.active_mut().iter_mut().enumerate() {
-            let sample = layer.sample(time, rate, error);
+            let sample = layer.sample(time, rate, error, pitch);
             mix += sample;
             if T::ENABLED {
                 layers[i] = sample;
@@ -257,11 +258,15 @@ impl Oscillator {
         (self.hz > 0. && self.gain > 0. && self.is_periodic()).then_some((self.hz, self.phase))
     }
 
-    fn sample(&mut self, time: f64, rate: u32, error: &mut Option<AudioError>) -> f64 {
+    fn sample(&mut self, time: f64, rate: u32, error: &mut Option<AudioError>, pitch: f64) -> f64 {
         if self.gain == 0. {
             return 0.;
         }
-        let hz = self.hz;
+        let hz = if pitch != 1. && self.is_periodic() {
+            self.hz * pitch
+        } else {
+            self.hz
+        };
         // Transposed partials outside the playable range must not alias.
         if self.waveform != Waveform::WhiteNoise && (hz <= 0. || hz >= f64::from(rate) * 0.5) {
             return 0.;
@@ -287,6 +292,28 @@ impl Oscillator {
 mod tests {
     use super::*;
     use crate::presets::InstrumentKind;
+
+    #[test]
+    fn pitch_motion_moves_the_whole_harmonic_stack_without_retuning_the_bank() {
+        let mut bank = OscillatorBank::from(Waveform::Sine);
+        bank.add(OscillatorSettings {
+            harmonic: 2,
+            ..Default::default()
+        })
+        .unwrap();
+        bank.mix.pitch.scoop_cents = 100;
+        let mut mixer = OscillatorMixer::new(bank);
+        mixer.set_frequency(440.);
+        mixer.sample(0., 48000, &mut None);
+        let step = std::f64::consts::TAU * 440. / 48000.;
+        let start = step * 2_f64.powf(-100. / 1200.);
+        for (i, osc) in mixer.layers[..2].iter().enumerate() {
+            assert!((osc.phase - start * (i + 1) as f64).abs() < 1e-12);
+        }
+        mixer.sample(0.1, 48000, &mut None);
+        assert!((mixer.layers[0].phase - start - step).abs() < 1e-12);
+        assert_eq!(mixer.frequency, 440.);
+    }
 
     #[test]
     fn piano_crossfades_unisons_without_changing_the_harmonic_balance() {

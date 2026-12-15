@@ -1,0 +1,67 @@
+{
+  "name": "Vowel Ah",
+  "settings": {
+    "amplitude": 0.88,
+    "env": {
+      "attack_sec": 0.021,
+      "decay_sec": 0.11,
+      "release_sec": 0.105,
+      "sustain_level": 0.83,
+      "soft_attack_ms": 9
+    },
+    "filter": {
+      "LowPass": 1900
+    },
+    "mode": "Polyphonic",
+    "octave_shift": -1,
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100,
+        "key_track_db_per_octave": -2.5
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 85,
+        "damping": 32
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 6
+      }
+    ],
+    "formants": {
+      "mix": 100,
+      "bands": [
+        {
+          "frequency_hz": 735,
+          "bandwidth_hz": 105,
+          "level_db": 2
+        },
+        {
+          "frequency_hz": 1190,
+          "bandwidth_hz": 135,
+          "level_db": 4
+        },
+        {
+          "frequency_hz": 2650,
+          "bandwidth_hz": 165,
+          "level_db": -3
+        },
+        {
+          "frequency_hz": 3350,
+          "bandwidth_hz": 190,
+          "level_db": -8
+        },
+        {
+          "frequency_hz": 4450,
+          "bandwidth_hz": 210,
+          "level_db": -16
+        }
+      ]
+    },
+    "oscillator_mix": {
+      "gain": 1.65
+    }
+  }
+}

@@ -1,12 +1,13 @@
 {
   "name": "Strings bass",
   "settings": {
-    "amplitude": 0.28117066259517454,
+    "amplitude": 0.337999,
     "env": {
       "attack_sec": 0.045,
       "decay_sec": 0.24,
       "release_sec": 0.21,
-      "sustain_level": 0.64
+      "sustain_level": 0.64,
+      "soft_attack_ms": 12
     },
     "filter": "Off",
     "mode": "Monophonic",
@@ -17,7 +18,21 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Triangle",
+        "level": 26,
+        "detune_cents": -3
+      },
+      {
+        "waveform": "Triangle",
+        "level": 12,
+        "harmonic": 2,
+        "damping": 1,
+        "velocity_sensitivity": 67,
+        "key_track_db_per_octave": -1
       }
-    ]
+    ],
+    "body_resonance": 17
   }
 }

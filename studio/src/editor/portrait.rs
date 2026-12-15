@@ -22,6 +22,7 @@ pub(super) fn show(ui: &mut egui::Ui, profile: &Profile, size: f32) {
         7 => (rgb(50, 59, 75), rgb(255, 152, 37), ink),                // Oriole
         8 => (rgb(161, 124, 101), cream, rgb(99, 82, 76)),             // Thrush
         9 => (rgb(178, 147, 135), rgb(244, 120, 126), rgb(114, 89, 88)), // Linnet
+        10 => (rgb(141, 108, 165), rgb(255, 215, 172), rgb(82, 59, 113)), // Nightingale
         id => (
             egui::ecolor::Hsva::new((f32::from(id) * 0.618).fract(), 0.58, 0.9, 1.).into(),
             cream,

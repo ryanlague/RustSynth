@@ -1,12 +1,18 @@
 {
   "name": "Strings",
   "settings": {
-    "amplitude": 0.5,
+    "amplitude": 0.586489,
     "env": {
       "attack_sec": 0.008,
-      "decay_sec": 0.32,
+      "decay_sec": 0.15,
       "release_sec": 0.2,
-      "sustain_level": 0.12
+      "sustain_level": 0.12,
+      "soft_attack_ms": 12,
+      "second_decay": {
+        "enabled": true,
+        "start_level": 0.48,
+        "duration_sec": 0.42
+      }
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +23,28 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Triangle",
+        "level": 24,
+        "detune_cents": -6,
+        "velocity_sensitivity": 10
+      },
+      {
+        "waveform": "Triangle",
+        "level": 18,
+        "detune_cents": 7,
+        "velocity_sensitivity": 14
+      },
+      {
+        "waveform": "Sine",
+        "level": 14,
+        "harmonic": 2,
+        "damping": 1.5,
+        "velocity_sensitivity": 60,
+        "key_track_db_per_octave": -1
       }
-    ]
+    ],
+    "body_resonance": 15
   }
 }

@@ -30,14 +30,18 @@ impl Noise {
     }
 
     fn next_sample(&mut self) -> f64 {
-        // SplitMix64, mapped uniformly to [-1, 1).
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut bits = self.state;
-        bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        bits ^= bits >> 31;
-        (bits >> 11) as f64 * (2.0 / 9_007_199_254_740_992.0) - 1.0
+        white_noise(&mut self.state)
     }
+}
+
+pub(crate) fn white_noise(state: &mut u64) -> f64 {
+    // SplitMix64, mapped uniformly to [-1, 1).
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut bits = *state;
+    bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    bits ^= bits >> 31;
+    (bits >> 11) as f64 * (2.0 / 9_007_199_254_740_992.0) - 1.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

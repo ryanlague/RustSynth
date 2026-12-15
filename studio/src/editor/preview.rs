@@ -48,7 +48,7 @@ impl Preview {
     ) -> Self {
         let hz = Self::frequency(sound, pitch);
         let mut synth = Synth::new(1, sound.oscillators, sound.mode);
-        synth.set_tone(sound.filter, sound.body_resonance);
+        synth.set_tone(sound.filter, sound.body_resonance, sound.formants);
         let note = rust_synth_engine::note::Note {
             frequency: hz,
             start_sec: 0.0,
@@ -284,7 +284,7 @@ impl PreviewMix {
         {
             *gain = selected.amplitude;
             synth.set_oscillators(selected.oscillators);
-            synth.set_tone(selected.filter, selected.body_resonance);
+            synth.set_tone(selected.filter, selected.body_resonance, selected.formants);
             synth.set_preview_envelope(selected.env);
             synth.retune_preview_note(Preview::frequency(selected, *pitch), *rate);
         }
@@ -520,6 +520,11 @@ mod tests {
         let mut song = song();
         let mut mix = start(&song);
         let mut reference = start(&song);
+        // The exact amplitude ratio requires velocity-neutral harmonics.
+        let keys = crate::presets::InstrumentKind::Keys.preset().settings;
+        for preview in [&mut mix, &mut reference] {
+            preview.update_sounds(&[(song.tracks[0].instrument_id, keys)], keys);
+        }
         for _ in 0..1000 {
             mix.next();
             reference.next();

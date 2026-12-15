@@ -15,7 +15,11 @@ pub(super) struct CharacterDesigner {
 impl Default for CharacterDesigner {
     fn default() -> Self {
         Self {
-            profile: profiles::catalog()[0].clone(),
+            profile: profiles::catalog()
+                .iter()
+                .find(|profile| profile.name == "Nightingale")
+                .unwrap_or_else(|| &profiles::catalog()[0])
+                .clone(),
         }
     }
 }

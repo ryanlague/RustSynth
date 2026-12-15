@@ -1,0 +1,78 @@
+{
+  "name": "Syllable Moh",
+  "settings": {
+    "amplitude": 0.85,
+    "env": {
+      "attack_sec": 0.012,
+      "decay_sec": 0.11,
+      "release_sec": 0.105,
+      "sustain_level": 0.83,
+      "soft_attack_ms": 4
+    },
+    "filter": {
+      "LowPass": 1450
+    },
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100,
+        "key_track_db_per_octave": -2
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 20,
+        "damping": 32
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 6
+      }
+    ],
+    "formants": {
+      "mix": 100,
+      "bands": [
+        {
+          "frequency_hz": 515,
+          "bandwidth_hz": 95,
+          "level_db": 1
+        },
+        {
+          "frequency_hz": 945,
+          "bandwidth_hz": 115,
+          "level_db": 0
+        },
+        {
+          "frequency_hz": 2550,
+          "bandwidth_hz": 165,
+          "level_db": -11
+        },
+        {
+          "frequency_hz": 3340,
+          "bandwidth_hz": 210,
+          "level_db": -17
+        },
+        {
+          "frequency_hz": 4400,
+          "bandwidth_hz": 235,
+          "level_db": -22
+        }
+      ],
+      "articulation": {
+        "consonant": "M",
+        "transition_ms": 92
+      }
+    },
+    "oscillator_mix": {
+      "gain": 1.12,
+      "pitch": {
+        "vibrato_cents": 9,
+        "rate_hz": 4.9,
+        "delay_ms": 145,
+        "scoop_cents": 15,
+        "scoop_ms": 70
+      }
+    }
+  }
+}

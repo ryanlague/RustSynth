@@ -1,12 +1,13 @@
 {
   "name": "Strings pad",
   "settings": {
-    "amplitude": 0.22334179607548157,
+    "amplitude": 0.367748,
     "env": {
       "attack_sec": 0.18,
       "decay_sec": 0.36,
       "release_sec": 0.52,
-      "sustain_level": 0.52
+      "sustain_level": 0.52,
+      "soft_attack_ms": 32
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +18,27 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Triangle",
+        "level": 29,
+        "detune_cents": -7
+      },
+      {
+        "waveform": "Triangle",
+        "level": 21,
+        "detune_cents": 6,
+        "velocity_sensitivity": 10
+      },
+      {
+        "waveform": "Triangle",
+        "level": 12,
+        "harmonic": 2,
+        "damping": 0.2,
+        "velocity_sensitivity": 60,
+        "key_track_db_per_octave": -1
       }
-    ]
+    ],
+    "body_resonance": 10
   }
 }

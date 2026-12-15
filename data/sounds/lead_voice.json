@@ -1,14 +1,15 @@
 {
-  "description": "A clear sustained melody voice.",
+  "description": "A clear triangle melody with stronger upper harmonics on accented notes.",
   "instrument": "lead_voice",
   "name": "Lead voice",
   "settings": {
-    "amplitude": 0.5,
+    "amplitude": 0.630587,
     "env": {
       "attack_sec": 0.001,
       "decay_sec": 0.22,
       "release_sec": 0.2,
-      "sustain_level": 0.49
+      "sustain_level": 0.49,
+      "soft_attack_ms": 9
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -19,6 +20,22 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 21,
+        "harmonic": 2,
+        "damping": 0.5,
+        "velocity_sensitivity": 43,
+        "key_track_db_per_octave": -0.75
+      },
+      {
+        "waveform": "Sine",
+        "level": 10,
+        "harmonic": 3,
+        "damping": 1,
+        "velocity_sensitivity": 68,
+        "key_track_db_per_octave": -1
       }
     ]
   }

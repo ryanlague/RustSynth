@@ -238,10 +238,7 @@ impl Editor {
         if !self.initialized {
             self.initialized = true;
             match storage::bands::find(storage::bands::DIRECTORY, "default") {
-                Ok(Some(lineup)) => {
-                    self.band.set_lineup(lineup);
-                    self.character.profile = self.band.selected().clone();
-                }
+                Ok(Some(lineup)) => self.band.set_lineup(lineup),
                 Ok(None) => {}
                 Err(e) => self.error = e,
             }

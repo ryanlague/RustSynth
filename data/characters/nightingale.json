@@ -1,0 +1,20 @@
+{
+  "id": 10,
+  "name": "Nightingale",
+  "family": "Voices",
+  "instruments": {
+    "lead": {
+      "preset": "Syllable Da",
+      "mode": "Monophonic"
+    },
+    "chordal": {
+      "preset": "Syllable Moh",
+      "mode": "Polyphonic"
+    },
+    "bass": {
+      "preset": "Syllable Boo",
+      "mode": "Monophonic"
+    },
+    "drums": "soft"
+  }
+}

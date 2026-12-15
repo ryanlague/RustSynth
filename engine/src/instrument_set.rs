@@ -356,6 +356,7 @@ mod tests {
         for (pitch, duration_ms) in [(60, 250), (64, 500), (57, 750), (67, 1000)] {
             let mut synth = crate::synth::Synth::new(1, sound.oscillators, sound.mode);
             synth.set_envelope(sound.env);
+            synth.set_tone(sound.filter, sound.body_resonance, sound.formants);
             let octaves = f64::from(pitch - 69) / 12.0 + f64::from(sound.octave_shift);
             synth.note_on(1, 440.0 * 2.0_f64.powf(octaves), sound.amplitude, 1.0, rate);
             let mut low = 0.0;

@@ -1,0 +1,78 @@
+{
+  "name": "Syllable Boo",
+  "settings": {
+    "amplitude": 0.6,
+    "env": {
+      "attack_sec": 0.006,
+      "decay_sec": 0.11,
+      "release_sec": 0.105,
+      "sustain_level": 0.83,
+      "soft_attack_ms": 4
+    },
+    "filter": {
+      "LowPass": 1100
+    },
+    "mode": "Polyphonic",
+    "octave_shift": 0,
+    "oscillators": [
+      {
+        "waveform": "Sawtooth",
+        "level": 100,
+        "key_track_db_per_octave": -1
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 60,
+        "damping": 32
+      },
+      {
+        "waveform": "WhiteNoise",
+        "level": 6
+      }
+    ],
+    "formants": {
+      "mix": 100,
+      "bands": [
+        {
+          "frequency_hz": 305,
+          "bandwidth_hz": 75,
+          "level_db": 1
+        },
+        {
+          "frequency_hz": 690,
+          "bandwidth_hz": 90,
+          "level_db": -6
+        },
+        {
+          "frequency_hz": 2400,
+          "bandwidth_hz": 140,
+          "level_db": -18
+        },
+        {
+          "frequency_hz": 3200,
+          "bandwidth_hz": 180,
+          "level_db": -23
+        },
+        {
+          "frequency_hz": 4300,
+          "bandwidth_hz": 205,
+          "level_db": -28
+        }
+      ],
+      "articulation": {
+        "consonant": "B",
+        "transition_ms": 65
+      }
+    },
+    "oscillator_mix": {
+      "gain": 1.65,
+      "pitch": {
+        "vibrato_cents": 6,
+        "rate_hz": 4.6,
+        "delay_ms": 155,
+        "scoop_cents": 22,
+        "scoop_ms": 52
+      }
+    }
+  }
+}

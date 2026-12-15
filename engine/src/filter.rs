@@ -28,13 +28,19 @@ impl BandPass {
         Ok(())
     }
 
-    /// Fixed body mode. Omit modes too close to or above Nyquist.
+    /// Omit resonances too close to or above Nyquist.
     pub(crate) fn resonance(hz: f64, bandwidth: f64, rate: u32) -> Self {
         let mut mode = Self::default();
-        if hz < f64::from(rate) * 0.45 {
-            mode.configure(hz, rate, hz / bandwidth);
-        }
+        mode.retune(hz, bandwidth, rate);
         mode
+    }
+
+    pub(crate) fn retune(&mut self, hz: f64, bandwidth: f64, rate: u32) {
+        if hz < f64::from(rate) * 0.45 {
+            self.configure(hz, rate, hz / bandwidth);
+        } else {
+            *self = Self::default();
+        }
     }
 
     fn configure(&mut self, frequency: f64, rate: u32, q: f64) {

@@ -1,12 +1,13 @@
 {
   "name": "Strings lead",
   "settings": {
-    "amplitude": 0.22334179607548157,
+    "amplitude": 0.320107,
     "env": {
       "attack_sec": 0.075,
       "decay_sec": 0.22,
       "release_sec": 0.28,
-      "sustain_level": 0.72
+      "sustain_level": 0.72,
+      "soft_attack_ms": 17
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +18,30 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Triangle",
+        "level": 21,
+        "detune_cents": 5,
+        "velocity_sensitivity": 10
+      },
+      {
+        "waveform": "Triangle",
+        "level": 14,
+        "harmonic": 2,
+        "damping": 0.3,
+        "velocity_sensitivity": 63,
+        "key_track_db_per_octave": -1
+      },
+      {
+        "waveform": "Triangle",
+        "level": 8,
+        "harmonic": 3,
+        "damping": 0.7,
+        "velocity_sensitivity": 85,
+        "key_track_db_per_octave": -1.25
       }
-    ]
+    ],
+    "body_resonance": 13
   }
 }

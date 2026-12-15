@@ -50,18 +50,21 @@ cargo run --release -p studio -- --song fur_elise
 ```
 
 `--song` takes the same bare song ID as the conductor. Playback starts stopped.
-Load a character, then use **Edit Lead**, **Edit Chords**, **Edit Bass** or
+Studio opens on **Nightingale** independently of the saved band lineup.
+Press **Preview song** to hear the syllables, or use **Edit Lead**, **Edit Chords**, **Edit Bass** or
 **Edit kit** to work on one part. Click **Character Designer** to return.
-**Preview song** plays the arrangement with this character. **Use on Player**
-copies the character into the selected band slot for ensemble testing.
+**Use on Player** copies the character into the selected band slot for ensemble testing.
 
 **Save** and **Load** target the current tool. A character owns its edited
 pitched sounds and references a named drum kit. Save the kit first, then
 save the character. Use a new name to keep an existing shared kit intact.
 Saving from Sound Designer also makes the current sound reusable on its own.
 
-**Edit song** opens Song Editor. Use **Load** → **Browse songs** to switch
-songs or **New song** → **Start blank song** to start with a piano track.
+The **Song** dropdown beside **Save** and **Load** switches songs without
+leaving your tab or replacing your character. It lists files in `data/songs/`.
+Switching stops playback. Studio asks before replacing pending song edits or a
+live mixer session. Use **Edit song** → **Load** to enter another file path.
+Choose **New song** → **Start blank song** in Song Editor to start with a piano track.
 Use **Track** to select a part or **+ Add track** to create one.
 Edit **Track name** and **Type** directly. Type sets the instrument family
 and supplies the default sound role. An explicit Lead, Chords or Bass choice
@@ -434,6 +437,7 @@ character ID, and each device looks up the character’s defaults locally.
 | Oriole | `Mellow lead` | `Strings` | `Mellow bass` | `soft` | `voices` |
 | Thrush | `Mellow lead` | `Strings` | `Mellow bass` | `soft` | `strings` |
 | Linnet | `Acoustic piano` | `Acoustic piano` | `Acoustic piano (custom)` | `acoustic` | `keys` |
+| Nightingale | `Syllable Da` | `Syllable Moh` | `Syllable Boo` | `soft` | `voices` |
 
 ### Play Für Elise
 
@@ -606,18 +610,26 @@ Choose the instrument from **Instrument** on the synth card. Song Editor lets yo
 | --- | --- |
 | Sine keys | Clean sustained sine tone |
 | Acoustic piano | Struck strings with a bright attack and a fading, slightly detuned resonance |
-| Pluck | Short triangle pluck |
-| Soft pad | Slow attack and long release |
+| Pluck | Short triangle pluck with a velocity-sensitive attack |
+| Soft pad | Slowly swelling detuned layers with a long release |
 | Bass | Monophonic sawtooth for bass lines |
 | Lead | Square-wave legato lead |
 | Kick | Low sine hit with a fast downward pitch sweep |
 | Hi-hat | Very short white-noise hit |
 | Snare | Longer white-noise burst |
 | Noise tom | Percussive filtered noise that follows the played key |
-| Guitar | Picked triangle tone |
+| Guitar | Pick transient, fading upper harmonics and a resonant body |
 | Lead voice | Clear sustained triangle melody |
 | Harmony voice | Softer supporting triangle tone |
 | Ooh voice | Rounded backing voice with a gradual onset |
+
+The character sound library also includes these families of layered sounds.
+
+- **Marimba** emphasizes the strike with quick upper partials and a longer wooden tone.
+- **Music box** pairs a detuned fundamental with short metallic overtones.
+- **Strings** blends slightly detuned layers. The bass keeps a centered low end.
+- **Reed organ** adds sustained octave and upper-register tones.
+- **Mellow** keeps the fundamental prominent and adds brightness on stronger strikes.
 
 Presets update that card’s waveform, ADSR, voice mode, and octave shift in one audio
 command. Linked tracks share the change, while other synths and the transport
@@ -708,6 +720,33 @@ Try the **Velocity** slider under **Level & audition** at 40 and 127,
 then press **Sound** at each setting to compare the tone.
 
 All oscillators share the note envelope, voice mode and synth filter.
+
+In **Vocal articulation**, choose **+ Add formants** if needed. The four
+vowel buttons change only the five resonance bands. They preserve the
+oscillators, pitch, octave, envelope, mix and consonant. **Custom** opens
+the band editor. The syllable label follows the bands stored in the sound.
+Try **Vowel Ah**, **Vowel Ee**, **Vowel Oh** or **Vowel Oo** in Sound Designer.
+Each combines a filtered sawtooth, a short breath and a quieter sustained noise layer.
+**Vowel Ah** plays an octave down to bring high melodies into a lower register.
+The five resonances are inspired by the
+[Csound vowel tables](https://csound.com/docs/manual/MiscFormants.html).
+Drag the center frequency, bandwidth or level of each band to shape the vowel.
+Choose **B** or **D** for a rounded or bright burst, **M** or **N** for a hum,
+**L** for a smooth start, **H** for breath or **T** for a sharper puff.
+**Transition** sets how quickly the first two resonances move into the vowel
+(20–150 ms). A short attack and a little noise help the burst come through.
+Each note in a chord has its own onset. Connected legato notes share one.
+Choose **None** for just the vowel. The sound stores these settings.
+
+Mix at 0% bypasses the bank while retaining edits. At 100% only the filtered
+sound passes through. **Remove** deletes the settings from the draft.
+
+In **Pitch**, set **Vibrato** depth in cents, rate in Hz and delay in ms.
+**Pitch scoop** sets how far below the note to start and how long the rise
+takes. 100 cents equals one semitone. Set either depth to zero to turn it off.
+These controls work without formants. Pitched layers move together and
+connected legato notes continue the same vibrato without a fresh scoop.
+
 **Body resonance** blends six damped resonances into the filtered voice mix.
 Each synth processes its voices together. Zero bypasses the effect. The piano
 starts at 24%. Higher settings can increase peak levels.

@@ -1,12 +1,13 @@
 {
   "name": "Mellow pad",
   "settings": {
-    "amplitude": 0.2654422221154942,
+    "amplitude": 0.364498,
     "env": {
       "attack_sec": 0.22,
       "decay_sec": 0.45,
       "release_sec": 0.72,
-      "sustain_level": 0.6
+      "sustain_level": 0.6,
+      "soft_attack_ms": 25
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +18,22 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 17,
+        "detune_cents": 4,
+        "velocity_sensitivity": 10
+      },
+      {
+        "waveform": "Sine",
+        "level": 12,
+        "harmonic": 2,
+        "damping": 0.3,
+        "velocity_sensitivity": 67,
+        "key_track_db_per_octave": -0.9
       }
-    ]
+    ],
+    "body_resonance": 5
   }
 }

@@ -3,12 +3,13 @@
   "instrument": "ooh_voice",
   "name": "Ooh voice",
   "settings": {
-    "amplitude": 0.5,
+    "amplitude": 0.612788,
     "env": {
       "attack_sec": 0.1,
       "decay_sec": 0.28,
       "release_sec": 0.35,
-      "sustain_level": 0.7
+      "sustain_level": 0.7,
+      "soft_attack_ms": 20
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -19,6 +20,19 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 16,
+        "harmonic": 2,
+        "damping": 0.1,
+        "velocity_sensitivity": 45,
+        "key_track_db_per_octave": -0.7
+      },
+      {
+        "waveform": "Sine",
+        "level": 12,
+        "detune_cents": -4
       }
     ]
   }

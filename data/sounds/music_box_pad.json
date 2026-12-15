@@ -1,12 +1,18 @@
 {
   "name": "Music box pad",
   "settings": {
-    "amplitude": 0.2505936168136361,
+    "amplitude": 0.312594,
     "env": {
       "attack_sec": 0.006,
-      "decay_sec": 0.92,
+      "decay_sec": 0.32,
       "release_sec": 0.42,
-      "sustain_level": 0.12
+      "sustain_level": 0.12,
+      "soft_attack_ms": 5,
+      "second_decay": {
+        "enabled": true,
+        "start_level": 0.55,
+        "duration_sec": 1.1
+      }
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +23,23 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 14,
+        "harmonic": 6,
+        "detune_cents": 58,
+        "damping": 3,
+        "velocity_sensitivity": 70,
+        "key_track_db_per_octave": -2
+      },
+      {
+        "waveform": "Sine",
+        "level": 14,
+        "detune_cents": 5,
+        "velocity_sensitivity": 12
       }
-    ]
+    ],
+    "body_resonance": 7
   }
 }

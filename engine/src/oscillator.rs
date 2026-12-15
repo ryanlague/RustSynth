@@ -1,5 +1,7 @@
 //! A fixed-capacity bank of independent oscillators sharing a voice envelope.
 mod patch;
+mod pitch;
+pub use pitch::PitchMotion;
 mod render;
 use crate::{
     config::{self, MAX_OSCILLATORS},
@@ -202,6 +204,8 @@ impl StringCount {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OscillatorMix {
+    #[serde(skip_serializing_if = "PitchMotion::is_default")]
+    pub pitch: PitchMotion,
     pub gain: f32,
     pub decay: f32,
     pub decay_per_khz: f32,
@@ -214,6 +218,7 @@ pub struct OscillatorMix {
 impl Default for OscillatorMix {
     fn default() -> Self {
         Self {
+            pitch: PitchMotion::default(),
             gain: 1.,
             decay: 0.,
             decay_per_khz: 0.,
@@ -228,6 +233,7 @@ impl OscillatorMix {
     pub const MAX_DECAY: f32 = 100.;
 
     fn validate(self) -> Result<(), String> {
+        self.pitch.validate()?;
         self.harmonic_stretch.validate()?;
         if let Some(strings) = self.string_count {
             strings.validate()?;

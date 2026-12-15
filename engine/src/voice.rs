@@ -2,12 +2,14 @@ use crate::{
     envelope::Adsr,
     note::Note,
     oscillator::{OscillatorBank, OscillatorMixer},
+    synth::{Onset, OnsetSettings, VoiceSample},
 };
 
 pub(crate) struct Voice {
     pub(crate) active: bool,
     amplitude: f64,
     oscillators: OscillatorMixer,
+    onset: Onset,
     elapsed_samples: usize,
     note_off_sec: f64,
     env: Adsr,
@@ -21,12 +23,17 @@ impl Voice {
             active: false,
             amplitude: 0.,
             oscillators: OscillatorMixer::new(bank.into()),
+            onset: Onset::default(),
             elapsed_samples: 0,
             note_off_sec: 0.0,
             strike_velocity: Default::default(),
             env: Adsr::new(0.0, 0.0, 1.0, 0.0),
             audio_error: None,
         }
+    }
+
+    pub(crate) fn reset_onset(&mut self) {
+        self.onset.reset();
     }
 
     pub(crate) fn has_started(&self) -> bool {
@@ -77,6 +84,7 @@ impl Voice {
         self.set_envelope(note.env);
 
         self.oscillators.reset();
+        self.onset.reset();
         self.elapsed_samples = 0;
         self.active = true;
     }
@@ -88,7 +96,7 @@ impl Voice {
 
     #[cfg(test)]
     pub(crate) fn next_sample(&mut self, sample_rate: u32) -> f64 {
-        self.render(sample_rate, 1., &mut ())
+        self.render(sample_rate, 1., &mut (), None).source
     }
 
     pub(crate) fn render(
@@ -96,21 +104,32 @@ impl Voice {
         sample_rate: u32,
         weight: f64,
         tap: &mut impl crate::oscillator::LayerTap,
-    ) -> f64 {
+        settings: Option<&OnsetSettings>,
+    ) -> VoiceSample {
         if !self.active {
-            return 0.;
+            return VoiceSample::default();
         }
         let time = self.elapsed_samples as f64 / f64::from(sample_rate);
         if time >= self.note_off_sec + self.env.release_sec() {
             self.active = false;
-            return 0.;
+            return VoiceSample::default();
         }
         let gain = self.amplitude * self.env.gain(time, self.note_off_sec);
         let sample =
             self.oscillators
                 .render(time, sample_rate, &mut self.audio_error, gain * weight, tap);
         self.elapsed_samples += 1;
-        sample * gain
+        let mut frame = if let Some(settings) = settings {
+            self.onset.render(sample, time, sample_rate, settings)
+        } else {
+            VoiceSample {
+                source: sample,
+                onset: 0.,
+            }
+        };
+        frame.source *= gain;
+        frame.onset *= gain;
+        frame
     }
 
     pub(crate) fn transition(&mut self, note: &Note, global_amplitude: f64, sample_rate: u32) {

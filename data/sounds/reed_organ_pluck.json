@@ -1,12 +1,13 @@
 {
   "name": "Reed organ pluck",
   "settings": {
-    "amplitude": 0.4456254690668728,
+    "amplitude": 0.670201,
     "env": {
       "attack_sec": 0.012,
       "decay_sec": 0.14,
       "release_sec": 0.08,
-      "sustain_level": 0.28
+      "sustain_level": 0.28,
+      "soft_attack_ms": 6
     },
     "filter": "Off",
     "mode": "Polyphonic",
@@ -17,7 +18,23 @@
         "level": 100,
         "octave": 0,
         "detune_cents": 0
+      },
+      {
+        "waveform": "Sine",
+        "level": 25,
+        "harmonic": 2,
+        "damping": 2,
+        "velocity_sensitivity": 25
+      },
+      {
+        "waveform": "Sine",
+        "level": 18,
+        "harmonic": 4,
+        "damping": 9,
+        "velocity_sensitivity": 85,
+        "key_track_db_per_octave": -1
       }
-    ]
+    ],
+    "body_resonance": 7
   }
 }

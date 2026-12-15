@@ -145,7 +145,9 @@ pub(crate) fn card(
                     ui.label("Octave shift");
                     ui.add(egui::DragValue::new(&mut synth.settings.octave_shift).range(config::MIN_OCTAVE_SHIFT..=config::MAX_OCTAVE_SHIFT).speed(0.1));
                 });
-                ui.add(egui::Slider::new(&mut synth.settings.amplitude,0.0..=config::MAX_SYNTH_AMPLITUDE).text("Amplitude").max_decimals(3));
+                // The display rounds to three places. Keep the preset's full precision until edited.
+                ui.add(egui::Slider::new(&mut synth.settings.amplitude, 0.0..=config::MAX_SYNTH_AMPLITUDE)
+                    .text("Amplitude").max_decimals(3).clamping(egui::SliderClamping::Edits));
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.colored_label(crate::theme::ENVELOPE,egui::RichText::new("Envelope").strong()).on_hover_text(envelope::HELP);
@@ -225,6 +227,7 @@ mod tests {
             amplitude: crate::config::LIVE_NOTE_AMPLITUDE,
             filter: Default::default(),
             body_resonance: 0,
+            formants: None,
             oscillators: Waveform::Sine.into(),
             mode: VoiceMode::Polyphonic,
             env: Adsr::default(),

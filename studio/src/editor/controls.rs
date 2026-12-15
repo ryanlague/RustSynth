@@ -5,7 +5,6 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         tab: Tab,
-        project_path: &str,
         output: Option<&AudioOutput>,
         rate: u32,
     ) -> bool {
@@ -89,10 +88,6 @@ impl Editor {
         } else {
             format!("Bar {bar}")
         };
-        let title = std::path::Path::new(project_path)
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy();
         ui.horizontal_wrapped(|ui| {
             let band = tab == Tab::Band;
             let label = if band {
@@ -121,11 +116,6 @@ impl Editor {
                 action = Action::Stop;
             }
             ui.separator();
-            ui.add_sized(
-                [100., 18.],
-                egui::Label::new(egui::RichText::new(title).strong()).truncate(),
-            )
-            .on_hover_text(project_path);
             ui.monospace(format!(
                 "{bpm:.1} BPM  {}/{}",
                 meter.numerator, meter.denominator

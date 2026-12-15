@@ -1,4 +1,4 @@
-//! The header actions operate only on the active tab's data.
+//! The song picker is global. Save and Load follow the active tab.
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,10 +42,24 @@ pub(super) struct FileDialog {
     page: Page,
     value: String,
     choices: Vec<String>,
+    confirm_switch: bool,
 }
 
 impl FileDialog {
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.confirm_switch {
+            ui.heading(format!("Switch to {}?", song_title(&self.value)));
+            ui.label("Switching songs replaces the current session. Unsaved song edits, recordings and session sounds will be lost. Your character stays open.");
+            return ui
+                .horizontal(|ui| {
+                    let switch = ui.button("Switch song").clicked();
+                    if ui.button("Cancel").clicked() {
+                        ui.close();
+                    }
+                    switch
+                })
+                .inner;
+        }
         let mut title = format!("{} {}", self.operation.label(), self.page.item());
         ui.heading(match self.page {
             Page::Main => "Mixer profile",
@@ -72,7 +86,12 @@ impl FileDialog {
                         ui.weak("No files found");
                     }
                     for name in &self.choices {
-                        ui.selectable_value(&mut self.value, format!("{dir}/{name}{suffix}"), name);
+                        let path = if self.page == Page::Main {
+                            format!("{dir}/{name}{suffix}")
+                        } else {
+                            songs::default_path(name)
+                        };
+                        ui.selectable_value(&mut self.value, path, name);
                     }
                 });
             ui.label("File path");
@@ -157,7 +176,75 @@ impl FileDialog {
     }
 }
 
+fn song_title(path: &str) -> std::borrow::Cow<'_, str> {
+    std::path::Path::new(path)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+}
+
 impl SynthApp {
+    pub(super) fn song_picker(&mut self, ui: &mut egui::Ui) {
+        let mut choice = None;
+        let response = egui::ComboBox::from_id_salt("studio_song")
+            .width(ui.available_width().min(190.))
+            .truncate()
+            .selected_text(format!("Song · {}", song_title(&self.project_path)))
+            .show_ui(ui, |ui| {
+                // Read the directory once per opening, including newly saved songs.
+                match self.song_choices.get_or_insert_with(songs::file_names) {
+                    Err(error) => {
+                        ui.colored_label(ui.visuals().error_fg_color, error.as_str());
+                    }
+                    Ok(names) if names.is_empty() => {
+                        ui.weak("No songs found");
+                    }
+                    Ok(names) => {
+                        let current = song_title(&self.project_path);
+                        for name in names.iter() {
+                            if ui
+                                .selectable_label(current == name.as_str(), name)
+                                .clicked()
+                            {
+                                choice = Some(songs::default_path(name));
+                                ui.close();
+                            }
+                        }
+                    }
+                }
+            });
+        response.response.on_hover_text(&self.project_path);
+        if response.inner.is_none() {
+            self.song_choices = None;
+        }
+        if let Some(path) = choice {
+            self.switch_song(path);
+        }
+    }
+
+    fn switch_song(&mut self, path: String) {
+        self.release_all();
+        self.project_message.clear();
+        self.project_error = false;
+        // The live mixer may have new recordings outside the editor's draft.
+        if self.page == Page::Main
+            || self.editor.song_changed()
+            || self.editor.dirty
+            || path == self.project_path
+        {
+            self.file_dialog = Some(FileDialog {
+                operation: Operation::Load,
+                page: Page::Edit(Tab::Song),
+                value: path,
+                choices: Vec::new(),
+                confirm_switch: true,
+            });
+        } else if let Err(error) = self.load_project(&path) {
+            self.project_error = true;
+            self.project_message = format!("Load failed: {error}");
+        }
+    }
+
     pub(super) fn open_files(&mut self, operation: Operation) {
         self.open_page_files(operation, self.page);
     }
@@ -193,6 +280,7 @@ impl SynthApp {
                     operation,
                     page,
                     choices,
+                    confirm_switch: false,
                     value,
                 });
             }
@@ -223,7 +311,9 @@ impl SynthApp {
         }
         match dialog.page {
             Page::Main => self.mixer_path = value.into(),
-            Page::Edit(Tab::Song) => self.project_path = value.into(),
+            Page::Edit(Tab::Song) if dialog.operation == Operation::Save => {
+                self.project_path = value.into()
+            }
             _ => {}
         }
         if self.pending_load.is_none() {
