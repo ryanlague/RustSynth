@@ -3,7 +3,7 @@ use super::*;
 use rust_synth_engine::instrument_set::PitchedVoice;
 use storage::sounds::Patches;
 
-fn matching_name<'a>(library: &'a Patches, settings: &SynthSettings) -> Option<&'a str> {
+pub(super) fn matching_name<'a>(library: &'a Patches, settings: &SynthSettings) -> Option<&'a str> {
     library
         .iter()
         .find(|(_, sound)| *sound == settings)

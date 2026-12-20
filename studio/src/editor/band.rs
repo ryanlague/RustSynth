@@ -33,6 +33,12 @@ impl Band {
     pub fn reset(&mut self) {
         self.parts.clear();
     }
+    pub(super) fn ensure_parts(&mut self, song: &Song) -> Result<(), String> {
+        if self.parts.is_empty() {
+            self.distribute(song)?;
+        }
+        Ok(())
+    }
     fn distribute(&mut self, song: &Song) -> Result<(), String> {
         let tracks = AssignmentTrack::from_song(song)?;
         let members: Vec<_> = self
@@ -93,14 +99,18 @@ impl Band {
     }
 
     pub fn players(&self, solo: Option<usize>) -> Vec<(Vec<u8>, InstrumentSet)> {
-        self.parts
+        self.members
             .iter()
-            .filter_map(|part| {
-                let i = usize::from(part.player_id - 1);
+            .enumerate()
+            .filter_map(|(i, member)| {
+                let part = self
+                    .parts
+                    .iter()
+                    .find(|p| usize::from(p.player_id) == i + 1)?;
                 if solo.is_some_and(|id| id != i) {
                     return None;
                 }
-                Some((part.track_ids.clone(), self.members[i].instruments))
+                Some((part.track_ids.clone(), member.instruments))
             })
             .collect()
     }
@@ -115,7 +125,7 @@ impl Band {
             self.reset();
             ui.weak("Load a song with audible notes or check mute, solo and track levels.");
         }
-        let before = self.members.clone();
+
         let mut remove = None;
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -130,13 +140,13 @@ impl Band {
                 .add_enabled(playable, egui::Button::new("Redistribute"))
                 .clicked()
             {
-                *action = Action::Stop;
+                *action = Action::Refresh(Tab::Band);
                 self.reset();
             }
             ui.weak(format!("{} / 8 players", self.members.len()));
         });
-        if playable && self.parts.is_empty() {
-            self.distribute(song)?;
+        if playable {
+            self.ensure_parts(song)?;
         }
         ui.add_space(6.);
         let removable = self.members.len() > 1;
@@ -214,17 +224,6 @@ impl Band {
 
             self.reset();
         }
-        if self.members != before && !matches!(action, Action::EditCharacter) {
-            *action = Action::Stop;
-            if self
-                .members
-                .iter()
-                .map(|p| p.family)
-                .ne(before.iter().map(|p| p.family))
-            {
-                self.reset();
-            }
-        }
         Ok(())
     }
 }
@@ -232,6 +231,29 @@ impl Band {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn led_zeppelin_splits_kashmir_into_four_player_parts() {
+        let song = storage::songs::get("kashmir").unwrap();
+        let mut band = Band::default();
+        band.load(bands::DIRECTORY, "Led Zeppelin").unwrap();
+        band.distribute(&song).unwrap();
+
+        assert_eq!(band.members.len(), 4);
+        for (name, tracks) in [
+            ("Jimmy Page", &[1][..]),
+            ("John Paul Jones", &[2, 5]),
+            ("John Bonham", &[3]),
+            ("Robert Plant", &[4]),
+        ] {
+            let index = band.members.iter().position(|m| m.name == name).unwrap();
+            let mut parts = band.players(Some(index));
+            assert_eq!(parts.len(), 1);
+            parts[0].0.sort_unstable();
+            assert_eq!(parts[0].0, tracks, "{name}");
+        }
+    }
+
     #[test]
     fn lineup_round_trip_keeps_duplicate_players_and_sound_copies() {
         let mut band = Band::default();

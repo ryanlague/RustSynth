@@ -73,6 +73,7 @@ const SONGS: &[(&str, &[u8])] = &[
     ("frere_jacques", &[1, 2, 3, 4]),
     ("fur_elise", &[2, 1, 6]),
     ("hey_jude", &[1, 2, 3]),
+    ("kashmir", &[1, 3, 2, 4]),
     ("night_drive", &[6, 10, 4]),
     ("ode_to_joy", &[1, 6, 3]),
     ("paper_lanterns", &[4, 8, 5]),
@@ -145,7 +146,7 @@ fn every_character_can_sound_the_first_note_of_each_part() {
 #[test]
 fn filtered_hats_are_audible_in_every_arrangement_that_uses_them() {
     use crate::looper::LoopNoteEvent;
-    for name in ["night_drive", "dammit", "dreidel", "hey_jude"] {
+    for name in ["night_drive", "dammit", "dreidel", "hey_jude", "kashmir"] {
         let mut song = read_song(name);
         let index = song
             .tracks

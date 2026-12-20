@@ -1,0 +1,310 @@
+{
+  "mappings": [
+    {
+      "first": 36,
+      "gain": 0.7,
+      "kind": "kick",
+      "last": 36,
+      "play_pitch": 45
+    },
+    {
+      "first": 38,
+      "gain": 0.7,
+      "kind": "snare",
+      "last": 38,
+      "play_pitch": 108
+    },
+    {
+      "first": 42,
+      "gain": 0.7,
+      "kind": "hi_hat",
+      "last": 42
+    },
+    {
+      "first": 47,
+      "gain": 0.7,
+      "kind": "noise_tom",
+      "last": 47,
+      "play_pitch": 65
+    },
+    {
+      "first": 48,
+      "last": 48,
+      "kind": "noise_tom",
+      "play_pitch": 72,
+      "gain": 0.88
+    },
+    {
+      "first": 50,
+      "last": 50,
+      "kind": "noise_tom",
+      "play_pitch": 77,
+      "gain": 0.78
+    }
+  ],
+  "name": "arena",
+  "pitches": {
+    "hi_hat": 119
+  },
+  "sounds": {
+    "hi_hat": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.051,
+        "sustain_level": 0,
+        "second_decay": {
+          "enabled": true,
+          "start_level": 0.39,
+          "duration_sec": 0.18
+        },
+        "release_sec": 0.12
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "oscillators": [
+        {
+          "waveform": "FilteredNoise",
+          "level": 100,
+          "octave": 0,
+          "harmonic": 1,
+          "offset_hz": 0,
+          "damping": 0,
+          "velocity_sensitivity": 12
+        },
+        {
+          "waveform": "FilteredNoise",
+          "level": 56,
+          "octave": -1,
+          "harmonic": 1,
+          "offset_hz": 0,
+          "damping": 9,
+          "velocity_sensitivity": 36
+        },
+        {
+          "waveform": "WhiteNoise",
+          "level": 24,
+          "octave": 0,
+          "harmonic": 1,
+          "offset_hz": 0,
+          "damping": 35,
+          "velocity_sensitivity": 86
+        },
+        {
+          "waveform": "Sine",
+          "level": 9,
+          "octave": -1,
+          "harmonic": 1,
+          "offset_hz": 31,
+          "damping": 21,
+          "velocity_sensitivity": 78
+        },
+        {
+          "waveform": "Sine",
+          "level": 7,
+          "octave": 0,
+          "harmonic": 1,
+          "offset_hz": -73,
+          "damping": 17,
+          "velocity_sensitivity": 67
+        }
+      ],
+      "oscillator_mix": {
+        "gain": 1.8
+      }
+    },
+    "kick": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.0015,
+        "decay_sec": 0.105,
+        "sustain_level": 0,
+        "second_decay": {
+          "enabled": true,
+          "start_level": 0.56,
+          "duration_sec": 0.34
+        },
+        "release_sec": 0.21
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "oscillators": [
+        {
+          "waveform": "Sine",
+          "level": 100,
+          "octave": -1,
+          "harmonic": 1,
+          "offset_hz": 3,
+          "damping": 0,
+          "velocity_sensitivity": 0
+        },
+        {
+          "waveform": "Kick",
+          "level": 60,
+          "octave": -1,
+          "harmonic": 1,
+          "offset_hz": 4,
+          "damping": 14,
+          "velocity_sensitivity": 35
+        },
+        {
+          "waveform": "Sine",
+          "level": 40,
+          "octave": 0,
+          "harmonic": 1,
+          "offset_hz": -6,
+          "damping": 6,
+          "velocity_sensitivity": 35
+        },
+        {
+          "waveform": "FilteredNoise",
+          "level": 52,
+          "octave": 0,
+          "harmonic": 21,
+          "offset_hz": 0,
+          "damping": 58,
+          "velocity_sensitivity": 92
+        }
+      ],
+      "oscillator_mix": {
+        "gain": 2.0
+      }
+    },
+    "noise_tom": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.002,
+        "decay_sec": 0.117,
+        "sustain_level": 0,
+        "second_decay": {
+          "enabled": true,
+          "start_level": 0.47,
+          "duration_sec": 0.43
+        },
+        "release_sec": 0.3
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "oscillators": [
+        {
+          "waveform": "Sine",
+          "level": 100,
+          "octave": -2,
+          "harmonic": 1,
+          "offset_hz": 6,
+          "damping": 0,
+          "velocity_sensitivity": 0
+        },
+        {
+          "waveform": "Sine",
+          "level": 49,
+          "octave": -2,
+          "harmonic": 1,
+          "offset_hz": 57,
+          "damping": 4,
+          "velocity_sensitivity": 37
+        },
+        {
+          "waveform": "Sine",
+          "level": 26,
+          "octave": -1,
+          "harmonic": 1,
+          "offset_hz": 18,
+          "damping": 8,
+          "velocity_sensitivity": 51
+        },
+        {
+          "waveform": "FilteredNoise",
+          "level": 55,
+          "octave": 0,
+          "harmonic": 5,
+          "offset_hz": 0,
+          "damping": 24,
+          "velocity_sensitivity": 83
+        }
+      ],
+      "oscillator_mix": {
+        "gain": 0.87
+      }
+    },
+    "snare": {
+      "amplitude": 0.5,
+      "env": {
+        "attack_sec": 0.001,
+        "decay_sec": 0.084,
+        "sustain_level": 0,
+        "second_decay": {
+          "enabled": true,
+          "start_level": 0.55,
+          "duration_sec": 0.35
+        },
+        "release_sec": 0.24
+      },
+      "filter": "Off",
+      "mode": "Polyphonic",
+      "octave_shift": 0,
+      "oscillators": [
+        {
+          "waveform": "Sine",
+          "level": 45,
+          "octave": -3,
+          "harmonic": 1,
+          "offset_hz": -76,
+          "damping": 5,
+          "velocity_sensitivity": 10
+        },
+        {
+          "waveform": "Sine",
+          "level": 24,
+          "octave": -3,
+          "harmonic": 1,
+          "offset_hz": 39,
+          "damping": 9,
+          "velocity_sensitivity": 42
+        },
+        {
+          "waveform": "Sine",
+          "level": 12,
+          "octave": -3,
+          "harmonic": 2,
+          "offset_hz": -38,
+          "damping": 16,
+          "velocity_sensitivity": 72
+        },
+        {
+          "waveform": "FilteredNoise",
+          "level": 100,
+          "octave": 0,
+          "harmonic": 1,
+          "offset_hz": 0,
+          "damping": 1,
+          "velocity_sensitivity": 34
+        },
+        {
+          "waveform": "FilteredNoise",
+          "level": 63,
+          "octave": -2,
+          "harmonic": 1,
+          "offset_hz": 0,
+          "damping": 3,
+          "velocity_sensitivity": 21
+        },
+        {
+          "waveform": "WhiteNoise",
+          "level": 29,
+          "octave": 0,
+          "harmonic": 1,
+          "offset_hz": 0,
+          "damping": 28,
+          "velocity_sensitivity": 93
+        }
+      ],
+      "oscillator_mix": {
+        "gain": 2.0
+      }
+    }
+  }
+}

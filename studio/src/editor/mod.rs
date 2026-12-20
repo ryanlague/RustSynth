@@ -92,7 +92,7 @@ impl Tab {
 #[derive(Clone)]
 enum Action {
     None,
-    Stop,
+    Refresh(Tab),
     Key(u8, u8, Velocity),
     Note(Box<SynthSettings>, u8, f64, Velocity, f64),
     Song(bool),
@@ -147,6 +147,8 @@ pub struct Editor {
     tracks: tracks::Tracks,
     loop_end: Option<f64>,
     playing: Option<Action>,
+    editing_player: bool,
+    refresh_preview: bool,
     saved_song: Option<Song>,
     song_unsaved: bool,
     baseline: Option<Draft>,
@@ -239,6 +241,10 @@ impl Editor {
         }
         Ok(())
     }
+    pub fn set_initial_character(&mut self, profile: storage::characters::Profile) {
+        self.character.profile = profile;
+    }
+
     pub fn initialize_character(&mut self) {
         if !self.initialized {
             self.initialized = true;
@@ -291,6 +297,16 @@ impl Editor {
     // Capture the character tones before applying any explicit mixer patches.
     pub fn remember_mixer_defaults(&mut self, synths: &[NamedSynth]) {
         self.mixer_defaults = synths.iter().map(|s| (s.id, s.kind, s.settings)).collect();
+    }
+    pub fn set_live_patch(&mut self, id: u8, settings: SynthSettings) {
+        if let Some(draft) = &mut self.draft
+            && let Some((_, patch)) = draft.patches.iter_mut().find(|(slot, _)| *slot == id)
+        {
+            *patch = settings;
+            self.dirty = self.baseline != self.draft;
+            self.recovery.schedule();
+            self.refresh_preview |= self.workspace.session_sound;
+        }
     }
     pub fn mixer_overrides(&self) -> Vec<(u8, SynthSettings)> {
         let Some(draft) = &self.draft else {
@@ -360,7 +376,8 @@ impl Editor {
             self.designer.playing = output.and_then(|out| out.preview_step(tracks));
         }
         let old_stack = self.stack(tab);
-        let old_kit = self.instruments().drums;
+        let old_set = self.instruments();
+        let old_kit = old_set.drums;
         if !self.error.is_empty() {
             ui.colored_label(ui.visuals().error_fg_color, &self.error);
         }
@@ -394,7 +411,7 @@ impl Editor {
                     .and_then(|restart| {
                         if restart {
                             draft.sync_patches();
-                            Self::stop(output);
+                            self.refresh_preview = true;
                         }
                         let song = &mut draft.song;
                         if song.tracks.is_empty() {
@@ -441,6 +458,13 @@ impl Editor {
                     self.band.player_number(),
                     &mut action,
                 );
+                for (role, _) in PITCHED_ROLES {
+                    if old_set.pitched_voice(role)
+                        != self.character.profile.instruments.pitched_voice(role)
+                    {
+                        self.workspace.role = role;
+                    }
+                }
                 Ok(())
             }
         };
@@ -461,7 +485,7 @@ impl Editor {
             self.designer.step = 0;
             self.designer.linked_preview = false;
             self.checkpoint(tab);
-            Self::stop(output);
+            self.refresh_preview = true;
         }
         let edited = restored || (input && self.record(tab));
         self.dragging = (self.dragging || edited) && ui.input(|i| i.pointer.primary_down());
@@ -471,18 +495,27 @@ impl Editor {
             && (edited || target != self.designer.target || monitor != self.designer.monitor)
         {
             self.designer.linked_preview = true;
-            if let Some(out) = output {
+            let selected_preset = edited
+                && self.selected_sound(draft).is_ok_and(|sound| {
+                    sound_picker::matching_name(&self.designer.library, &sound).is_some()
+                });
+            if (self.editing_player && matches!(self.playing, Some(Action::Band(_))))
+                || (selected_preset && self.playing.is_some())
+            {
+                self.refresh_preview = true;
+            } else if let Some(out) = output {
                 let previous = (self.workspace.session_sound && target != self.designer.target)
                     .then_some(target);
                 self.update_sound_preview(out, previous);
             }
         }
-        if edited && !matches!(tab, Tab::Song | Tab::Sound) {
-            Self::stop(output);
-        }
+        self.refresh_preview |= added
+            || (edited && !matches!(tab, Tab::Song | Tab::Sound))
+            || (restored && tab == Tab::Song);
         if edited || added {
             self.validation = if tab == Tab::Song
                 && playhead.is_some()
+                && !self.refresh_preview
                 && let Some(out) = output
             {
                 crate::live_engine::SequenceEdit::new(&draft.song)
@@ -495,7 +528,22 @@ impl Editor {
         if let Some(e) = &self.validation {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
-        if let Err(e) = result.and_then(|_| self.act(action, output, rate)) {
+        let refresh = std::mem::take(&mut self.refresh_preview);
+        if let Err(e) = result.and_then(|_| {
+            if refresh
+                && matches!(
+                    action,
+                    Action::None
+                        | Action::Message(_)
+                        | Action::Note(..)
+                        | Action::Key(..)
+                        | Action::Audition { .. }
+                )
+            {
+                self.act(Action::Refresh(tab), output, rate)?;
+            }
+            self.act(action, output, rate)
+        }) {
             self.error = e;
         }
     }

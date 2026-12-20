@@ -13,6 +13,7 @@ mod keyboard;
 mod layer_scopes;
 mod live;
 mod mixer_ui;
+mod monitor;
 mod output_buffer;
 mod scope_ui;
 mod synth_ui;

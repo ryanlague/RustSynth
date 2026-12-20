@@ -31,6 +31,8 @@ struct Device {
     device: cpal::Device,
 }
 struct Renderer {
+    limiter: crate::monitor::Limiter,
+    monitor: crate::monitor::Monitor,
     layers: crate::layer_scopes::LayerScopes,
     inbox: Arc<Mutex<crate::editor::PreviewInbox>>,
     preview: crate::editor::PreviewMix,
@@ -308,6 +310,31 @@ impl AudioOutput {
         Ok(())
     }
 
+    pub fn return_to_mixer(&self) {
+        self.inbox.lock().unwrap().return_to_mixer();
+    }
+
+    pub fn monitor_sound(
+        &self,
+        patch: Option<SynthSettings>,
+        held: impl Iterator<Item = crate::keyboard::KeyEvent>,
+    ) {
+        let instrument = patch.map(|s| crate::live_engine::Instrument::new(1, s));
+        self.inbox
+            .lock()
+            .unwrap()
+            .keyboard
+            .replace(instrument, held);
+    }
+
+    pub fn monitor_key(&self, event: crate::keyboard::KeyEvent) {
+        self.inbox.lock().unwrap().keyboard.push(event);
+    }
+
+    pub fn refresh_preview(&self, sound: crate::editor::Preview) {
+        self.inbox.lock().unwrap().refresh(sound);
+    }
+
     pub fn update_sounds(&self, patches: &[(u8, SynthSettings)], selected: SynthSettings) {
         self.inbox.lock().unwrap().sounds(patches, selected);
     }
@@ -321,6 +348,10 @@ impl AudioOutput {
         inbox.watch_tracks.clear();
         inbox.watch_tracks.extend(tracks);
         inbox.playing_step
+    }
+
+    pub fn limiting(&self) -> bool {
+        self.inbox.lock().unwrap().limiting
     }
 
     pub fn preview_beat(&self) -> Option<f64> {
@@ -354,6 +385,8 @@ impl AudioOutput {
             buffers: Vec::new(),
             active: Arc::new(AtomicBool::new(false)),
             renderer: Arc::new(Mutex::new(Renderer {
+                limiter: crate::monitor::Limiter::new(sample_rate),
+                monitor: Default::default(),
                 layers,
                 inbox,
                 preview: Default::default(),
@@ -937,18 +970,24 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
                         return;
                     }
                     let Renderer {
+                        limiter,
                         engine,
                         receiver,
                         scope,
                         preview,
+                        monitor,
                         layers,
                         inbox,
                     } = &mut *state;
-                    if let Ok(mut pending) = inbox.try_lock() {
-                        pending.apply(preview);
-                    }
+                    // A queued Mixer handoff must target the replacement engine.
+                    let pending = inbox.try_lock();
                     for event in receiver.try_iter() {
                         engine.handle(event);
+                    }
+                    if let Ok(mut pending) = pending {
+                        pending.limiting = limiter.warning();
+                        pending.apply_transport(preview, engine);
+                        pending.keyboard.apply(monitor, rate);
                     }
                     let mut capture = scope.try_capture();
                     let mut layers = layers.capture();
@@ -967,10 +1006,13 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
                             if let Some(tap) = &mut layers {
                                 tap.advance();
                             }
-                            if let Some(value) = audition {
-                                for output in frame.iter_mut().take(channels.min(2)) {
-                                    *output = (*output + value).clamp(-1.0, 1.0);
-                                }
+                            let keys = monitor.sample(rate);
+                            limiter.mix(
+                                &mut frame[..channels.min(2)],
+                                keys + audition.unwrap_or_default(),
+                                rate,
+                            );
+                            if keys != 0. || audition.is_some() {
                                 sample = frame[0];
                             }
                             if let Some(capture) = &mut capture {

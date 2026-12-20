@@ -76,6 +76,28 @@ impl From<Instrument> for NamedSynth {
     }
 }
 
+pub(crate) fn preset_picker(ui: &mut egui::Ui, sound: &mut SynthSettings) {
+    let presets = synth_presets();
+    let name = presets
+        .iter()
+        .find(|p| p.settings == *sound)
+        .map_or("Custom", |p| p.name);
+    egui::ComboBox::from_id_salt("preset")
+        .width(128.)
+        .selected_text(name)
+        .show_ui(ui, |ui| {
+            for preset in presets {
+                if ui
+                    .selectable_label(preset.settings == *sound, preset.name)
+                    .on_hover_text(preset.description)
+                    .clicked()
+                {
+                    *sound = preset.settings;
+                }
+            }
+        });
+}
+
 pub(crate) fn card(
     ui: &mut egui::Ui,
     synth: &mut NamedSynth,
@@ -126,13 +148,7 @@ pub(crate) fn card(
                     }).response.on_hover_text("Saved with the song. Choosing an instrument loads its default sound.");
                 ui.horizontal(|ui| {
                     ui.label("Preset").on_hover_text("Sound edits apply to this session. Loading a song restores its instrument defaults.");
-                    let presets=synth_presets();
-                    let name=presets.iter().find(|preset|preset.settings==synth.settings).map_or("Custom",|p|p.name);
-                    egui::ComboBox::from_id_salt("preset").width(128.0).selected_text(name).show_ui(ui,|ui| {
-                        for preset in presets {
-                            if ui.selectable_label(preset.settings==synth.settings,preset.name).on_hover_text(preset.description).clicked() {synth.settings=preset.settings;}
-                        }
-                    });
+                    preset_picker(ui, &mut synth.settings);
                 });
                 oscillators(ui,&mut synth.settings,None,scopes,Some(synth.id));
                 ui.horizontal(|ui| {

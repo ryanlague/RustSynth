@@ -709,6 +709,7 @@ mod tests {
     fn demo_songs_load_and_render_a_full_loop() {
         for name in [
             "hey_jude",
+            "kashmir",
             "dammit",
             "night_drive",
             "paper_lanterns",

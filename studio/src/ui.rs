@@ -1,4 +1,7 @@
 mod files;
+mod live_keys;
+mod preferences;
+mod transport;
 use crate::config;
 use crate::editor::{Editor, Tab};
 #[cfg(test)]
@@ -161,6 +164,11 @@ struct SynthApp {
     command_error: RefCell<Option<String>>,
     audio_output: Option<crate::audio_output::AudioOutput>,
     keys: Keys,
+    live_keys: bool,
+    monitor: live_keys::Source,
+    monitored: Option<Box<SynthSettings>>,
+    show_live_keys: bool,
+    live_routes_changed: bool,
     focused: bool,
     show_how_to: bool,
     file_dialog: Option<FileDialog>,
@@ -206,6 +214,11 @@ impl SynthApp {
             editor: Editor::default(),
             pending_edit: None,
             keys: Keys::default(),
+            live_keys: true,
+            monitor: live_keys::Source::Mixer,
+            monitored: None,
+            show_live_keys: false,
+            live_routes_changed: false,
             focused: true,
             show_how_to: false,
             file_dialog: None,
@@ -284,6 +297,15 @@ impl SynthApp {
                             self.project_message = error;
                         } else {
                             self.project_message.clear();
+                            if let Page::Edit(tab) = self.page
+                                && self.loop_monitor.read().state == LoopState::Playing
+                            {
+                                self.editor.play(
+                                    tab,
+                                    self.audio_output.as_ref(),
+                                    self.loop_status.sample_rate,
+                                );
+                            }
                         }
                     }
                     Err(e) => {
@@ -369,8 +391,6 @@ impl SynthApp {
         self.open_tab(Tab::Character)
     }
     fn open_tab(&mut self, tab: Tab) -> Result<(), String> {
-        self.release_all();
-        Editor::stop(self.audio_output.as_ref());
         if self.editor.draft.is_none() {
             self.pending_edit = Some(self.snapshot()?);
         }
@@ -379,14 +399,19 @@ impl SynthApp {
         Ok(())
     }
     fn return_to_mixer(&mut self, apply: bool) -> Result<(), String> {
-        Editor::stop(self.audio_output.as_ref());
         if apply && let Some(draft) = self.editor.draft.as_ref() {
-            let song = draft.song.clone();
+            let mut song = draft.song.clone();
+            if self.live_routes_changed {
+                self.keep_live_routes(&mut song);
+            }
             let patches = self.editor.mixer_overrides();
             self.install_project(song, Some(&patches))?;
         }
         if apply {
             self.editor.flush_recovery();
+        }
+        if let Some(output) = &self.audio_output {
+            output.return_to_mixer();
         }
         self.editor.draft = None;
         self.editor.dirty = false;
@@ -395,8 +420,17 @@ impl SynthApp {
     }
     fn load_project(&mut self, path: &str) -> Result<(), String> {
         let song = songs::read(path).map_err(|e| format!("{path}: {e}"))?;
+        let resume_mixer = self.loop_status.state == LoopState::Playing;
         self.install_project(song.clone(), None)?;
+        if resume_mixer {
+            self.send_event(SynthEvent::PlayLoop(self.loop_settings));
+        }
         self.editor.open(song, &self.synths, None)?;
+        self.editor.follow_song_change(
+            matches!(self.page, Page::Edit(Tab::Band)),
+            self.audio_output.as_ref(),
+            self.loop_status.sample_rate,
+        );
         match self.page {
             Page::Edit(tab) => self.editor.enter(tab),
             Page::Main => self.editor.draft = None,
@@ -413,7 +447,6 @@ impl SynthApp {
         patches: Option<&[(u8, SynthSettings)]>,
     ) -> Result<(), String> {
         project.validate()?;
-        Editor::stop(self.audio_output.as_ref());
         let channels = self.loop_status.output_channels;
         let mut mixer_config = self.mixer.config.clone();
         let prepared_output = if let Some(output) = self
@@ -454,13 +487,13 @@ impl SynthApp {
         self.sender
             .send(SynthEvent::ReplaceEngine(replacement, sender))
             .map_err(|_| "Audio disconnected".to_string())?;
-        self.keys.clear();
         self.selected_track = None;
         self.loop_monitor.replace_tracks(&project);
         self.time_signature = project.time_signature;
         self.tempo = rust_synth_engine::tempo::TempoMap::new(&project.tempo_changes);
         self.loop_settings = project.settings;
         self.selected_synth = project.selected_instrument;
+        self.live_routes_changed = false;
         self.note_routes = project.resolved_note_routes();
         self.inputs = project.resolved_inputs();
         self.synths = project
@@ -647,75 +680,16 @@ impl SynthApp {
                     });
                     return;
                 }
-                let mut edits = Vec::new();
-                let mut routes = Vec::new();
-                let mut delete = None;
-                for input in &mut self.inputs {
-                    ui.push_id(("input", input.id), |ui| {
-                        egui::Frame::group(ui.style()).show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut input.name).desired_width(95.0),
-                                );
-                                let old = input.kind;
-                                egui::ComboBox::from_id_salt("input_kind")
-                                    .selected_text(input.kind.name())
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(
-                                            &mut input.kind,
-                                            InputKind::UpperKeys,
-                                            "Upper Keys",
-                                        );
-                                        ui.selectable_value(
-                                            &mut input.kind,
-                                            InputKind::LowerKeys,
-                                            "Lower Keys",
-                                        );
-                                    });
-                                if old != input.kind {
-                                    edits.push((input.id, input.kind));
-                                }
-                                if ui.small_button("Remove input").clicked() {
-                                    delete = Some(input.id);
-                                }
-                            });
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label("To synths");
-                                for synth in &self.synths {
-                                    let mut enabled = self
-                                        .note_routes
-                                        .iter()
-                                        .any(|r| r.input == input.id && r.synth_id == synth.id);
-                                    if ui.checkbox(&mut enabled, &synth.name).changed() {
-                                        routes.push((input.id, synth.id, enabled));
-                                    }
-                                }
-                                if !self.note_routes.iter().any(|route| route.input == input.id) {
-                                    ui.weak("Disconnected");
-                                }
-                            });
-                        });
-                    });
-                }
-                for (id, kind) in edits {
-                    self.send_event(SynthEvent::ConfigureInput { id, kind });
-                }
-                for (input, synth, enabled) in routes {
-                    self.set_note_route(input, synth, enabled);
-                }
-                if let Some(id) = delete {
-                    self.remove_input(id);
-                }
-                if let Some(error) = self.loop_status.routing_error {
-                    ui.colored_label(ui.visuals().error_fg_color, error.message());
-                }
+                self.input_routes(ui);
             });
     }
     fn synth_cards(&mut self, ui: &mut egui::Ui) {
         if ui.button("Add synth").clicked() {
             self.add_synth();
         }
-        ui.weak("All synth settings are shown below. Keys 1–7 change the first oscillator on the selected card.");
+        if ui.available_width() > 800. {
+            ui.weak("Keys 1–7 change the first oscillator on the selected card.");
+        }
         let mut select = None;
         let mut edits = Vec::new();
         let scopes = self.loop_monitor.read_scopes();
@@ -826,6 +800,7 @@ impl SynthApp {
 
     fn play_loop(&mut self) {
         if self.loop_status.state == LoopState::Stopped && self.loop_settings.is_valid() {
+            Editor::stop(self.audio_output.as_ref());
             self.send_event(SynthEvent::PlayLoop(self.loop_settings));
         }
     }
@@ -874,10 +849,6 @@ impl SynthApp {
     }
 
     fn loop_controls(&mut self, ui: &mut egui::Ui) {
-        ui.colored_label(
-            egui::Color32::from_rgb(104, 202, 148),
-            egui::RichText::new("TRANSPORT").strong(),
-        );
         let stopped = self.loop_status.state == LoopState::Stopped;
         ui.horizontal(|ui| {
             ui.label(if self.tempo.changes().is_empty() {
@@ -909,63 +880,46 @@ impl SynthApp {
                 );
             });
         });
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(
-                    stopped,
-                    egui::Button::new("▶")
-                        .min_size(egui::vec2(36.0, 30.0))
-                        .fill(egui::Color32::from_rgb(37, 93, 64)),
-                )
-                .on_hover_text("Play transport and click")
-                .clicked()
-            {
-                self.play_loop();
-            }
-            if ui
-                .add_enabled(
-                    !stopped,
-                    egui::Button::new("■").min_size(egui::vec2(36.0, 30.0)),
-                )
-                .on_hover_text("Stop and rewind transport")
-                .clicked()
-            {
-                self.send_event(SynthEvent::StopLoop);
-            }
-            ui.weak("Each track records on the next loop boundary.");
-        });
-        let progress = self.loop_status.position as f32 / self.loop_status.length.max(1) as f32;
-        let state = match self.loop_status.state {
-            LoopState::Stopped => "Stopped",
-            LoopState::Recording => "Recording",
-            LoopState::Playing if self.loop_status.armed => "Armed: recording next loop",
-            LoopState::Playing => "Playing",
-        };
-        let text = if stopped {
-            format!(
-                "{state} · {:.1} seconds",
-                self.tempo
-                    .seconds_at(self.loop_settings.beats as f64, self.loop_settings.bpm)
-            )
-        } else {
-            let beat = self.tempo.beat_at(
-                self.loop_status.position as f64 / f64::from(self.loop_status.sample_rate),
-                self.loop_status.settings.bpm,
-            ) as u32
-                + 1;
-            format!(
-                "{state} · beat {beat} / {}",
-                self.loop_status.settings.beats
-            )
-        };
-        ui.add(egui::ProgressBar::new(progress).text(text));
         ui.weak("Play starts the click. Record replaces only that track’s take.");
         if ui.button("Add track").clicked() {
             self.add_track();
         }
     }
 
+    fn route_key(&self, event: KeyEvent) {
+        if self.monitored.is_some()
+            && let Some(out) = &self.audio_output
+        {
+            out.monitor_key(event);
+            return;
+        }
+        for input in &self.inputs {
+            let command = match event {
+                KeyEvent::On { kind, id, pitch } if input.kind == kind => Some(SynthEvent::On {
+                    input: input.id,
+                    id,
+                    pitch,
+                }),
+                KeyEvent::Off { kind, id } if input.kind == kind => Some(SynthEvent::Off {
+                    input: input.id,
+                    id,
+                }),
+                _ => None,
+            };
+            if let Some(command) = command {
+                self.send_event(command);
+            }
+        }
+    }
+
     fn release_all(&mut self) {
+        if self.monitored.is_some() {
+            for event in self.keys.presses() {
+                if let KeyEvent::On { kind, id, .. } = event {
+                    self.route_key(KeyEvent::Off { kind, id });
+                }
+            }
+        }
         self.keys.clear();
         self.send_event(SynthEvent::AllOff);
     }
@@ -1000,43 +954,28 @@ impl SynthApp {
                         if *repeat {
                             continue;
                         }
-                        if key == Key::Escape {
+                        if self.page == Page::Main && !self.show_live_keys && key == Key::Escape {
                             self.release_all();
                             return true;
                         }
-                        if let Some((_, waveform)) = crate::synth_ui::WAVEFORM_SHORTCUTS
-                            .into_iter()
-                            .find(|(shortcut, _)| *shortcut == key)
+                        if self.page == Page::Main
+                            && !self.show_live_keys
+                            && let Some((_, waveform)) = crate::synth_ui::WAVEFORM_SHORTCUTS
+                                .into_iter()
+                                .find(|(shortcut, _)| *shortcut == key)
                         {
                             self.set_waveform(waveform);
                             continue;
                         }
                     }
+                    if *pressed && !self.live_keys {
+                        continue;
+                    }
                     if let Some(event) =
                         self.keys
                             .handle(key, *pressed, *repeat, modifiers.shift, modifiers.ctrl)
                     {
-                        for input in &self.inputs {
-                            let command = match event {
-                                KeyEvent::On { kind, id, pitch } if input.kind == kind => {
-                                    Some(SynthEvent::On {
-                                        input: input.id,
-                                        id,
-                                        pitch,
-                                    })
-                                }
-                                KeyEvent::Off { kind, id } if input.kind == kind => {
-                                    Some(SynthEvent::Off {
-                                        input: input.id,
-                                        id,
-                                    })
-                                }
-                                _ => None,
-                            };
-                            if let Some(command) = command {
-                                self.send_event(command);
-                            }
-                        }
+                        self.route_key(event);
                     }
                 }
                 _ => {}
@@ -1069,15 +1008,17 @@ impl SynthApp {
             )
         });
         let popup_was_open = egui::Popup::is_any_open(ctx);
-        let captured_before = self.page != Page::Main
+        let live_modal_open = self.show_live_keys;
+        let captured_before = self.page == Page::Audio
             || self.show_how_to
             || self.file_dialog.is_some()
             || ctx.wants_keyboard_input()
-            || egui::Popup::is_any_open(ctx);
+            || (popup_was_open && !live_modal_open);
         self.loop_status = self.loop_monitor.read();
 
         if !popup_was_open
             && !self.show_how_to
+            && !self.show_live_keys
             && !project_was_open
             && !ctx.wants_keyboard_input()
             && self.page != Page::Audio
@@ -1112,14 +1053,12 @@ impl SynthApp {
                                 .clicked()
                             {
                                 self.page = Page::Audio;
-                                self.release_all();
                                 ui.close();
                             }
 
                             if ui.button("How to").clicked() {
                                 self.file_dialog = None;
                                 self.show_how_to = true;
-                                self.release_all();
                                 ui.close();
                             }
                         })
@@ -1136,22 +1075,43 @@ impl SynthApp {
                                 self.open_files(operation);
                             }
                         }
-                        ui.add_enabled_ui(ready, |ui| self.song_picker(ui));
+                        ui.add_enabled_ui(ready, |ui| {
+                            self.live_controls(ui);
+                            self.song_picker(ui);
+                        });
                     }
                 });
             });
         });
+        if self.loop_status.voice_limit_reached {
+            egui::TopBottomPanel::top("voice_limit_warning").show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(ui.visuals().error_fg_color,
+                        format!("Voice limit reached ({} per synth/track); earlier notes were replaced.", config::LIVE_VOICES));
+                    if ui.small_button("Dismiss").clicked() { self.send_event(SynthEvent::ClearVoiceWarning); }
+                });
+            });
+        }
         if self.page != Page::Audio {
+            egui::TopBottomPanel::top("studio_transport").show(ctx, |ui| {
+                ui.add_enabled_ui(
+                    self.pending_load.is_none() && self.pending_edit.is_none(),
+                    |ui| {
+                        self.transport(ui);
+                    },
+                );
+            });
             egui::TopBottomPanel::top("studio_tabs").show(ctx, |ui| {
                 let busy = self.pending_load.is_some() || self.pending_edit.is_some();
-                let stopped = self.loop_status.state == LoopState::Stopped;
+                let editable =
+                    self.loop_status.state != LoopState::Recording && !self.loop_status.armed;
                 let mut result = Ok(());
                 ui.add_enabled_ui(!busy, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         let home = self.page == Page::Edit(Tab::Character);
                         if ui
                             .add_enabled(
-                                stopped,
+                                editable,
                                 egui::Button::selectable(
                                     home,
                                     egui::RichText::new("Character Designer")
@@ -1159,7 +1119,7 @@ impl SynthApp {
                                         .color(egui::Color32::from_rgb(96, 210, 182)),
                                 ),
                             )
-                            .on_disabled_hover_text("Stop the mixer to edit")
+                            .on_disabled_hover_text("Finish recording or disarm tracks to edit")
                             .clicked()
                             && !home
                         {
@@ -1190,10 +1150,10 @@ impl SynthApp {
                             let selected = self.page == Page::Edit(tab);
                             if ui
                                 .add_enabled(
-                                    stopped,
+                                    editable,
                                     egui::Button::selectable(selected, tab.title()),
                                 )
-                                .on_disabled_hover_text("Stop playback to edit")
+                                .on_disabled_hover_text("Finish recording or disarm tracks to edit")
                                 .clicked()
                                 && !selected
                             {
@@ -1228,8 +1188,12 @@ impl SynthApp {
                                 }
                                 if self.confirm_new {
                                     if ui.button("Start blank song").clicked() {
-                                        Editor::stop(self.audio_output.as_ref());
                                         self.editor.new_song(self.loop_status.sample_rate);
+                                        self.editor.follow_song_change(
+                                            false,
+                                            self.audio_output.as_ref(),
+                                            self.loop_status.sample_rate,
+                                        );
                                         self.project_path = songs::default_path("untitled");
                                         self.confirm_new = false;
                                     }
@@ -1278,15 +1242,6 @@ impl SynthApp {
                 if status.output_clipped {ui.colored_label(color,"Output clipping: reduce mixer levels and reset peaks.");}
             });
         }
-        if status.voice_limit_reached {
-            egui::TopBottomPanel::top("voice_limit_warning").show(ctx, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(ui.visuals().error_fg_color,
-                        format!("Voice limit reached ({} per synth/track); earlier notes were replaced.", config::LIVE_VOICES));
-                    if ui.small_button("Dismiss").clicked() { self.send_event(SynthEvent::ClearVoiceWarning); }
-                });
-            });
-        }
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.pending_load.is_some() {ui.disable();}
             let restored = if let Page::Edit(tab) = self.page {self.editor.header(ui,tab,self.audio_output.as_ref(),self.loop_status.sample_rate)}else{false};
@@ -1323,10 +1278,8 @@ impl SynthApp {
                     if let Some(output) = &mut self.audio_output {
                         output.show_alerts(ui);
                     }
-                    ui.add_space(12.0);
-                    ui.label("A small synthesizer, built in Rust.");
                     self.input_controls(ui);
-                    ui.add_space(12.0);
+                    ui.add_space(5.0);
                     egui::Frame::group(ui.style())
                         .fill(egui::Color32::from_rgb(34, 31, 28))
                         .show(ui, |ui| {
@@ -1440,6 +1393,9 @@ impl SynthApp {
             output.layers.finish_pass(ctx.cumulative_pass_nr());
         }
         let modal_was_open = self.show_how_to || self.file_dialog.is_some();
+        if self.show_live_keys {
+            self.live_modal(ctx);
+        }
         self.file_modal(ctx);
 
         if self.show_how_to {
@@ -1451,7 +1407,7 @@ impl SynthApp {
                 ui.monospace("White keys   A  S  D  F  G  H  J  K  L  ;  '");
                 ui.label("Shift: octave up. Control: octave down. Hold multiple keys for chords.");
                 ui.label("Lower Keys: Z X C V B N M , . / play C D E F G A B C D E. Both inputs use Shift/Control for octave changes.");
-                ui.label("Add and configure inputs in Inputs, then connect each to the desired synths. Track selection only changes what you edit. Keys 1–7 change oscillator 1’s waveform.");
+                ui.label("Toggle Live to play on any editor tab. Open Keys to connect keyboard rows to mixer synths. Track selection only changes what you edit. Keys 1–7 change oscillator 1’s waveform.");
                 ui.label("Escape closes this help. On the audio settings page, Escape returns to the synth. On the main page, outside menus and help, Escape exits the app.");
                 ui.add_space(8.0);
                 if ui.button("Close").clicked() {
@@ -1485,12 +1441,13 @@ impl SynthApp {
         {
             self.page = Page::Main;
         }
-        let captured = self.page != Page::Main
+        let captured = self.page == Page::Audio
             || modal_was_open
             || captured_before
             || ctx.wants_keyboard_input()
-            || egui::Popup::is_any_open(ctx)
-            || self.pending_load.is_some();
+            || (!self.show_live_keys && egui::Popup::is_any_open(ctx))
+            || (live_modal_open && !self.show_live_keys);
+        self.sync_monitor();
         let previous = self.selected_settings().oscillators.first_waveform();
         let held_before = self.keys.held_count();
         let close = self.handle_input(&events, focused, captured);
@@ -1514,6 +1471,7 @@ impl eframe::App for SynthApp {
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.save_preferences();
         self.release_all();
         self.send_event(SynthEvent::Shutdown);
     }
@@ -1543,6 +1501,7 @@ pub(crate) fn run(
             app.loop_monitor = audio.0;
             app.audio_output = Some(audio.1);
             app.editor.enable_recovery();
+            let startup = app.restore_preferences(startup);
             if let Err(error) = app.start(startup) {
                 app.project_error = true;
                 app.project_message = error;
@@ -2045,7 +2004,7 @@ mod tests {
             text_position(&output, "Audio settings & health"),
         );
         assert!(app.page == Page::Audio);
-        assert!(matches!(receiver.try_recv().unwrap(), SynthEvent::AllOff));
+        assert!(receiver.try_recv().is_err());
         let output = draw(&mut app, &ctx, vec![key(Key::A, true)]);
         text_position(&output, "Audio output is unavailable.");
         assert!(receiver.try_recv().is_err());
@@ -2771,7 +2730,7 @@ mod tests {
         click(&mut app, &ctx, text_position(&output, "Save"));
 
         assert!(app.file_dialog.is_some());
-        assert!(matches!(receiver.try_recv().unwrap(), SynthEvent::AllOff));
+        assert!(receiver.try_recv().is_err());
         let output = draw(&mut app, &ctx, vec![key(Key::A, true)]);
         text_position(&output, "Save mixer profile");
         assert!(!output.shapes.iter().any(|s|matches!(&s.shape, egui::Shape::Text(t) if matches!(t.galley.job.text.as_str(),"Load mixer profile"|"Save song"))));
@@ -2853,7 +2812,7 @@ mod tests {
         let output = draw(&mut app, &ctx, vec![]);
         click(&mut app, &ctx, text_position(&output, "How to"));
         assert!(app.show_how_to);
-        assert!(matches!(receiver.try_recv().unwrap(), SynthEvent::AllOff));
+        assert!(receiver.try_recv().is_err());
         let output = draw(&mut app, &ctx, vec![key(Key::A, true)]);
         text_position(&output, "Play with your keyboard");
         assert!(receiver.try_recv().is_err());
@@ -3206,6 +3165,169 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::default(),
         }
+    }
+
+    #[test]
+    fn follow_tracks_character_changes_while_lock_preserves_the_sound() {
+        let (sender, _receiver) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(44100),
+            Adsr::default(),
+        );
+        app.editor
+            .open(songs::get("fur_elise").unwrap(), &app.synths, None)
+            .unwrap();
+        app.open_tab(Tab::Character).unwrap();
+        app.monitor = live_keys::Source::Follow;
+        app.sync_monitor();
+        let original = app.monitored.clone().unwrap();
+        app.monitor = live_keys::Source::Lock;
+        app.editor
+            .load_item(Tab::Character, "Linnet", None)
+            .unwrap();
+        app.sync_monitor();
+        assert_eq!(app.monitored.as_ref(), Some(&original));
+        app.monitor = live_keys::Source::Follow;
+        app.sync_monitor();
+        assert_ne!(app.monitored.as_ref(), Some(&original));
+        assert_eq!(
+            app.monitored.as_deref(),
+            app.editor.live_sound(Tab::Character).as_ref()
+        );
+        app.monitor = live_keys::Source::Mixer;
+        app.sync_monitor();
+        assert!(app.monitored.is_none());
+    }
+
+    #[test]
+    fn live_picker_keeps_routing_and_preset_when_applying_to_mixer() {
+        let (sender, receiver) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(44100),
+            Adsr::default(),
+        );
+        app.editor
+            .open(songs::get("fur_elise").unwrap(), &app.synths, None)
+            .unwrap();
+        app.open_tab(Tab::Character).unwrap();
+        let ctx = egui::Context::default();
+        app.show_live_keys = true;
+        draw(&mut app, &ctx, vec![]);
+        let frame = draw(&mut app, &ctx, vec![]);
+        click(&mut app, &ctx, text_position(&frame, "Add input"));
+        draw(&mut app, &ctx, vec![]);
+        let frame = draw(&mut app, &ctx, vec![]);
+        assert_eq!(app.inputs.len(), 2);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(SynthEvent::ConfigureInput { .. })
+        ));
+        click(&mut app, &ctx, text_position(&frame, "Sine keys"));
+        let frame = draw(&mut app, &ctx, vec![]);
+        click(&mut app, &ctx, text_position(&frame, "Pluck"));
+        let Ok(SynthEvent::EditSynth { id, settings }) = receiver.try_recv() else {
+            panic!("expected preset change")
+        };
+        app.return_to_mixer(true).unwrap();
+        assert_eq!(app.inputs.len(), 2);
+        assert_eq!(
+            app.synths.iter().find(|s| s.id == id).unwrap().settings,
+            *settings
+        );
+    }
+
+    #[test]
+    fn live_keyboard_follows_editor_tabs_and_respects_toggle_and_modal() {
+        let (sender, receiver) = mpsc::channel();
+        let mut app = SynthApp::new(
+            sender,
+            Waveform::Sine,
+            VoiceMode::Polyphonic,
+            Oscilloscope::new(44100),
+            Adsr::default(),
+        );
+        app.editor
+            .open(songs::get("fur_elise").unwrap(), &app.synths, None)
+            .unwrap();
+        let ctx = egui::Context::default();
+        for tab in [Tab::Character, Tab::Song, Tab::Sound, Tab::Drums, Tab::Band] {
+            app.open_tab(tab).unwrap();
+            draw(&mut app, &ctx, vec![]);
+            draw(&mut app, &ctx, vec![key(Key::A, true)]);
+            assert!(
+                matches!(receiver.try_recv(), Ok(SynthEvent::On { pitch: 60, .. })),
+                "{}",
+                tab.title()
+            );
+            draw(&mut app, &ctx, vec![key(Key::A, false)]);
+            assert!(matches!(receiver.try_recv(), Ok(SynthEvent::Off { .. })));
+        }
+        let frame = draw(&mut app, &ctx, vec![key(Key::A, true)]);
+        assert!(matches!(receiver.try_recv(), Ok(SynthEvent::On { .. })));
+        click(&mut app, &ctx, text_position(&frame, "Live"));
+        assert!(matches!(receiver.try_recv(), Ok(SynthEvent::AllOff)));
+        assert_eq!(app.keys.held_count(), 0);
+        let frame = draw(&mut app, &ctx, vec![key(Key::A, false), key(Key::S, true)]);
+        assert!(receiver.try_recv().is_err());
+        click(&mut app, &ctx, text_position(&frame, "Live"));
+        let frame = draw(&mut app, &ctx, vec![key(Key::A, true)]);
+        assert!(matches!(receiver.try_recv(), Ok(SynthEvent::On { .. })));
+        click(&mut app, &ctx, text_position(&frame, "Keys…"));
+        assert!(receiver.try_recv().is_err());
+        let frame = draw(&mut app, &ctx, vec![key(Key::D, true)]);
+        text_position(&frame, "Live keyboard");
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(SynthEvent::On { pitch: 64, .. })
+        ));
+        assert_eq!(app.keys.held_count(), 2);
+        draw(&mut app, &ctx, vec![key(Key::A, false)]);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(SynthEvent::Off { id: 60, .. })
+        ));
+        let frame = draw(&mut app, &ctx, vec![]);
+        click(&mut app, &ctx, text_position(&frame, "Upper Keys"));
+        let frame = draw(&mut app, &ctx, vec![key(Key::F, true)]);
+        text_position(&frame, "Lower Keys");
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(SynthEvent::On { pitch: 65, .. })
+        ));
+        draw(
+            &mut app,
+            &ctx,
+            vec![key(Key::F, false), key(Key::Escape, true)],
+        );
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(SynthEvent::Off { id: 65, .. })
+        ));
+        assert!(app.show_live_keys);
+        let frame = draw(&mut app, &ctx, vec![]);
+        click(&mut app, &ctx, text_position(&frame, "Input 1"));
+        draw(
+            &mut app,
+            &ctx,
+            vec![key(Key::G, true), Event::Text("g".into())],
+        );
+        assert!(receiver.try_recv().is_err());
+        assert!(app.inputs[0].name.contains('g'));
+        let frame = draw(&mut app, &ctx, vec![]);
+        click(&mut app, &ctx, text_position(&frame, "Done"));
+        assert!(!app.show_live_keys);
+        assert!(receiver.try_recv().is_err());
+        draw(&mut app, &ctx, vec![key(Key::D, false)]);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(SynthEvent::Off { id: 64, .. })
+        ));
     }
 
     #[test]

@@ -107,7 +107,6 @@ impl Editor {
                 let kit = DrumKit::register(storage::drum_kits::get(name)?)?;
                 self.workspace.set_kit(kit);
                 self.character.profile.instruments.drums = kit;
-                Self::stop(output);
             }
             Tab::Sound => {
                 let patch = *self.designer.library.get(name).ok_or("Select a sound")?;
@@ -125,29 +124,31 @@ impl Editor {
             Tab::Drums => {
                 self.drums
                     .load(draft, storage::drum_kits::DIRECTORY, name)?;
-                Self::stop(output);
             }
             Tab::Character => {
                 self.character.profile = self.band.character(name)?;
                 self.workspace.saved = Some(self.character.profile.clone());
                 self.workspace
                     .set_kit(self.character.profile.instruments.drums);
-                Self::stop(output);
             }
             Tab::Band => {
                 self.band.load(storage::bands::DIRECTORY, name)?;
-                Self::stop(output);
             }
             Tab::Song => return Err("Songs use project files".into()),
         }
         if tab == Tab::Sound {
             self.designer.linked_preview = true;
-            if let Some(out) = output {
+            if self.playing.is_some() {
+                self.refresh_preview = true;
+            } else if let Some(out) = output {
                 self.update_sound_preview(out, None);
             }
         }
+        self.refresh_preview |= tab != Tab::Sound;
         self.record(tab);
-        self.refresh();
+        if tab == Tab::Drums && self.workspace.song_mapping {
+            self.refresh();
+        }
         self.error.clear();
         self.message.clear();
         Ok(())

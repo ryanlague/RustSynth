@@ -190,6 +190,39 @@ impl Instrument {
         instrument
     }
 
+    /// Trigger a live keyboard without recording a sequencer event.
+    pub fn press(&mut self, id: u16, pitch: u8, rate: u32) {
+        let sound = self.note_sound(pitch);
+        let syllable = self.settings.phrase.as_ref().and_then(|phrase| {
+            self.key_pressed = true;
+            self.settings.step(phrase.index(self.id, self.key_group))
+        });
+        if let (Some(sound), Some(synth)) = (sound, self.keyboard.as_deref_mut()) {
+            LiveEngine::note_on(synth, id, sound, Velocity::default(), rate, syllable);
+        }
+    }
+
+    pub fn release(&mut self, id: u16, rate: u32) {
+        if let Some(synth) = &mut self.keyboard {
+            synth.note_off(id, config::LIVE_GLOBAL_AMPLITUDE, rate);
+        }
+    }
+
+    fn advance_key_group(&mut self) {
+        if self.key_pressed {
+            self.key_pressed = false;
+            self.key_group = self.key_group.wrapping_add(1);
+        }
+    }
+
+    /// Render a standalone keyboard to the Studio monitor.
+    pub fn keyboard_sample(&mut self, rate: u32) -> f32 {
+        self.advance_key_group();
+        self.keyboard.as_mut().map_or(0., |s| {
+            (s.next_sample(rate) * self.settings.amplitude) as f32
+        })
+    }
+
     fn playback(id: u8, settings: SynthSettings) -> Box<Self> {
         Box::new(Self {
             id,
@@ -1020,6 +1053,44 @@ impl LiveEngine {
         }
         None
     }
+    // Sound a held input on a destination without recording another note event.
+    fn play_key(&mut self, synth_id: u8, input: InputId, id: u8, pitch: u8) {
+        let rate = self.sample_rate;
+        if let Some(node) = self.instrument_mut(synth_id) {
+            node.press(input.note_id(id), pitch, rate);
+        }
+    }
+
+    fn resume_input(&mut self, index: usize, synth_id: u8) {
+        let input = InputId((index + 1) as u8);
+        for id in 0..=u8::MAX {
+            if let Some(pitch) = self.keys_held[index][usize::from(id)] {
+                self.play_key(synth_id, input, id, pitch);
+            }
+        }
+    }
+
+    fn resume_keyboard(&mut self, previous: &Self) {
+        for (index, kind) in self.inputs.into_iter().enumerate() {
+            let Some(kind) = kind else { continue };
+            let Some(source) = previous.inputs.iter().position(|k| *k == Some(kind)) else {
+                continue;
+            };
+            if previous.keys_held[source].iter().all(Option::is_none) {
+                continue;
+            }
+            for id in 0..=u8::MAX {
+                if let Some(pitch) = previous.keys_held[source][usize::from(id)] {
+                    self.handle(SynthEvent::On {
+                        input: InputId((index + 1) as u8),
+                        id,
+                        pitch,
+                    });
+                }
+            }
+        }
+    }
+
     fn release_keyboard(&mut self) {
         self.input_note_limit_reached = false;
         for index in 0..config::MAX_INPUTS {
@@ -1094,7 +1165,9 @@ impl LiveEngine {
                 }
                 {
                     self.routing_error = None;
-                    if !enabled {
+                    if enabled && !self.note_routes[index][usize::from(synth_id)] {
+                        self.resume_input(index, synth_id);
+                    } else if !enabled {
                         let held = self.keys_held[index];
                         let rate = self.sample_rate;
                         if let Some(synth) = self.live_synth_mut(synth_id) {
@@ -1150,8 +1223,13 @@ impl LiveEngine {
             }
             SynthEvent::Snapshot(mut project, reply) => {
                 // Buffers were reserved by the UI; copying events never allocates here.
-                let result = if self.transport.running {
-                    Err("Stop playback before saving".into())
+                let mut recording = false;
+                self.each_track(|track| {
+                    recording |=
+                        track.looper.armed() || track.looper.state() == LoopState::Recording;
+                });
+                let result = if recording {
+                    Err("Finish recording or disarm all tracks before taking a snapshot".into())
                 } else {
                     project.click_enabled = self.metronome.enabled();
                     project.click_solo = self.click_solo;
@@ -1175,6 +1253,7 @@ impl LiveEngine {
             }
             SynthEvent::ReplaceEngine(mut replacement, reply) => {
                 // Both engines are owned by boxes. The old engine is destroyed by UI.
+                replacement.resume_keyboard(self);
                 std::mem::swap(self, &mut replacement);
                 // The UI may close its acknowledgement channel while shutting down.
                 drop(reply.try_send(replacement));
@@ -1234,25 +1313,9 @@ impl LiveEngine {
                     }
                     cursor = track.next.as_deref_mut();
                 }
-                let rate = self.sample_rate;
                 for synth_id in 1..=u8::MAX {
                     if self.note_routes[index][usize::from(synth_id)] {
-                        let node = self.instrument_mut(synth_id).unwrap();
-                        let sound = node.note_sound(pitch);
-                        let syllable = node.settings.phrase.as_ref().and_then(|phrase| {
-                            node.key_pressed = true;
-                            node.settings.step(phrase.index(synth_id, node.key_group))
-                        });
-                        if let (Some(sound), Some(synth)) = (sound, self.live_synth_mut(synth_id)) {
-                            Self::note_on(
-                                synth,
-                                input.note_id(id),
-                                sound,
-                                Velocity::default(),
-                                rate,
-                                syllable,
-                            );
-                        }
+                        self.play_key(synth_id, input, id, pitch);
                     }
                 }
             }
@@ -1439,11 +1502,7 @@ impl LiveEngine {
         let settings = self.transport.settings;
         self.handle(SynthEvent::PlayLoop(settings));
         let rate = self.sample_rate;
-        let position = self
-            .transport
-            .tempo
-            .sample_at(beat, settings.bpm, rate)
-            .min(self.transport.length - 1);
+        let position = self.sample_at_beat(beat).min(self.transport.length - 1);
         self.transport.position = position;
         self.metronome.seek(&self.transport);
         if position > 0 {
@@ -1460,14 +1519,22 @@ impl LiveEngine {
 
     /// Resolve a preview region once per edit, including written tempo changes.
     pub fn preview_samples(&self, start: f64, end: f64) -> std::ops::Range<usize> {
+        let start = self.sample_at_beat(start).min(self.transport.length - 1);
+        start
+            ..self
+                .sample_at_beat(end)
+                .clamp(start + 1, self.transport.length)
+    }
+
+    fn sample_at_beat(&self, beat: f64) -> usize {
         let clock = &self.transport;
-        let sample = |beat| {
-            clock
-                .tempo
-                .sample_at(beat, clock.settings.bpm, self.sample_rate)
-        };
-        let start = sample(start).min(clock.length - 1);
-        start..sample(end).clamp(start + 1, clock.length)
+        clock
+            .tempo
+            .sample_at(beat, clock.settings.bpm, self.sample_rate)
+    }
+
+    pub fn seek_preview_beat(&mut self, beat: f64) {
+        self.seek_preview(self.sample_at_beat(beat));
     }
 
     pub fn preview_position(&self) -> usize {
@@ -1518,10 +1585,18 @@ impl LiveEngine {
             return;
         }
         if let Some(synth) = self.live_synth_mut(id) {
+            let mode_changed = synth.voice_mode() != settings.mode;
             synth.set_oscillators(settings.oscillators);
             synth.set_envelope(settings.env);
             settings.configure_tone(synth);
             synth.set_voice_mode(settings.mode, rate);
+            if mode_changed {
+                for index in 0..config::MAX_INPUTS {
+                    if self.note_routes[index][usize::from(id)] {
+                        self.resume_input(index, id);
+                    }
+                }
+            }
         }
     }
 
@@ -1564,6 +1639,10 @@ impl LiveEngine {
             }
             cursor = track.next.as_deref_mut();
         }
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.transport.running
     }
 
     pub fn playback_beat(&self) -> f64 {
@@ -1640,10 +1719,7 @@ impl LiveEngine {
         let has_solo = self.has_solo();
         let rate = self.sample_rate;
         for instrument in self.instruments.keyboards() {
-            if instrument.key_pressed {
-                instrument.key_pressed = false;
-                instrument.key_group = instrument.key_group.wrapping_add(1);
-            }
+            instrument.advance_key_group();
             if let Some(keyboard) = &mut instrument.keyboard {
                 let sample = render_keyboard(
                     keyboard,
@@ -2643,6 +2719,51 @@ mod tests {
     }
 
     #[test]
+    fn held_keys_follow_routes_voice_mode_and_engine_changes_until_release() {
+        let new_engine = || {
+            LiveEngine::new(
+                Waveform::Sine,
+                VoiceMode::Polyphonic,
+                8000,
+                LoopMonitor::default(),
+            )
+        };
+        let mut engine = new_engine();
+        let mut settings = engine.instrument(1).unwrap().settings;
+        engine.handle(SynthEvent::AddSynth(Instrument::new(2, settings)));
+        engine.handle(SynthEvent::On {
+            input: DEFAULT_INPUT_ID,
+            id: 60,
+            pitch: 72,
+        });
+        engine.handle(SynthEvent::NoteRoute {
+            input: DEFAULT_INPUT_ID,
+            synth_id: 2,
+            enabled: true,
+        });
+        assert!(engine.live_synth_mut(2).unwrap().is_active());
+        settings.mode = VoiceMode::Legato;
+        engine.edit_synth(1, settings);
+        for _ in 0..4000 {
+            engine.next_sample();
+        }
+        assert!(engine.live_synth_mut(1).unwrap().is_active());
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        engine.handle(SynthEvent::ReplaceEngine(Box::new(new_engine()), tx));
+        drop(rx.try_recv().unwrap());
+        assert_eq!(engine.keys_held[0][60], Some(72));
+        assert!(engine.live_synth_mut(1).unwrap().is_active());
+        engine.handle(SynthEvent::Off {
+            input: DEFAULT_INPUT_ID,
+            id: 60,
+        });
+        for _ in 0..4000 {
+            engine.next_sample();
+        }
+        assert!(!engine.live_synth_mut(1).unwrap().is_active());
+    }
+
+    #[test]
     fn note_patchbay_supports_fanout_and_repatching_releases_only_its_destination() {
         let mut engine = LiveEngine::new(
             Waveform::Sine,
@@ -3065,7 +3186,7 @@ mod tests {
     }
 
     #[test]
-    fn stopped_snapshot_and_engine_replacement_preserve_recorded_playback() {
+    fn playback_snapshots_and_engine_replacement_preserve_recorded_playback() {
         let (mut engine, _) = recorded(VoiceMode::Polyphonic);
         engine.handle(SynthEvent::StopLoop);
         let kind = crate::presets::InstrumentKind::Keys;
@@ -3104,6 +3225,22 @@ mod tests {
                 events: Vec::with_capacity(config::RECORDING_CAPACITY),
             }],
         });
+        let snapshot = |engine: &mut LiveEngine| {
+            let mut copy = project.clone();
+            copy.tracks[0].events.reserve(config::RECORDING_CAPACITY);
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            engine.handle(SynthEvent::Snapshot(copy, tx));
+            rx.try_recv().unwrap()
+        };
+        engine.handle(SynthEvent::PlayLoop(settings));
+        engine.next_sample();
+        let beat = engine.playback_beat();
+        assert_eq!(snapshot(&mut engine).unwrap().tracks[0].events.len(), 2);
+        assert_eq!(engine.playback_beat(), beat);
+        assert!(engine.is_playing());
+        engine.handle(SynthEvent::ArmTrack(1));
+        assert!(snapshot(&mut engine).is_err());
+        engine.handle(SynthEvent::StopLoop);
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         engine.handle(SynthEvent::Snapshot(project, tx));
         let project = rx.try_recv().unwrap().unwrap();

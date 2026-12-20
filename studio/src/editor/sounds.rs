@@ -199,12 +199,12 @@ impl Designer {
                     .text("Patch octave"),
                 );
                 ui.separator();
-                ui.strong("Tone filter");
                 let mut hz = match patch.filter {
                     ToneFilter::Off => 1500.,
                     ToneFilter::LowPass(f) | ToneFilter::HighPass(f) => f,
                 };
                 ui.horizontal_wrapped(|ui| {
+                    ui.strong("Tone filter");
                     ui.selectable_value(&mut patch.filter, ToneFilter::Off, "Off");
                     ui.selectable_value(&mut patch.filter, ToneFilter::LowPass(hz), "Low-pass");
                     ui.selectable_value(&mut patch.filter, ToneFilter::HighPass(hz), "High-pass");

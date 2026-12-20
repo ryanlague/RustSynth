@@ -101,6 +101,7 @@ impl Editor {
         ui: &mut egui::Ui,
         output: Option<&AudioOutput>,
         tab: Tab,
+        rate: u32,
     ) {
         if self.recovery.offer {
             ui.horizontal_wrapped(|ui| {
@@ -112,7 +113,6 @@ impl Editor {
                     if Path::new(path).exists() && ui.button(label).clicked() {
                         match Snapshot::read(path) {
                             Ok(mut s) => {
-                                Self::stop(output);
                                 s.draft.sync_patches();
                                 self.draft = Some(s.draft);
                                 self.mixer_defaults = s.mixer_defaults;
@@ -132,6 +132,7 @@ impl Editor {
                                 self.checkpoint(Tab::Song);
                                 self.checkpoint(tab);
                                 self.changed();
+                                self.follow_song_change(tab == Tab::Band, output, rate);
                                 self.recovery.offer = false;
                             }
                             Err(e) => self.error = format!("Recovery failed · {e}"),

@@ -194,6 +194,9 @@ impl Editor {
             h.past.push(previous);
         }
         h.future.clear();
+        if matches!(i, Target::Band | Target::Song) {
+            self.band.reset();
+        }
         self.changed();
         true
     }
@@ -206,7 +209,6 @@ impl Editor {
         self.recovery.schedule();
         self.error.clear();
         self.message.clear();
-        self.band.reset();
     }
     pub(super) fn restore(&mut self, tab: Tab, undo: bool) {
         let i = self.stack(tab);

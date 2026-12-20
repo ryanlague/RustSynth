@@ -72,8 +72,11 @@ cargo run --release -p studio -- --song fur_elise
 ```
 
 `--song` takes the same bare song ID as the conductor. Playback starts stopped.
-Studio opens on **Nightingale** independently of the saved band lineup.
-Press **Preview song** to hear the syllables, or use **Edit Lead**, **Edit Chords**, **Edit Bass** or
+Studio starts with **Nightingale** on first launch. On normal exit it saves the
+character name, song path, Live toggle, keyboard source and locked patch in
+`.studio/preferences.json`. An explicit `--song` overrides the remembered song.
+Unsaved edits are handled separately by draft recovery.
+Press **▶** to hear the syllables, or use **Edit Lead**, **Edit Chords**, **Edit Bass** or
 **Edit kit** to work on one part. Click **Character Designer** to return.
 **Use on Player** copies the character into the selected band slot for ensemble testing.
 
@@ -84,7 +87,7 @@ Saving from Sound Designer also makes the current sound reusable on its own.
 
 The **Song** dropdown beside **Save** and **Load** switches songs without
 leaving your tab or replacing your character. It lists files in `data/songs/`.
-Switching stops playback. Studio asks before replacing pending song edits or a
+A running preview starts the new song at its first bar. Studio asks before replacing pending song edits or a
 live mixer session. Use **Edit song** → **Load** to enter another file path.
 Choose **New song** → **Start blank song** in Song Editor to start with a piano track.
 Use **Track** to select a part or **+ Add track** to create one.
@@ -128,7 +131,7 @@ and volume unchanged.
   current tempo, time signature, bar and zero-based beat.
   Use **From beat** and **Loop to** for a repeating preview region in
   zero-based beats. **Track** isolates a part even when muted. During
-  **Track** or **Preview song** playback, edit notes, levels and tempo or
+  **Track** or **▶** playback, edit notes, levels and tempo or
   undo and redo changes without stopping. Clicking a key or note plays it
   over the preview. Invalid edits leave the last valid sequence playing.
 - **Sound Designer** opens on a character role. Use **+ Oscillator** to
@@ -146,7 +149,7 @@ and volume unchanged.
   Hover over a highlighted name to compare values and double-click to restore
   that setting. When the layer count differs, double-click **Layers** to
   restore the saved layer arrangement while keeping the current mix.
-  **Preview song** respects mute and solo settings. Sound edits and
+  **▶** respects mute and solo settings. Sound edits and
   undo/redo keep the playhead moving. Choose **Piano** for a fixed reference
   and use **Match piano**
   to adjust its measured level. Save named sounds in `data/sounds/`.
@@ -162,9 +165,12 @@ and volume unchanged.
   library. **Use on Player** applies a copy to the selected band member.
 - **Band Simulator** lets you hear one to eight players. Try different
   characters, redistribute the parts and solo a player. **Edit character**
-  opens a copy in Character Designer. **Save** stores the lineup with copies
+  opens a copy in Character Designer. While the band plays, edits affect only
+  that player. **Solo character** lets you hear the draft alone. Choose
+  **Use on Player** to keep the change in the lineup. **Save** stores the lineup with copies
   of its character settings in `data/bands/`. Loading a lineup redistributes
-  the current song.
+  the current song. Try opening `kashmir`, then load **Led Zeppelin** in
+  Band Simulator and choose **▶** to hear the four-player arrangement.
 
 Editor previews use the primary output and bypass Mixer bus routing.
 **Apply to mixer** or returning to **Mixer** brings the draft into the live
@@ -293,10 +299,29 @@ sounding voice, including release tails. This affects only the display; chords
 may still move as higher notes shift relative to the reference. With no suitable
 trigger, the view uses the latest samples.
 
-While navigating a UI control, musical shortcuts are paused. Key releases still
-work. Close the modal to return to musical keyboard input. Escape dismisses
-an open selector; otherwise, while playing, it closes the window. You can also
-close the window with its close button.
+**Live** enables the computer keyboard across the Mixer and every editor tab.
+Open **Keys…** to route upper and lower rows to mixer synths, layer sounds,
+or change a mixer preset while playing. The keys keep working in this panel
+and its dropdowns. Text fields take priority when typing. Turning Live off
+releases held keys and leaves the song running.
+
+**Mixer inputs** uses the existing keyboard routing and supports recording.
+**Follow** plays the sound you’re editing. **Lock** keeps that sound as you
+switch tabs or characters. Both use the primary preview output and bypass
+Mixer recording. The piano shows held pitches, including octave shifts.
+
+The transport shows tempo, time signature, bar and beat. Use **▶** and
+**■** or press Space to toggle playback. Editor previews keep the current
+beat across character, sound, kit and band changes. Replacing a running
+preview blends the two versions for 10 ms. Switching between the Mixer
+and editors during playback transfers the current beat. Finish recording or
+disarm tracks before switching to an editor. Editor solos, loop regions and
+band assignments apply only to preview playback.
+
+A stereo limiter protects the primary output when you play along. **LIMIT**
+appears for one second after the combined signal exceeds full scale. Lower
+instrument or track levels if it lights frequently. Mixer clipping warnings
+still identify overloads earlier in the signal path.
 
 Live mode starts with sine waves in polyphonic mode. Live keys and each loop track have independent pools of eight voices, all using
 their linked synth’s voice mode. Each card’s waveform and envelope controls apply
@@ -623,6 +648,7 @@ Give featured parts distinct priorities to specify the order.
 | `frere_jacques` | 4 | Four canon voices in entry order |
 | `fur_elise` | 6 | Melody II, Melody I, harmony |
 | `hey_jude` | 7 | Lead, lower harmony, upper harmony |
+| `kashmir` | 5 | Rising guitar, room kit, pedal bass, wordless call |
 | `night_drive` | 8 | Lead call, answer, synth bass |
 | `ode_to_joy` | 6 | Ode call, answer, bass |
 | `paper_lanterns` | 8 | Lantern call, answer, soft harmony |
@@ -739,7 +765,7 @@ In Sound Designer, **S** highlights soloed layers in gold. **M** mutes a
 layer. Muted layers and those excluded by a solo dim but remain editable. Solo several
 layers together or use **Clear S/M** to hear the full mix again. These
 buttons only affect previews. Saving keeps the complete patch.
-In **Preview song**, sound edits and oscillator solo/mute follow every
+In **▶**, sound edits and oscillator solo/mute follow every
 instance of the instrument kind, even across roles. For example, changing
 Linnet’s bass in Für Elise lets you hear the edit on all six piano parts.
 Only the selected role or mixer synth is edited in the draft.
@@ -773,7 +799,7 @@ Hover over a phrase in the preset picker to see its syllables and order.
 **Choir scat** shuffles six short syllables. For a single sound, try
 **Syllable Da**, **Syllable La** or **Syllable Tee**.
 Try **Edit Lead**
-and **Preview song** with `cargo run --release -p studio -- --song fur_elise`.
+and **▶** with `cargo run --release -p studio -- --song fur_elise`.
 Save the character to keep a role's phrase tied to its preset. Saving a
 sound includes the phrase in the sound itself. Phrases are optional and
 songs need no pronunciation data.

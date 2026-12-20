@@ -69,7 +69,7 @@ impl CharacterDesigner {
         action: &mut Action,
     ) {
         let member = &mut self.profile;
-        let before = (member.family, member.instruments);
+
         ui.add_space(8.);
         identity(ui, member, player, action);
         ui.add_space(12.);
@@ -88,9 +88,6 @@ impl CharacterDesigner {
         }
         ui.add_space(12.);
         drums(ui, set, edited_kit, action);
-        if before != (member.family, member.instruments) && matches!(action, Action::None) {
-            *action = Action::Stop;
-        }
     }
 }
 

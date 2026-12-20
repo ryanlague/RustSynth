@@ -99,6 +99,7 @@ impl Audition {
 pub(crate) enum Preview {
     Audition(Box<Audition>),
     Song {
+        rate: u32,
         players: Vec<LiveEngine>,
         design_source: Option<u8>,
         region: Option<Region>,
@@ -114,6 +115,13 @@ pub(super) fn solo_song(song: &Song, id: u8) -> Result<Song, String> {
     track.solo = false;
     Ok(solo)
 }
+#[derive(Default)]
+pub(super) struct Edits<'a> {
+    pub player: Option<usize>,
+    pub patches: &'a [(u8, SynthSettings)],
+    pub kit: Option<&'a rust_synth_engine::instrument_set::KitFile>,
+}
+
 impl Preview {
     pub fn design(
         sound: SynthSettings,
@@ -221,15 +229,23 @@ impl Preview {
         parts: &[(Vec<u8>, InstrumentSet)],
         patches: &[(u8, SynthSettings)],
     ) -> Result<Self, String> {
-        Self::arrangement(song, rate, beat, parts, patches, None)
+        Self::arrangement(
+            song,
+            rate,
+            beat,
+            parts,
+            Edits {
+                patches,
+                ..Default::default()
+            },
+        )
     }
     pub(super) fn arrangement(
         song: &Song,
         rate: u32,
         beat: f64,
         parts: &[(Vec<u8>, InstrumentSet)],
-        patches: &[(u8, SynthSettings)],
-        kit: Option<&rust_synth_engine::instrument_set::KitFile>,
+        edits: Edits<'_>,
     ) -> Result<Self, String> {
         song.validate()?;
         if parts.is_empty() {
@@ -237,7 +253,7 @@ impl Preview {
         }
         let mut players = Vec::with_capacity(parts.len());
         let enabled: Vec<_> = song.enabled_tracks().map(|track| track.id).collect();
-        for (ids, set) in parts {
+        for (index, (ids, set)) in parts.iter().enumerate() {
             let audible: Vec<_> = ids
                 .iter()
                 .copied()
@@ -249,23 +265,43 @@ impl Preview {
             let mut engine = song.prepare_playback(&audible, rate, *set)?;
             engine.handle(SynthEvent::SetClick(false));
             engine.handle(SynthEvent::SoloClick(false));
-            for &(id, settings) in patches {
-                engine.edit_synth(id, settings);
-            }
-            if let Some(kit) = kit {
-                engine.apply_preview_kit(song, kit)?;
+            if edits.player.is_none_or(|i| i == index) {
+                for &(id, settings) in edits.patches {
+                    engine.edit_synth(id, settings);
+                }
+                if let Some(kit) = edits.kit {
+                    engine.apply_preview_kit(song, kit)?;
+                }
             }
             engine.start_at_beat(beat);
             players.push(*engine);
         }
         if players.is_empty() {
-            return Err("No audible tracks. Check mute and solo in the mixer.".into());
+            // Muting the last part must silence the old mix without freezing the clock.
+            let mut clock = song.prepare_studio(
+                Some(&[]),
+                rate,
+                crate::live_engine::LoopMonitor::default(),
+                None,
+            )?;
+            clock.handle(SynthEvent::SetClick(false));
+            clock.start_at_beat(beat);
+            players.push(*clock);
         }
         Ok(Self::Song {
+            rate,
             players,
             design_source: None,
             region: None,
         })
+    }
+
+    fn seek(&mut self, beat: f64) {
+        if let Self::Song { players, .. } = self {
+            for engine in players {
+                engine.seek_preview_beat(beat);
+            }
+        }
     }
 
     pub fn set_region(&mut self, range: Option<(f64, f64)>) {
@@ -317,6 +353,7 @@ impl Preview {
 /// Auditioning a key must not replace or pause the running sequence.
 #[derive(Default)]
 pub(crate) struct PreviewMix {
+    fade: crate::monitor::Fade<Preview>,
     song: Option<Preview>,
     audition: Option<Preview>,
 }
@@ -327,11 +364,13 @@ impl PreviewMix {
             Some(Preview::Audition(_)) => Self {
                 audition: std::mem::replace(&mut self.audition, sound),
                 song: None,
+                fade: Default::default(),
             },
             _ => std::mem::replace(
                 self,
                 Self {
                     song: sound,
+                    fade: Default::default(),
                     audition: None,
                 },
             ),
@@ -378,7 +417,10 @@ impl PreviewMix {
         self.render(&mut ())
     }
     pub fn render(&mut self, tap: &mut impl LayerTap) -> Option<f32> {
-        let song = self.song.as_mut().map(|p| p.render(tap));
+        let song = self
+            .song
+            .as_mut()
+            .map(|p| self.fade.blend(p.render(tap), Preview::next));
         let note = self
             .audition
             .as_mut()
@@ -395,10 +437,13 @@ impl PreviewMix {
 // Swapped-out engines and edits stay here until the UI can dispose of them.
 #[derive(Default)]
 pub(crate) struct PreviewInbox {
+    pub limiting: bool,
+    pub keyboard: crate::monitor::KeyboardInbox,
     pub watch_tracks: Vec<u8>,
     pub playing_step: Option<usize>,
     pub beat: Option<f64>,
-    replacement: Option<Option<Preview>>,
+    replacement: Option<Replacement>,
+    resume_mixer: Option<f64>,
     note: Option<Preview>,
     edit: Option<SequenceEdit>,
     patches: Option<(Vec<(u8, SynthSettings)>, SynthSettings)>,
@@ -406,18 +451,39 @@ pub(crate) struct PreviewInbox {
     done_edit: Option<SequenceEdit>,
     done_patches: Option<Vec<(u8, SynthSettings)>>,
 }
+enum Replacement {
+    Start(Preview),
+    Refresh(Preview),
+    Stop,
+}
+
 impl PreviewInbox {
+    pub fn refresh(&mut self, mut sound: Preview) {
+        let Some(beat) = self.beat else { return };
+        // An explicit start queued in this same buffer still owns its starting beat.
+        if matches!(self.replacement, Some(Replacement::Start(_))) {
+            sound.seek(beat);
+            self.replace(Some(sound));
+            return;
+        }
+        self.retired = PreviewMix::default();
+        self.edit = None;
+        self.patches = None;
+        self.replacement = Some(Replacement::Refresh(sound));
+    }
+
     pub fn replace(&mut self, sound: Option<Preview>) {
         if matches!(sound, Some(Preview::Audition(_))) {
             self.retired.audition = None;
             self.note = sound;
         } else {
             self.retired = PreviewMix::default();
+            self.resume_mixer = None;
             self.beat = sound.as_ref().and_then(Preview::beat);
             self.note = None;
             self.edit = None;
             self.patches = None;
-            self.replacement = Some(sound);
+            self.replacement = Some(sound.map_or(Replacement::Stop, Replacement::Start));
         }
     }
     pub fn sounds(&mut self, patches: &[(u8, SynthSettings)], selected: SynthSettings) {
@@ -428,9 +494,45 @@ impl PreviewInbox {
         self.done_edit = None;
         self.edit = Some(edit);
     }
-    pub fn apply(&mut self, mix: &mut PreviewMix) {
-        if let Some(sound) = self.replacement.take() {
-            self.retired = mix.replace(sound);
+    pub fn return_to_mixer(&mut self) {
+        if let Some(beat) = self.beat {
+            self.replace(None);
+            self.resume_mixer = Some(beat);
+        }
+    }
+
+    // Sample the outgoing clock at the buffer boundary. Preparing the incoming
+    // session on the UI thread can otherwise cost several buffers of playback.
+    pub fn apply_transport(&mut self, mix: &mut PreviewMix, engine: &mut LiveEngine) {
+        if let Some(beat) = self.resume_mixer.take() {
+            engine.start_at_beat(mix.beat().unwrap_or(beat));
+        } else if engine.is_playing()
+            && let Some(Replacement::Start(sound)) = &mut self.replacement
+        {
+            sound.seek(engine.playback_beat());
+            engine.handle(SynthEvent::StopLoop);
+        }
+        self.apply(mix);
+    }
+
+    fn apply(&mut self, mix: &mut PreviewMix) {
+        if let Some(replacement) = self.replacement.take() {
+            match replacement {
+                Replacement::Start(sound) => self.retired = mix.replace(Some(sound)),
+                Replacement::Stop => self.retired = mix.replace(None),
+                Replacement::Refresh(mut sound) => {
+                    // The old players kept rendering while the UI built the new ones.
+                    // Read their beat here so edits never rewind by a callback buffer.
+                    if let Some(beat) = mix.beat() {
+                        sound.seek(beat);
+                    }
+                    let Preview::Song { rate, .. } = &sound else {
+                        unreachable!()
+                    };
+                    let rate = *rate;
+                    self.retired.song = mix.fade.begin(mix.song.replace(sound), rate);
+                }
+            }
         }
         if let Some(note) = self.note.take() {
             let old = mix.replace(Some(note));
@@ -493,6 +595,130 @@ mod tests {
             .unwrap(),
         ));
         mix
+    }
+
+    #[test]
+    fn a_draft_patch_only_changes_the_selected_member_even_when_both_play_the_same_track() {
+        let song = song();
+        let track = &song.tracks[0];
+        let part = (vec![track.id], InstrumentSet::default());
+        let mut mute = song.instruments[0].kind.preset().settings;
+        mute.amplitude = 0.;
+        let mut preview = Preview::arrangement(
+            &song,
+            8000,
+            0.,
+            &[part.clone(), part],
+            Edits {
+                player: Some(1),
+                patches: &[(track.instrument_id, mute)],
+                kit: None,
+            },
+        )
+        .unwrap();
+        let Preview::Song { players, .. } = &mut preview else {
+            unreachable!()
+        };
+        let mut audible = [false; 2];
+        for (player, heard) in players.iter_mut().zip(&mut audible) {
+            let mut stereo = [0.; 2];
+            *heard = (0..400).any(|_| {
+                player.next_frame_with_layers(&mut stereo, &mut ());
+                stereo[0].abs() > 0.001
+            });
+        }
+        assert_eq!(audible, [true, false]);
+    }
+
+    #[test]
+    fn mixer_and_editor_exchange_the_render_beat_across_a_tempo_change() {
+        let mut song = song();
+        song.tempo_changes
+            .push(rust_synth_engine::tempo::TempoChange {
+                position_beats: 1.,
+                bpm: 90.,
+            });
+        let mut engine = song
+            .prepare_studio(None, 8000, Default::default(), None)
+            .unwrap();
+        let mut mix = PreviewMix::default();
+        let mut inbox = PreviewInbox::default();
+        engine.start_at_beat(0.95);
+        inbox.replace(start(&song).song);
+        for _ in 0..100 {
+            engine.next_frame(&mut [0.; 2]);
+        }
+        let beat = engine.playback_beat();
+        inbox.apply_transport(&mut mix, &mut engine);
+        assert!(!engine.is_playing());
+        assert!((beat - mix.beat().unwrap()).abs() < 0.0003);
+        for _ in 0..500 {
+            mix.next();
+        }
+        inbox.return_to_mixer();
+        for _ in 0..100 {
+            mix.next();
+        }
+        let beat = mix.beat().unwrap();
+        assert!(beat > 1.);
+        inbox.apply_transport(&mut mix, &mut engine);
+        assert!(mix.beat().is_none());
+        assert!(engine.is_playing());
+        assert!((beat - engine.playback_beat()).abs() < 0.0003);
+    }
+
+    #[test]
+    fn refreshing_players_uses_the_render_beat_and_preserves_region_and_stop() {
+        let song = song();
+        let mut inbox = PreviewInbox::default();
+        let mut mix = PreviewMix::default();
+        let part = (vec![song.tracks[0].id], InstrumentSet::default());
+        let build = |count, beat| {
+            let mut preview =
+                Preview::song(&song, 8000, beat, &vec![part.clone(); count], &[]).unwrap();
+            preview.set_region(Some((0.25, 0.5)));
+            preview
+        };
+        inbox.replace(Some(build(1, 0.25)));
+        inbox.refresh(build(1, 0.));
+        inbox.apply(&mut mix);
+        assert_eq!(mix.beat(), Some(0.25));
+        inbox.refresh(build(1, 0.));
+        inbox.refresh(build(2, 0.));
+        for _ in 0..500 {
+            mix.next();
+        }
+        assert_eq!(inbox.beat, Some(0.25));
+        inbox.apply(&mut mix);
+        assert_eq!(mix.beat(), Some(0.375));
+        let Some(Preview::Song { players, .. }) = &mix.song else {
+            panic!()
+        };
+        assert_eq!(players.len(), 2);
+        assert!(players.iter().all(|p| p.playback_beat() == 0.375));
+        let peak = (0..501)
+            .map(|_| mix.next().unwrap().abs())
+            .fold(0f32, f32::max);
+        assert!(peak > 0.001);
+        assert_eq!(mix.beat(), Some(0.25025));
+        inbox.refresh(build(1, 0.));
+        inbox.replace(None);
+        inbox.refresh(build(1, 0.));
+        inbox.apply(&mut mix);
+        assert!(mix.next().is_none());
+    }
+
+    #[test]
+    fn muting_the_last_track_keeps_time_in_silence() {
+        let mut song = song();
+        for track in &mut song.tracks {
+            track.muted = true;
+        }
+        let mut mix = start(&song);
+        for _ in 0..1000 {
+            assert_eq!(mix.next(), Some(0.));
+        }
+        assert_eq!(mix.beat(), Some(0.25));
     }
 
     #[test]

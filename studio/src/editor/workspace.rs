@@ -72,7 +72,6 @@ impl Workspace {
                     designer.monitor = Default::default();
                     self.session_sound = false;
                     self.role = role;
-                    *action = Action::Stop;
                 }
             }
             ui.separator();
@@ -82,7 +81,6 @@ impl Workspace {
             {
                 designer.monitor = Default::default();
                 self.session_sound = true;
-                *action = Action::Stop;
             }
         });
         if self.session_sound {
@@ -252,7 +250,48 @@ impl Editor {
     pub fn song_changed(&self) -> bool {
         self.song_unsaved
     }
+    pub fn sound_name(&self, patch: &SynthSettings) -> &str {
+        sound_picker::matching_name(&self.designer.library, patch).unwrap_or("Custom")
+    }
+
+    pub fn live_sound(&self, tab: Tab) -> Option<SynthSettings> {
+        let draft = self.draft.as_ref()?;
+        match tab {
+            Tab::Sound => self.audition_sound(draft).ok(),
+            Tab::Drums => self
+                .workspace
+                .kit
+                .as_ref()?
+                .sounds
+                .get(&self.workspace.component)
+                .copied(),
+            Tab::Band => Some(
+                self.workspace
+                    .component_sound(self.band.selected().instruments),
+            ),
+            Tab::Character => Some(self.workspace.component_sound(self.instruments())),
+            Tab::Song => {
+                let track = draft.song.tracks.get(self.track)?;
+                let slot = draft.song.instrument(track.instrument_id)?;
+                Some(
+                    self.instruments()
+                        .sound(slot.kind, track.resolved_role(slot.kind)),
+                )
+            }
+        }
+    }
+
     pub fn enter(&mut self, tab: Tab) {
+        if tab == Tab::Band && self.editing_player {
+            self.editing_player = false;
+            self.refresh_preview = true;
+        }
+        self.refresh_preview |= self.designer.linked_preview
+            || self.designer.monitor.active()
+            || self.workspace.session_sound
+            || matches!(self.playing, Some(Action::Band(_)))
+                != (tab == Tab::Band || self.editing_player)
+            || matches!(self.playing, Some(Action::DesignTrack(_)));
         self.designer.step = 0;
         self.designer.linked_preview = false;
         self.designer.monitor = Default::default();

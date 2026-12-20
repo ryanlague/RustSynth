@@ -1,0 +1,327 @@
+{
+  "name": "Led Zeppelin",
+  "members": [
+    {
+      "id": 11,
+      "name": "Jimmy Page",
+      "family": "Strings",
+      "instruments": {
+        "lead": {
+          "preset": "Guitar",
+          "mode": "Legato"
+        },
+        "chordal": {
+          "preset": "Guitar",
+          "mode": "Polyphonic",
+          "patch": {
+            "amplitude": 0.684834,
+            "env": {
+              "attack_sec": 0.002,
+              "decay_sec": 0.14,
+              "release_sec": 0.054,
+              "sustain_level": 0.47,
+              "soft_attack_ms": 6,
+              "second_decay": {
+                "enabled": true,
+                "start_level": 0.53,
+                "duration_sec": 0.65
+              }
+            },
+            "filter": "Off",
+            "mode": "Polyphonic",
+            "octave_shift": 0,
+            "oscillators": [
+              {
+                "waveform": "Triangle",
+                "level": 100,
+                "octave": 0,
+                "detune_cents": 0
+              },
+              {
+                "waveform": "Sine",
+                "level": 38,
+                "harmonic": 2,
+                "damping": 1.6,
+                "velocity_sensitivity": 46,
+                "key_track_db_per_octave": -0.8
+              },
+              {
+                "waveform": "Sine",
+                "level": 22,
+                "harmonic": 3,
+                "damping": 3,
+                "velocity_sensitivity": 70,
+                "key_track_db_per_octave": -1.2
+              },
+              {
+                "waveform": "Sine",
+                "level": 13,
+                "harmonic": 5,
+                "damping": 9,
+                "velocity_sensitivity": 95,
+                "key_track_db_per_octave": -1.6
+              },
+              {
+                "waveform": "FilteredNoise",
+                "level": 6,
+                "harmonic": 8,
+                "damping": 38,
+                "velocity_sensitivity": 95,
+                "key_track_db_per_octave": -2
+              },
+              {
+                "waveform": "Sawtooth",
+                "level": 26,
+                "detune_cents": -5
+              },
+              {
+                "waveform": "Triangle",
+                "level": 40,
+                "detune_cents": 6
+              }
+            ],
+            "body_resonance": 18,
+            "oscillator_mix": {
+              "harmonic_stretch": {
+                "bass": 95,
+                "middle": 55,
+                "treble": 110
+              }
+            }
+          }
+        },
+        "bass": {
+          "preset": "Strings bass",
+          "mode": "Monophonic"
+        },
+        "drums": "arena"
+      }
+    },
+    {
+      "id": 12,
+      "name": "John Paul Jones",
+      "family": "Keys",
+      "instruments": {
+        "lead": {
+          "preset": "Reed organ",
+          "mode": "Legato"
+        },
+        "chordal": {
+          "preset": "Strings",
+          "mode": "Polyphonic",
+          "patch": {
+            "amplitude": 0.586489,
+            "env": {
+              "attack_sec": 0.052,
+              "decay_sec": 0.15,
+              "release_sec": 0.24,
+              "sustain_level": 0.42,
+              "soft_attack_ms": 12,
+              "second_decay": {
+                "enabled": true,
+                "start_level": 0.48,
+                "duration_sec": 0.42
+              }
+            },
+            "filter": "Off",
+            "mode": "Polyphonic",
+            "octave_shift": 0,
+            "oscillators": [
+              {
+                "waveform": "Triangle",
+                "level": 100,
+                "octave": 0,
+                "detune_cents": 0
+              },
+              {
+                "waveform": "Triangle",
+                "level": 24,
+                "detune_cents": -6,
+                "velocity_sensitivity": 10
+              },
+              {
+                "waveform": "Triangle",
+                "level": 18,
+                "detune_cents": 7,
+                "velocity_sensitivity": 14
+              },
+              {
+                "waveform": "Sine",
+                "level": 14,
+                "harmonic": 2,
+                "damping": 1.5,
+                "velocity_sensitivity": 60,
+                "key_track_db_per_octave": -1
+              },
+              {
+                "waveform": "Sawtooth",
+                "level": 21,
+                "detune_cents": -9
+              }
+            ],
+            "body_resonance": 15
+          }
+        },
+        "bass": {
+          "preset": "Mellow bass",
+          "mode": "Monophonic",
+          "patch": {
+            "amplitude": 0.370851,
+            "env": {
+              "attack_sec": 0.004,
+              "decay_sec": 0.2,
+              "release_sec": 0.075,
+              "sustain_level": 0.65,
+              "soft_attack_ms": 5
+            },
+            "filter": "Off",
+            "mode": "Monophonic",
+            "octave_shift": 0,
+            "oscillators": [
+              {
+                "waveform": "Triangle",
+                "level": 100,
+                "octave": 0,
+                "detune_cents": 0
+              },
+              {
+                "waveform": "Sine",
+                "level": 16,
+                "harmonic": 2,
+                "damping": 1.5,
+                "velocity_sensitivity": 58,
+                "key_track_db_per_octave": -0.75
+              },
+              {
+                "waveform": "Sine",
+                "level": 8,
+                "harmonic": 3,
+                "damping": 4,
+                "velocity_sensitivity": 79,
+                "key_track_db_per_octave": -1.4
+              },
+              {
+                "waveform": "Sawtooth",
+                "level": 19,
+                "detune_cents": 0
+              }
+            ],
+            "body_resonance": 9
+          }
+        },
+        "drums": "arena"
+      }
+    },
+    {
+      "id": 13,
+      "name": "John Bonham",
+      "family": "Percussion",
+      "instruments": {
+        "lead": {
+          "preset": "Pluck",
+          "mode": "Legato"
+        },
+        "chordal": {
+          "preset": "Marimba",
+          "mode": "Polyphonic"
+        },
+        "bass": {
+          "preset": "Bass",
+          "mode": "Monophonic"
+        },
+        "drums": "arena"
+      }
+    },
+    {
+      "id": 14,
+      "name": "Robert Plant",
+      "family": "Voices",
+      "instruments": {
+        "lead": {
+          "preset": "Vowel Oh",
+          "mode": "Legato",
+          "patch": {
+            "amplitude": 0.85,
+            "env": {
+              "attack_sec": 0.021,
+              "decay_sec": 0.11,
+              "release_sec": 0.105,
+              "sustain_level": 0.83,
+              "soft_attack_ms": 9
+            },
+            "filter": {
+              "LowPass": 1450
+            },
+            "mode": "Legato",
+            "octave_shift": 0,
+            "oscillators": [
+              {
+                "waveform": "Sawtooth",
+                "level": 100,
+                "key_track_db_per_octave": -2
+              },
+              {
+                "waveform": "WhiteNoise",
+                "level": 70,
+                "damping": 32
+              },
+              {
+                "waveform": "WhiteNoise",
+                "level": 6
+              }
+            ],
+            "formants": {
+              "mix": 100,
+              "bands": [
+                {
+                  "frequency_hz": 515,
+                  "bandwidth_hz": 95,
+                  "level_db": 1
+                },
+                {
+                  "frequency_hz": 945,
+                  "bandwidth_hz": 115,
+                  "level_db": 0
+                },
+                {
+                  "frequency_hz": 2550,
+                  "bandwidth_hz": 165,
+                  "level_db": -11
+                },
+                {
+                  "frequency_hz": 3340,
+                  "bandwidth_hz": 210,
+                  "level_db": -17
+                },
+                {
+                  "frequency_hz": 4400,
+                  "bandwidth_hz": 235,
+                  "level_db": -22
+                }
+              ]
+            },
+            "oscillator_mix": {
+              "gain": 1.65,
+              "pitch": {
+                "vibrato_cents": 18,
+                "rate_hz": 5.1,
+                "delay_ms": 215,
+                "scoop_cents": 47,
+                "scoop_ms": 82
+              }
+            }
+          }
+        },
+        "chordal": {
+          "preset": "Choir chords",
+          "mode": "Polyphonic"
+        },
+        "bass": {
+          "preset": "Choir bass",
+          "mode": "Monophonic"
+        },
+        "drums": "arena"
+      }
+    }
+  ]
+}

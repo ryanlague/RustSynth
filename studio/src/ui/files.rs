@@ -223,7 +223,6 @@ impl SynthApp {
     }
 
     fn switch_song(&mut self, path: String) {
-        self.release_all();
         self.project_message.clear();
         self.project_error = false;
         // The live mixer may have new recordings outside the editor's draft.
@@ -249,7 +248,6 @@ impl SynthApp {
         self.open_page_files(operation, self.page);
     }
     pub(super) fn open_page_files(&mut self, operation: Operation, page: Page) {
-        self.release_all();
         self.project_message.clear();
         self.project_error = false;
         let items = match page {
