@@ -12,14 +12,37 @@ pub struct Transport {
 
 impl Transport {
     pub fn new(sample_rate: u32) -> Self {
-        let settings = LoopSettings::default();
+        Self::stopped(
+            LoopSettings::default(),
+            Default::default(),
+            Default::default(),
+            sample_rate,
+        )
+    }
+
+    pub(crate) fn from_song(song: &crate::song::Song, sample_rate: u32) -> Self {
+        Self::stopped(
+            song.settings,
+            song.time_signature,
+            crate::tempo::TempoMap::new(&song.tempo_changes),
+            sample_rate,
+        )
+    }
+
+    fn stopped(
+        settings: LoopSettings,
+        time_signature: crate::tempo::TimeSignature,
+        tempo: crate::tempo::TempoMap,
+        rate: u32,
+    ) -> Self {
+        assert!(rate > 0);
         Self {
-            tempo: Default::default(),
-            time_signature: Default::default(),
+            length: tempo.length_samples(settings, rate),
+            tempo,
+            time_signature,
             running: false,
             settings,
             position: 0,
-            length: settings.length_samples(sample_rate),
         }
     }
 

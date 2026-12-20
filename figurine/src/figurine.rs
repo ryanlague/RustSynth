@@ -93,9 +93,10 @@ impl Figurine {
             })?;
 
         let result = conductor.host(conductor_stream, || self.shutdown.requested());
-        let playback = player.join().map_err(|_| "Local player thread panicked")?;
-        playback?;
-        result
+        let playback = player
+            .join()
+            .unwrap_or_else(|_| Err("Local player thread panicked".into()));
+        session_result(result, playback)
     }
 
     fn join(&mut self, schedule: protocol::Schedule) -> Result<()> {
@@ -121,5 +122,29 @@ impl Figurine {
         let shutdown = Arc::clone(&self.shutdown);
         let exit: ExitCallback = Arc::new(move || shutdown.request(disconnect.as_ref()));
         self.input.start(controller, exit)
+    }
+}
+
+/// Closing one side of the local connection can also fail the other side.
+fn session_result(conductor: Result<()>, player: std::result::Result<(), String>) -> Result<()> {
+    match (conductor, player) {
+        (Err(host), Err(local)) => Err(format!("Conductor: {host}. Local player: {local}").into()),
+        (Err(error), _) => Err(error),
+        (Ok(()), result) => result.map_err(Into::into),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_disconnect_preserves_the_conductor_failure() {
+        let error =
+            session_result(Err("listener failed".into()), Err("disconnected".into())).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Conductor: listener failed. Local player: disconnected"
+        );
     }
 }

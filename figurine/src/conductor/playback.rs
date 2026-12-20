@@ -1,12 +1,11 @@
-use super::{Conductor, Membership, Result, session_song::SessionSong};
+use super::{Conductor, Result, session_song::SessionSong};
 use protocol::{
     Schedule,
     transport::{Action, TempoPercent},
 };
 use std::io;
 
-const HANDOFF_TIMEOUT_US: u64 = 5_000_000;
-const SCHEDULE_LEAD_US: u64 = 500_000;
+use crate::config::{HANDOFF_TIMEOUT_US, SCHEDULE_LEAD_US};
 
 #[derive(Clone, Copy)]
 pub(super) enum Playback {
@@ -56,9 +55,16 @@ impl Playback {
     }
 }
 
+/// Which clock determines the boundary and where the incoming part begins.
+pub(super) enum Change<'a> {
+    Resume,
+    Membership,
+    Song { outgoing: &'a SessionSong },
+    Tempo(TempoPercent),
+}
+
 pub(super) struct Handoff {
-    song_name: Option<String>,
-    transport_notice: Option<String>,
+    notice: Option<String>,
     time_us: u64,
     pub(super) player_ids: Vec<u8>,
 }
@@ -86,40 +92,23 @@ impl Conductor {
                 log::info!("Playback stopped at beat 0.");
                 Ok(())
             }
-            (Action::Play | Action::Toggle, Playback::Held { offset_us }) => self.resume(offset_us),
+            (Action::Play | Action::Toggle, Playback::Held { .. }) => self.resume(),
             (Action::Pause | Action::Toggle | Action::Stop, Playback::Running { .. }) => {
                 self.schedule_hold(action, schedule)
             }
         }
     }
 
-    fn resume(&mut self, offset_us: u64) -> Result<()> {
-        self.needs_assignment = true;
-        self.prepare_until_ready()?;
-        let start = self.schedule_playback(Schedule::Immediate, None)?;
-        self.playback = Playback::running(start, offset_us);
-        log::info!(
-            "Play scheduled at beat {:.3}.",
-            self.song.beat_at(offset_us)
-        );
-        Ok(())
+    fn resume(&mut self) -> Result<()> {
+        self.update_assignments()?;
+        self.band.prepare_current_parts(&self.song)?;
+        self.schedule_playback(Schedule::Immediate, Change::Resume)
     }
 
     fn schedule_hold(&mut self, action: Action, schedule: Schedule) -> Result<()> {
         let earliest = self.sync_deadline()?;
         let (time, beat) = self.playback.deadline(&self.song, earliest, schedule);
-        let player_ids: Vec<_> = self
-            .players
-            .iter()
-            .filter(|player| self.active_ids.contains(&player.id))
-            .map(|player| player.id)
-            .collect();
-        self.contact_players("transport", |player| {
-            if player_ids.contains(&player.id) {
-                player.schedule(time, None)?;
-            }
-            Ok(())
-        })?;
+        let player_ids = self.band.schedule(time, None)?;
         let (offset_us, notice) = if action == Action::Stop {
             log::info!("Stop scheduled ({schedule}) at beat {beat:.3}.");
             (0, "Playback stopped at beat 0.".into())
@@ -132,8 +121,7 @@ impl Conductor {
         };
         self.playback = Playback::Held { offset_us };
         self.scheduled_handoff = Some(Handoff {
-            song_name: None,
-            transport_notice: Some(notice),
+            notice: Some(notice),
             time_us: time,
             player_ids,
         });
@@ -154,91 +142,78 @@ impl Conductor {
             return Ok(());
         }
 
-        self.contact_players("tempo preparation", |player| {
-            if player.membership == Membership::Playing {
-                player.prepare_tracks()?;
-            }
-            Ok(())
-        })?;
-        let earliest = self.sync_deadline()?;
-        let (time, beat) = self.playback.deadline(&self.song, earliest, schedule);
-        self.schedule_part(
-            time,
-            beat,
-            percent,
-            None,
-            Some(format!(
-                "Tempo changed to {}% at beat {beat:.3}.",
-                percent.value()
-            )),
-        )?;
-        self.song.tempo.set_percent(percent.value());
-        self.playback = Playback::running(time, self.song.offset_us(beat));
-        log::info!(
-            "Tempo change to {}% scheduled ({schedule}) at beat {beat:.3}.",
-            percent.value()
-        );
-        Ok(())
+        self.band.prepare_current_parts(&self.song)?;
+        self.schedule_playback(schedule, Change::Tempo(percent))
     }
 
     fn sync_deadline(&mut self) -> Result<u64> {
         let epoch = self.epoch;
-        self.contact_players("clock sync", |player| player.sync_clock(epoch))?;
+        self.band
+            .contact_players("clock sync", |player| player.sync_clock(epoch))?;
         Ok(self.epoch.elapsed().as_micros() as u64 + SCHEDULE_LEAD_US)
     }
 
     pub(super) fn schedule_playback(
         &mut self,
         schedule: Schedule,
-        outgoing: Option<&SessionSong>,
-    ) -> Result<u64> {
-        let earliest = self.sync_deadline()?;
-        let (time, boundary) =
-            self.playback
-                .deadline(outgoing.unwrap_or(&self.song), earliest, schedule);
-        // The old song sets the deadline. The new song always starts at zero.
-        let beat = if outgoing.is_some() { 0.0 } else { boundary };
-        let song_name = outgoing.map(|_| self.song.name.clone());
+        change: Change<'_>,
+    ) -> Result<()> {
+        // A failed probe can remove a player whose parts were already prepared.
+        // Repair the assignment before committing a deadline to any survivor.
+        let earliest = loop {
+            let deadline = self.sync_deadline()?;
+            if !self.band.needs_assignment {
+                break deadline;
+            }
+            self.band.reassign_tracks(&self.song)?;
+        };
+        let clock = match change {
+            Change::Song { outgoing } => outgoing,
+            _ => &self.song,
+        };
+        let (time, boundary) = self.playback.deadline(clock, earliest, schedule);
+        let beat = if matches!(change, Change::Song { .. }) {
+            0.0
+        } else {
+            boundary
+        };
+        let percent = match change {
+            Change::Tempo(percent) => percent,
+            _ => TempoPercent::new(self.song.tempo.percent())?,
+        };
+        let player_ids = self.band.schedule(time, Some((beat, percent)))?;
+
+        // Only advance the clock after scheduling succeeded. Membership changes
+        // keep the existing clock, including its loop count.
+        let notice = match change {
+            Change::Membership => None,
+            Change::Resume => {
+                self.playback =
+                    Playback::running(time, self.playback.position_at(time, &self.song));
+                Some(format!("Playback started at beat {beat:.3}."))
+            }
+            Change::Song { .. } => {
+                self.playback = Playback::running(time, 0);
+                Some(format!("Song changed: {}.", self.song.name))
+            }
+            Change::Tempo(percent) => {
+                self.song.tempo.set_percent(percent.value());
+                self.playback = Playback::running(time, self.song.offset_us(beat));
+                Some(format!(
+                    "Tempo changed to {}% at beat {beat:.3}.",
+                    percent.value()
+                ))
+            }
+        };
+        self.scheduled_handoff = Some(Handoff {
+            notice,
+            time_us: time,
+            player_ids,
+        });
         log::info!(
             "Handoff scheduled ({schedule}) at loop beat {boundary:.3} (zero-based), in {} ms.",
             time.saturating_sub(self.epoch.elapsed().as_micros() as u64) / 1000
         );
-        let notice =
-            (!self.playback.is_running()).then(|| format!("Playback started at beat {beat:.3}."));
-        self.schedule_part(
-            time,
-            beat,
-            TempoPercent::new(self.song.tempo.percent())?,
-            song_name,
-            notice,
-        )?;
-        Ok(time)
-    }
-
-    fn schedule_part(
-        &mut self,
-        time: u64,
-        beat: f64,
-        percent: TempoPercent,
-        song_name: Option<String>,
-        transport_notice: Option<String>,
-    ) -> Result<()> {
-        self.contact_players("scheduling", |player| match player.membership {
-            Membership::Waiting => Ok(()),
-            Membership::Playing => player.schedule(time, Some((beat, percent))),
-            Membership::Leaving => player.schedule(time, None),
-        })?;
-        self.scheduled_handoff = Some(Handoff {
-            song_name,
-            transport_notice,
-            time_us: time,
-            player_ids: self
-                .players
-                .iter()
-                .filter(|p| p.membership != Membership::Waiting)
-                .map(|player| player.id)
-                .collect(),
-        });
         Ok(())
     }
 
@@ -251,33 +226,25 @@ impl Conductor {
             return Ok(());
         };
         let mut all_applied = true;
-        self.contact_players("handoff confirmation", |player| {
-            if handoff.player_ids.contains(&player.id) {
-                let applied = player.has_applied_assignment()?;
-                if !applied && now - handoff.time_us > HANDOFF_TIMEOUT_US {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        "Audio callback missed handoff",
-                    ));
+        self.band
+            .contact_players("handoff confirmation", |player| {
+                if handoff.player_ids.contains(&player.id) {
+                    let applied = player.has_applied_assignment()?;
+                    if !applied && now - handoff.time_us > HANDOFF_TIMEOUT_US {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "Audio callback missed handoff",
+                        ));
+                    }
+                    all_applied &= applied;
                 }
-                all_applied &= applied;
-            }
-            Ok(())
-        })?;
+                Ok(())
+            })?;
         if all_applied {
-            self.finish_departures();
-            let present = self
-                .players
-                .iter()
-                .map(|player| player.id)
-                .filter(|id| handoff.player_ids.contains(id))
-                .collect();
-            self.report_membership(present);
-            if let Some(notice) = handoff.transport_notice {
+            self.band
+                .confirm_membership(&handoff.player_ids, self.playback.is_running());
+            if let Some(notice) = handoff.notice {
                 log::info!("{notice}");
-            }
-            if let Some(name) = handoff.song_name {
-                log::info!("Song changed: {name}.");
             }
         } else {
             self.scheduled_handoff = Some(handoff);

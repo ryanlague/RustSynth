@@ -231,12 +231,13 @@ mod tests {
         let mut sound = patch();
         let start = || {
             let mut mix = PreviewMix::default();
-            mix.replace(Some(Preview::design_note(
+            mix.replace(Some(Preview::design(
                 sound,
                 60,
                 Velocity::default(),
                 1.,
                 44100,
+                Some(0),
             )));
             mix
         };

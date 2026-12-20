@@ -13,8 +13,7 @@ pub struct AssignmentTrack {
 
 impl AssignmentTrack {
     pub fn from_song(song: &Song) -> Result<Vec<Self>, &'static str> {
-        song.tracks
-            .iter()
+        song.playable_tracks()
             .map(|track| {
                 let slot = song
                     .instrument(track.instrument_id)

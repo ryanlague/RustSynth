@@ -1,4 +1,4 @@
-use super::PreparedPlayer;
+use super::AudioPlayer;
 use crate::network::Stream;
 use protocol::{Command, LOCAL_PLAYER_ID};
 use rust_synth_engine::{
@@ -7,11 +7,55 @@ use rust_synth_engine::{
     config,
     song::Song,
 };
-use std::error::Error;
+use std::{error::Error, io};
 
-fn receive_song(stream: &mut Stream) -> Result<Song, Box<dyn Error>> {
+/// The renderer accepts one change at a time. Acknowledgements can be polled repeatedly.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Playback {
+    Idle,
+    Starting,
+    Playing,
+    Pausing,
+    Paused,
+}
+
+impl Playback {
+    fn confirm(
+        &mut self,
+        take: impl FnOnce() -> Result<bool, Box<dyn Error>>,
+    ) -> Result<bool, Box<dyn Error>> {
+        let next = match self {
+            Self::Idle => return Ok(false),
+            Self::Playing | Self::Paused => return Ok(true),
+            Self::Starting => Self::Playing,
+            Self::Pausing => Self::Paused,
+        };
+        if !take()? {
+            return Ok(false);
+        }
+        *self = next;
+        Ok(true)
+    }
+}
+
+fn connection_error(error: io::Error) -> io::Error {
+    use io::ErrorKind::*;
+    match error.kind() {
+        WouldBlock | TimedOut => io::Error::new(TimedOut, "Timed out waiting for the conductor"),
+        UnexpectedEof | ConnectionReset | BrokenPipe | ConnectionAborted => io::Error::new(
+            error.kind(),
+            format!("Conductor disconnected unexpectedly ({error})"),
+        ),
+        _ => error,
+    }
+}
+
+fn receive_song(stream: &mut Stream, local: bool) -> Result<Song, Box<dyn Error>> {
     let bytes = protocol::receive_song(stream, config::MAX_PROJECT_FILE_BYTES)?;
-    Ok(Song::from_bytes(&bytes)?)
+    let mut song = Song::from_bytes(&bytes)?;
+    // Only the conductor's local player renders the metronome.
+    song.click_enabled &= local;
+    Ok(song)
 }
 
 /// A player with an identity assigned by the conductor.
@@ -27,7 +71,8 @@ impl PlayerSession {
         character: Character,
         schedule: protocol::Schedule,
     ) -> std::io::Result<Self> {
-        let (id, number) = protocol::handshake(&mut stream, character.wire_id(), schedule)?;
+        let (id, number) = protocol::handshake(&mut stream, character.wire_id(), schedule)
+            .map_err(connection_error)?;
         let name = CharacterName { character, number };
         if id != LOCAL_PLAYER_ID {
             log::info!("{name} connected.");
@@ -42,24 +87,26 @@ impl PlayerSession {
             name,
         } = self;
         let is_local_player = id == LOCAL_PLAYER_ID;
-        let mut song = receive_song(&mut stream)?;
-        // Only the first player renders the song's metronome.
-        song.click_enabled &= is_local_player;
-        let player = PreparedPlayer::new(&song, Some(&[]), name.character.instruments())?;
-        let mut keep_voices = false;
+        let mut song = receive_song(&mut stream, is_local_player)?;
+        let player = AudioPlayer::new(name.character.instruments())?;
+        let mut playback = Playback::Idle;
         let mut pending = None;
-        let mut scheduled_time = None;
-        let mut reported = false;
         loop {
-            match Command::read(&mut stream)? {
+            match Command::read(&mut stream).map_err(connection_error)? {
+                Command::Schedule { .. } | Command::Hold { .. } | Command::ReplaceSong
+                    if matches!(playback, Playback::Starting | Playback::Pausing) =>
+                {
+                    return Err("Previous audio change has not been confirmed".into());
+                }
                 Command::ReplaceSong => {
-                    song = receive_song(&mut stream)?;
-                    song.click_enabled &= is_local_player;
+                    song = receive_song(&mut stream, is_local_player)?;
                     pending = None;
-                    keep_voices = false;
+                    playback = Playback::Idle;
                     protocol::send_ready(&mut stream)?;
                 }
                 Command::AssignTracks(tracks) => {
+                    // Release a superseded part before allocating its replacement.
+                    drop(pending.take());
                     pending = Some(player.prepare_part(&song, &tracks)?);
                     if !is_local_player {
                         let part = Assignment {
@@ -81,36 +128,44 @@ impl PlayerSession {
                     let mut engine = pending.take().ok_or("Missing assignment")?;
                     engine.set_tempo_percent(tempo.value());
                     engine.start_at_beat(beat);
-                    player.switch_at(time_us, Some(engine), keep_voices)?;
-                    keep_voices = true;
-                    if scheduled_time.is_none() {
-                        player.play_at(time_us);
-                    }
-                    scheduled_time = Some(time_us);
-                    reported = false;
+                    player.switch_at(time_us, Some(engine), playback == Playback::Playing)?;
+                    playback = Playback::Starting;
                     if !is_local_player {
                         log::info!("Assignment scheduled at beat {beat:.3} (zero-based)");
                     }
                 }
                 Command::Hold { time_us } => {
                     player.switch_at(time_us, None, false)?;
-                    keep_voices = false;
-                    scheduled_time = Some(time_us);
-                    reported = true;
+                    playback = Playback::Pausing;
                 }
                 Command::ConfirmAssignment => {
-                    let applied = scheduled_time.is_some_and(|time| player.applied(time));
-                    if applied && !reported && !is_local_player {
-                        log::info!(
-                            "{} applied its track assignment in the audio callback.",
-                            name
-                        );
-                        reported = true;
+                    let starting = playback == Playback::Starting;
+                    let applied = playback.confirm(|| player.take_confirmation())?;
+                    if applied && starting && !is_local_player {
+                        log::info!("{name} applied its track assignment in the audio callback.");
                     }
                     protocol::send_applied(&mut stream, applied)?;
                 }
                 Command::EndSession => return Ok(()),
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn confirming_twice_consumes_only_one_callback_message() {
+        for (mut state, expected) in [
+            (Playback::Starting, Playback::Playing),
+            (Playback::Pausing, Playback::Paused),
+        ] {
+            assert!(!state.confirm(|| Ok(false)).unwrap());
+            assert!(state.confirm(|| Ok(true)).unwrap());
+            assert_eq!(state, expected);
+            assert!(state.confirm(|| panic!("already confirmed")).unwrap());
         }
     }
 }

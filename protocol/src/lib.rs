@@ -1,5 +1,7 @@
 // Control messages have fixed lengths. Track IDs and song JSON have length prefixes.
 pub mod catalog;
+mod request;
+pub use request::Request;
 mod schedule;
 pub use schedule::Schedule;
 pub mod song_change;
@@ -32,24 +34,21 @@ pub fn receive_hello(reader: &mut impl Read) -> io::Result<(u8, Schedule)> {
     Ok((id[0], Schedule::read(reader)?))
 }
 
+pub const CLOCK_BYTES: usize = 1 + size_of::<u64>();
+
 pub fn send_clock(writer: &mut impl Write, time_us: u64, leaving: bool) -> io::Result<()> {
-    writer.write_all(&[u8::from(leaving)])?;
-    send_time(writer, time_us)
+    let mut reply = [0; CLOCK_BYTES];
+    reply[0] = u8::from(leaving);
+    reply[1..].copy_from_slice(&time_us.to_be_bytes());
+    writer.write_all(&reply)
 }
 
 pub fn read_clock(reader: &mut impl Read) -> io::Result<(u64, bool)> {
-    let mut flag = [0];
-    reader.read_exact(&mut flag)?;
-    if flag[0] > 1 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Invalid leave flag",
-        ));
-    }
-    Ok((read_time(reader)?, flag[0] == 1))
+    let leaving = read_flag(reader, "Invalid leave flag")?;
+    Ok((read_time(reader)?, leaving))
 }
 
-const WELCOME: &[u8] = b"WELCOME\n";
+const WELCOME: &[u8; 8] = b"WELCOME\n";
 
 pub fn send_welcome(writer: &mut impl Write, id: u8, number: u8) -> io::Result<()> {
     writer.write_all(WELCOME)?;
@@ -96,7 +95,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn read(reader: &mut impl Read) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn read(reader: &mut impl Read) -> io::Result<Self> {
         let mut tag = [0];
         reader.read_exact(&mut tag)?;
         Ok(match tag[0] {
@@ -105,7 +104,7 @@ impl Command {
             b'S' => Self::ReadClock,
             b'P' => Self::Schedule {
                 time_us: read_time(reader)?,
-                beat: f64::from_bits(read_time(reader)?),
+                beat: read_beat(reader)?,
                 tempo: transport::TempoPercent::read(reader)?,
             },
             b'H' => Self::Hold {
@@ -113,17 +112,19 @@ impl Command {
             },
             b'C' => Self::ConfirmAssignment,
             b'E' => Self::EndSession,
-            _ => return Err("Unknown conductor command".into()),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Unknown conductor command or incompatible protocol version",
+                ));
+            }
         })
     }
 
     pub fn write(&self, writer: &mut impl Write) -> io::Result<()> {
         match self {
             Self::ReplaceSong => writer.write_all(b"N"),
-            Self::AssignTracks(tracks) => {
-                writer.write_all(b"A")?;
-                send_tracks(writer, tracks)
-            }
+            Self::AssignTracks(tracks) => assign_tracks(writer, tracks),
             Self::ReadClock => writer.write_all(b"S"),
             Self::Schedule {
                 time_us,
@@ -145,7 +146,7 @@ impl Command {
     }
 }
 
-const READY: &[u8] = b"READY\n";
+const READY: &[u8; 6] = b"READY\n";
 
 pub fn send_ready(writer: &mut impl Write) -> io::Result<()> {
     writer.write_all(READY)
@@ -164,15 +165,23 @@ pub fn send_applied(writer: &mut impl Write, applied: bool) -> io::Result<()> {
 }
 
 pub fn read_applied(reader: &mut impl Read) -> io::Result<bool> {
-    let mut answer = [0];
-    reader.read_exact(&mut answer)?;
-    Ok(answer[0] == 1)
+    read_flag(reader, "Invalid confirmation flag")
 }
 
-fn expect(reader: &mut impl Read, expected: &[u8]) -> io::Result<()> {
-    let mut received = vec![0; expected.len()];
+fn read_flag(reader: &mut impl Read, message: &'static str) -> io::Result<bool> {
+    let mut flag = [0];
+    reader.read_exact(&mut flag)?;
+    match flag[0] {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(io::Error::new(io::ErrorKind::InvalidData, message)),
+    }
+}
+
+fn expect<const N: usize>(reader: &mut impl Read, expected: &[u8; N]) -> io::Result<()> {
+    let mut received = [0; N];
     reader.read_exact(&mut received)?;
-    if received != expected {
+    if &received != expected {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("Expected {}", String::from_utf8_lossy(expected).trim()),
@@ -181,22 +190,34 @@ fn expect(reader: &mut impl Read, expected: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn send_tracks(writer: &mut impl Write, ids: &[u8]) -> io::Result<()> {
-    writer.write_all(&(ids.len() as u16).to_be_bytes())?;
+/// Send an assignment without cloning the player's saved track list.
+pub fn assign_tracks(writer: &mut impl Write, ids: &[u8]) -> io::Result<()> {
+    let count = u8::try_from(ids.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Too many assigned tracks"))?;
+    writer.write_all(&[b'A', 0, count])?;
     writer.write_all(ids)
 }
 
 pub fn send_song(writer: &mut impl Write, song: &[u8]) -> io::Result<()> {
-    writer.write_all(&(song.len() as u32).to_be_bytes())?;
+    let len = u32::try_from(song.len()).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Song exceeds protocol size limit",
+        )
+    })?;
+    writer.write_all(&len.to_be_bytes())?;
     writer.write_all(song)
 }
 
-fn receive_tracks(reader: &mut impl Read) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+fn receive_tracks(reader: &mut impl Read) -> io::Result<Vec<u8>> {
     let mut count = [0; 2];
     reader.read_exact(&mut count)?;
     let count = usize::from(u16::from_be_bytes(count));
     if count > usize::from(u8::MAX) {
-        return Err("Too many assigned tracks".into());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Too many assigned tracks",
+        ));
     }
     let mut ids = vec![0; count];
     reader.read_exact(&mut ids)?;
@@ -216,6 +237,17 @@ pub fn receive_song(
     let mut bytes = vec![0; size as usize];
     reader.read_exact(&mut bytes)?;
     Ok(bytes)
+}
+
+fn read_beat(reader: &mut impl Read) -> io::Result<f64> {
+    let beat = f64::from_bits(read_time(reader)?);
+    if !beat.is_finite() || beat < 0. {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid scheduled beat",
+        ));
+    }
+    Ok(beat)
 }
 
 fn read_time(reader: &mut impl Read) -> io::Result<u64> {
@@ -301,6 +333,32 @@ mod tests {
             Command::ConfirmAssignment
         ));
         assert!(reader.is_empty());
+    }
+
+    #[test]
+    fn invalid_beats_cannot_reach_the_audio_clock() {
+        for invalid in [f64::NAN, f64::INFINITY, -1.] {
+            let mut bytes = vec![b'P'];
+            bytes.extend(0_u64.to_be_bytes());
+            bytes.extend(invalid.to_be_bytes());
+            bytes.push(100);
+            assert!(
+                matches!(Command::read(&mut &bytes[..]),Err(e) if e.kind()==io::ErrorKind::InvalidData)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_confirmations_and_oversized_assignments() {
+        assert_eq!(
+            read_applied(&mut &[2][..]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        let mut bytes = Vec::new();
+        assert!(assign_tracks(&mut bytes, &[1; 256]).is_err());
+        assert!(bytes.is_empty());
+        assign_tracks(&mut bytes, &[1, 3]).unwrap();
+        assert_eq!(bytes, b"A\0\x02\x01\x03");
     }
 
     #[test]

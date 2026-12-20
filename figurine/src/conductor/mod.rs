@@ -1,41 +1,30 @@
+mod band;
 mod catalog;
 mod connected_player;
 mod connections;
-mod membership;
 mod playback;
 mod session_song;
 mod timing;
 
 use self::{
-    connected_player::{ConnectedPlayer, Membership},
+    band::Band,
+    connected_player::Membership,
     playback::{Handoff, Playback},
     session_song::SessionSong,
 };
-use crate::network::{Listener, Stream};
-use protocol::{LOCAL_PLAYER_ID, Schedule};
-use rust_synth_engine::{
-    assignment::{self, Assignment},
-    character::CharacterName,
-};
-use std::{
-    error::Error,
-    thread,
-    time::{Duration, Instant},
-};
+use crate::network::{ConductorStream, Listener};
+use protocol::Schedule;
+use std::{error::Error, thread, time::Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 pub(crate) struct Conductor {
     listener: Box<dyn Listener>,
-    players: Vec<ConnectedPlayer>,
+    band: Band,
     song: SessionSong,
     next_song: Option<(SessionSong, Schedule)>,
     epoch: Instant,
     playback: Playback,
-    // A connected player becomes active only after audio confirms the handoff.
-    active_ids: Vec<u8>,
-    names: std::collections::BTreeMap<u8, CharacterName>,
     scheduled_handoff: Option<Handoff>,
-    needs_assignment: bool,
     next_heartbeat: Instant,
 }
 
@@ -46,19 +35,16 @@ impl Conductor {
             song: SessionSong::load(song)?,
             next_song: None,
             epoch: Instant::now(),
-            players: Vec::new(),
-            active_ids: Vec::new(),
-            names: Default::default(),
+            band: Band::default(),
             next_heartbeat: Instant::now(),
             scheduled_handoff: None,
             playback: Playback::Held { offset_us: 0 },
-            needs_assignment: false,
         })
     }
 
     pub(crate) fn host(
         mut self,
-        local_player: Stream,
+        local_player: ConductorStream,
         should_stop: impl Fn() -> bool,
     ) -> Result<()> {
         self.accept_connection(local_player)?;
@@ -68,65 +54,16 @@ impl Conductor {
         while !should_stop() {
             self.check_connections()?;
             self.accept_pending_connection()?;
-            if !self
-                .players
-                .iter()
-                .any(|player| player.id == LOCAL_PLAYER_ID)
-            {
+            if !self.band.has_local_player() {
                 return Err("The local player disconnected".into());
             }
             self.confirm_handoff()?;
             self.report_loop_restart();
             self.apply_song_change()?;
             self.update_assignments()?;
-            thread::sleep(Duration::from_millis(10));
+            thread::sleep(crate::config::POLL_INTERVAL);
         }
-        for player in &mut self.players {
-            if let Err(error) = player.end_session() {
-                log::warn!("{} disconnected during shutdown: {error}", player.name);
-            }
-        }
+        self.band.end_session();
         Ok(())
-    }
-
-    fn prepare_until_ready(&mut self) -> Result<()> {
-        while self.needs_assignment {
-            self.needs_assignment = false;
-            self.prepare_assignments()?;
-        }
-        Ok(())
-    }
-
-    fn prepare_assignments(&mut self) -> Result<()> {
-        let requests: Vec<_> = self
-            .players
-            .iter()
-            .filter(|player| player.membership == Membership::Playing)
-            .map(|player| (player.id, player.name.character.preferred_family()))
-            .collect();
-        let parts = Assignment::distribute(&self.song.tracks, &requests)?;
-        log::info!("Preparing track assignments.");
-        log::info!(
-            "\n{}",
-            assignment::format_table(&self.song.score, &parts, |id| {
-                let player = self
-                    .players
-                    .iter()
-                    .find(|player| player.id == id)
-                    .expect("assigned player is connected");
-                player.name
-            })
-        );
-        let mut assignments = parts.into_iter();
-        self.contact_players("assignment", |player| {
-            if player.membership != Membership::Playing {
-                return Ok(());
-            }
-            let part = assignments
-                .next()
-                .expect("one assignment per connected player");
-            debug_assert_eq!(part.player_id, player.id);
-            player.assign_tracks(part.track_ids)
-        })
     }
 }

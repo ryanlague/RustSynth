@@ -66,7 +66,7 @@ impl FigurineConnector for MockConnector {
         panic!("a bandmate must not listen for players")
     }
 
-    fn connect_local_player(&self) -> io::Result<(Stream, Stream)> {
+    fn connect_local_player(&self) -> io::Result<(Stream, ConductorStream)> {
         panic!("a bandmate must not open a local player")
     }
 }

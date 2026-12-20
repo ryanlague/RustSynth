@@ -48,9 +48,12 @@ pub fn read_request(reader: &mut impl Read, greeting: &[u8; 6]) -> io::Result<(S
 fn read_name(reader: &mut impl Read) -> io::Result<String> {
     let mut length = [0];
     reader.read_exact(&mut length)?;
-    let mut name = vec![0; usize::from(length[0])];
-    reader.read_exact(&mut name)?;
-    String::from_utf8(name).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    let mut buffer = [0; u8::MAX as usize];
+    let name = &mut buffer[..usize::from(length[0])];
+    reader.read_exact(name)?;
+    std::str::from_utf8(name)
+        .map(str::to_owned)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 #[cfg(test)]

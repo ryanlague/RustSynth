@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use crate::conductor::Membership;
 
 struct NoListener;
 
@@ -9,7 +11,9 @@ impl std::fmt::Display for NoListener {
 }
 
 impl crate::network::Listener for NoListener {
-    fn try_accept(&self) -> io::Result<Option<crate::network::Stream>> {
+    fn try_accept(
+        &mut self,
+    ) -> io::Result<Option<(protocol::Request, crate::network::ConductorStream)>> {
         Ok(None)
     }
 }
@@ -93,7 +97,7 @@ fn song_switch_uses_outgoing_beat_and_sends_zero_to_player() {
         }
     });
     c.accept_connection(Box::new(server)).unwrap();
-    c.players[0].membership = Membership::Playing;
+    c.band.players[0].membership = Membership::Playing;
     let old = SessionSong::load("hey_jude").unwrap();
     c.queue_song("dammit", Schedule::NextBeat).unwrap();
     c.apply_song_change().unwrap();
@@ -151,15 +155,15 @@ fn paused_departure_releases_the_player_id_without_an_audio_confirmation() {
         c.accept_connection(Box::new(io::Cursor::new(bytes)))
             .unwrap();
     }
-    c.active_ids = vec![1, 2];
-    for player in &mut c.players {
+    c.band.active_ids = vec![1, 2];
+    for player in &mut c.band.players {
         player.membership = Membership::Playing;
     }
-    c.players[1].leave_requested = true;
-    c.finish_departures();
-    assert_eq!(c.active_ids, vec![1]);
-    assert_eq!(c.players.len(), 1);
-    assert!(c.needs_assignment);
+    c.band.players[1].leave_requested = true;
+    c.band.finish_departures(false);
+    assert_eq!(c.band.active_ids, vec![1]);
+    assert_eq!(c.band.players.len(), 1);
+    assert!(c.band.needs_assignment);
 }
 
 #[cfg(unix)]
@@ -222,10 +226,10 @@ fn bandmate_controls_both_boundaries_and_dropped_connections_redistribute() {
             }
         }));
         c.accept_connection(Box::new(server)).unwrap();
-        if c.players.len() == 1 {
-            c.players[0].membership = Membership::Playing;
+        if c.band.players.len() == 1 {
+            c.band.players[0].membership = Membership::Playing;
         }
-        if c.players.len() == 2 {
+        if c.band.players.len() == 2 {
             c.update_assignments().unwrap();
         }
     }
@@ -241,18 +245,148 @@ fn bandmate_controls_both_boundaries_and_dropped_connections_redistribute() {
         handoff.time_us = 0;
         c.confirm_handoff().unwrap();
     }
-    assert_eq!(c.active_ids, vec![1]);
+    assert_eq!(c.band.active_ids, vec![1]);
     c.update_assignments().unwrap();
     workers.pop().unwrap().join().unwrap();
-    c.contact_players("heartbeat", |p| p.read_clock().map(|_| ()))
+    c.band
+        .contact_players("heartbeat", |p| p.heartbeat(true))
         .unwrap();
-    assert!(c.needs_assignment);
+    assert!(c.band.needs_assignment);
     c.scheduled_handoff.as_mut().unwrap().time_us = 0;
     c.confirm_handoff().unwrap();
     c.update_assignments().unwrap();
     assert_eq!(c.scheduled_handoff.unwrap().player_ids, vec![1]);
-    c.players[0].end_session().unwrap();
+    c.band.players[0].end_session().unwrap();
     for worker in workers {
         worker.join().unwrap();
     }
+}
+
+fn connect_players(
+    count: usize,
+    disconnect_on_sync: Option<u8>,
+) -> (Conductor, Vec<std::thread::JoinHandle<Vec<Vec<u8>>>>) {
+    use crate::network::{FigurineConnector, TcpConnector};
+    use protocol::Command;
+    use std::{
+        thread,
+        time::{Duration, Instant},
+    };
+
+    let endpoint = TcpConnector::new("127.0.0.1:0".parse().unwrap())
+        .listen_for_connections()
+        .unwrap();
+    let address = endpoint.listener.to_string().parse().unwrap();
+    let mut conductor = Conductor::new(endpoint.listener, "hey_jude").unwrap();
+    let workers = (0..count)
+        .map(|_| {
+            thread::spawn(move || {
+                let mut client = TcpConnector::new(address)
+                    .connect_to_conductor()
+                    .unwrap()
+                    .stream;
+                let (id, _) = protocol::handshake(&mut client, 2, Schedule::NextNote).unwrap();
+                protocol::receive_song(
+                    &mut client,
+                    rust_synth_engine::config::MAX_PROJECT_FILE_BYTES,
+                )
+                .unwrap();
+                let mut assignments = Vec::new();
+                let mut polls_remaining = 0;
+                loop {
+                    match Command::read(&mut client).unwrap() {
+                        Command::AssignTracks(tracks) => {
+                            assignments.push(tracks);
+                            protocol::send_ready(&mut client).unwrap();
+                        }
+                        Command::ReadClock if disconnect_on_sync == Some(id) => return assignments,
+                        Command::ReadClock => {
+                            protocol::send_clock(&mut client, 1_000_000, false).unwrap()
+                        }
+                        Command::Schedule { .. } | Command::Hold { .. } => {
+                            // One player needs an extra poll before audio applies the change.
+                            polls_remaining = if id == 2 { 2 } else { 1 };
+                        }
+                        Command::ConfirmAssignment => {
+                            assert!(polls_remaining > 0, "repeated confirmation for player {id}");
+                            polls_remaining -= 1;
+                            protocol::send_applied(&mut client, polls_remaining == 0).unwrap()
+                        }
+                        Command::EndSession => return assignments,
+                        Command::ReplaceSong => panic!("Unexpected song change"),
+                    }
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while conductor.band.players.len() < workers.len() {
+        conductor.accept_pending_connection().unwrap();
+        assert!(Instant::now() < deadline, "players failed to connect");
+        thread::yield_now();
+    }
+    conductor.update_assignments().unwrap();
+    (conductor, workers)
+}
+
+#[test]
+fn disconnect_during_sync_is_repaired_before_play() {
+    let (mut conductor, workers) = connect_players(2, Some(2));
+    conductor
+        .handle_action(Action::Play, Schedule::Immediate)
+        .unwrap();
+    assert_eq!(conductor.scheduled_handoff.unwrap().player_ids, [1]);
+    assert!(!conductor.band.needs_assignment);
+    conductor.band.end_session();
+    let parts: Vec<_> = workers
+        .into_iter()
+        .map(|worker| worker.join().unwrap())
+        .collect();
+    let survivor = parts.iter().find(|history| history.len() == 2).unwrap();
+    let mut restored = survivor[1].clone();
+    restored.sort_unstable();
+    let mut expected: Vec<_> = conductor.song.tracks.iter().map(|t| t.id).collect();
+    expected.sort_unstable();
+    assert_eq!(restored, expected);
+}
+
+#[test]
+fn concurrent_players_reuse_prepared_parts_and_keep_them_after_pause() {
+    use std::time::{Duration, Instant};
+    let (mut conductor, workers) = connect_players(3, None);
+    for action in [Action::Play, Action::Pause, Action::Play] {
+        conductor
+            .handle_action(action, Schedule::Immediate)
+            .unwrap();
+        conductor.scheduled_handoff.as_mut().unwrap().time_us = 0;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while conductor.scheduled_handoff.is_some() {
+            conductor.confirm_handoff().unwrap();
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert_eq!(conductor.band.active_ids.len(), 3);
+    }
+    conductor.band.end_session();
+    for worker in workers {
+        let parts = worker.join().unwrap();
+        assert_eq!(parts.len(), 2, "prepare once initially and once on resume");
+        assert!(!parts[0].is_empty());
+        assert_eq!(parts[0], parts[1]);
+    }
+}
+
+#[test]
+fn next_note_ignores_parts_excluded_by_solo() {
+    let mut song = SessionSong::load("hey_jude").unwrap();
+    song.score.tracks.truncate(2);
+    for (index, track) in song.score.tracks.iter_mut().enumerate() {
+        track.solo = index == 1;
+        track.events.truncate(1);
+        track.events[0].position_beats = (index + 1) as f64;
+    }
+    assert_eq!(
+        song.handoff(Schedule::NextNote, 0, 0),
+        (song.offset_us(2.0), 2.0)
+    );
 }

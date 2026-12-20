@@ -201,8 +201,14 @@ impl Workspace {
             changes::show(ui, &kit.name, patch, saved);
         }
         designer.controls(ui, patch, action, false);
-        if let Action::DesignNote(p, velocity, d) = *action {
-            *action = Action::note(*patch, p, 1., velocity, d);
+        if let Action::Audition {
+            pitch,
+            velocity,
+            duration,
+            ..
+        } = *action
+        {
+            *action = Action::note(*patch, pitch, 1., velocity, duration);
         }
         ui.collapsing("Default MIDI mappings", |ui| {
             drums::Drums::mapping(
@@ -286,38 +292,35 @@ impl Editor {
         draft: &Draft,
         sound: SynthSettings,
     ) -> Vec<(u8, SynthSettings)> {
-        // A role can cover several kinds, and one kind can span several roles.
         let song = &draft.song;
-        // A piano score can be sung by different voices. Keep the other roles' lyrics intact.
-        if !self.workspace.session_sound && (sound.formants.is_some()) {
-            let mut ids = std::collections::BTreeSet::new();
-            for track in &song.tracks {
-                if let Some(i) = song.instrument(track.instrument_id)
-                    && i.drum_map.is_empty()
-                    && track.resolved_role(i.kind) == self.workspace.role
-                {
-                    ids.insert(i.id);
-                }
-            }
-            return ids.into_iter().map(|id| (id, sound)).collect();
-        }
+        let role_instruments = song.tracks.iter().filter_map(|track| {
+            let i = song.instrument(track.instrument_id)?;
+            (track.resolved_role(i.kind) == self.workspace.role).then_some(i)
+        });
+        // A piano score may be sung by several voices. Switching one of them
+        // to a dry sound must not replace the other voices in the preview.
+        let set = self.instruments();
+        let vocal = || {
+            sound.formants.is_some()
+                || PITCHED_ROLES.iter().any(|(role, _)| {
+                    set.pitched_voice(*role)
+                        .is_some_and(|v| v.settings().formants.is_some())
+                })
+        };
         let mut kinds = std::collections::BTreeSet::new();
+        let mut ids = std::collections::BTreeSet::new();
         if self.workspace.session_sound {
-            if let Some(instrument) = song.instrument(self.designer.target) {
-                kinds.insert(instrument.kind);
+            if let Some(i) = song.instrument(self.designer.target) {
+                kinds.insert(i.kind);
             }
+        } else if vocal() {
+            ids.extend(role_instruments.map(|i| i.id));
         } else {
-            for track in &song.tracks {
-                if let Some(instrument) = song.instrument(track.instrument_id)
-                    && track.resolved_role(instrument.kind) == self.workspace.role
-                {
-                    kinds.insert(instrument.kind);
-                }
-            }
+            kinds.extend(role_instruments.map(|i| i.kind));
         }
         song.instruments
             .iter()
-            .filter(|i| i.drum_map.is_empty() && kinds.contains(&i.kind))
+            .filter(|i| i.drum_map.is_empty() && (ids.contains(&i.id) || kinds.contains(&i.kind)))
             .map(|i| (i.id, sound))
             .collect()
     }
@@ -359,6 +362,7 @@ mod tests {
             track.events.clone_from(&events);
         }
         editor.open(song, &[], None).unwrap();
+        editor.character.profile = storage::characters::get("Linnet").unwrap();
         let draft = editor.draft.as_ref().unwrap();
         let original = draft.clone();
         let patch = InstrumentKind::Piano.preset().settings;
@@ -392,13 +396,18 @@ mod tests {
             .open(storage::songs::get("fur_elise").unwrap(), &[], None)
             .unwrap();
         let draft = editor.draft.as_ref().unwrap();
-        let sound = storage::characters::get("Nightingale")
-            .unwrap()
-            .instruments
-            .lead
-            .settings();
+        editor.character.profile = storage::characters::get("Nightingale").unwrap();
+        let sound = editor.instruments().lead.settings();
         editor.workspace.role = TrackRole::Lead;
         let patches = editor.preview_patches(draft, sound);
+        let piano = InstrumentKind::Piano.preset().settings;
+        let replacement = editor.preview_patches(draft, piano);
+        assert!(
+            patches
+                .iter()
+                .map(|p| p.0)
+                .eq(replacement.iter().map(|p| p.0))
+        );
         for t in &draft.song.tracks {
             let kind = draft.song.instrument(t.instrument_id).unwrap().kind;
             assert_eq!(

@@ -122,7 +122,6 @@ fn bundled_songs_share_featured_lines_before_doubling() {
 
 #[test]
 fn every_character_can_sound_the_first_note_of_each_part() {
-    use crate::live_engine::LoopMonitor;
     for &(name, _) in SONGS {
         let mut song = read_song(name);
         song.click_enabled = false;
@@ -130,12 +129,7 @@ fn every_character_can_sound_the_first_note_of_each_part() {
             let onset = track.events.first().expect("empty part").position_beats;
             for character in (1..=u8::MAX).map_while(Character::from_wire) {
                 let mut engine = song
-                    .prepare_for_player(
-                        Some(&[track.id]),
-                        8000,
-                        LoopMonitor::default(),
-                        character.instruments(),
-                    )
+                    .prepare_playback(&[track.id], 8000, character.instruments())
                     .unwrap();
                 engine.start_at_beat(onset);
                 assert!(
@@ -150,7 +144,7 @@ fn every_character_can_sound_the_first_note_of_each_part() {
 
 #[test]
 fn filtered_hats_are_audible_in_every_arrangement_that_uses_them() {
-    use crate::{live_engine::LoopMonitor, looper::LoopNoteEvent};
+    use crate::looper::LoopNoteEvent;
     for name in ["night_drive", "dammit", "dreidel", "hey_jude"] {
         let mut song = read_song(name);
         let index = song
@@ -176,12 +170,7 @@ fn filtered_hats_are_audible_in_every_arrangement_that_uses_them() {
         for bird in ["Sparrow", "Oriole"] {
             let character: Character = bird.parse().unwrap();
             let mut engine = song
-                .prepare_for_player(
-                    Some(&[id]),
-                    44_100,
-                    LoopMonitor::default(),
-                    character.instruments(),
-                )
+                .prepare_playback(&[id], 44_100, character.instruments())
                 .unwrap();
             engine.start_at_beat(beat);
             let energy: f64 = (0..1323)
@@ -201,8 +190,6 @@ fn filtered_hats_are_audible_in_every_arrangement_that_uses_them() {
 
 #[test]
 fn dreidel_filtered_kits_have_a_bright_attack_on_every_offbeat() {
-    use crate::live_engine::LoopMonitor;
-
     let song = read_song("dreidel");
     let kit = song
         .tracks
@@ -215,12 +202,7 @@ fn dreidel_filtered_kits_have_a_bright_attack_on_every_offbeat() {
     for name in ["Sparrow", "Oriole"] {
         let character: Character = name.parse().unwrap();
         let mut engine = song
-            .prepare_for_player(
-                Some(&[kit.id]),
-                rate,
-                LoopMonitor::default(),
-                character.instruments(),
-            )
+            .prepare_playback(&[kit.id], rate, character.instruments())
             .unwrap();
         engine.start_at_beat(0.0);
         let mut frame = [0.0; 2];

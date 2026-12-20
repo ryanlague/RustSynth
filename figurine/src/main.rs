@@ -1,5 +1,6 @@
 mod cli;
 mod conductor;
+mod config;
 mod figurine;
 mod input;
 mod network;

@@ -1,10 +1,14 @@
-use super::{BandmateConnection, ConductorEndpoint, FigurineConnector, Listener, Stream};
+mod exchange;
+mod listener;
+use super::{BandmateConnection, ConductorEndpoint, ConductorStream, FigurineConnector, Stream};
 use controller::Controller;
+use listener::TcpSessionListener;
 use std::{
-    fmt, io,
+    io,
     net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
-    time::Duration,
 };
+
+use crate::config::{BANDMATE_IDLE_TIMEOUT, CONNECTION_TIMEOUT};
 
 pub(crate) struct TcpConnector {
     address: SocketAddr,
@@ -18,7 +22,14 @@ impl TcpConnector {
 
 impl FigurineConnector for TcpConnector {
     fn connect_to_conductor(&self) -> io::Result<BandmateConnection> {
-        let stream = open_player_stream(self.address)?;
+        let stream = open_player_stream(self.address).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("Cannot connect to conductor at {}: {error}", self.address),
+            )
+        })?;
+        stream.set_read_timeout(Some(BANDMATE_IDLE_TIMEOUT))?;
+        stream.set_write_timeout(Some(CONNECTION_TIMEOUT))?;
         let socket = stream.try_clone()?;
         Ok(BandmateConnection {
             stream: Box::new(stream),
@@ -28,16 +39,14 @@ impl FigurineConnector for TcpConnector {
     }
 
     fn listen_for_connections(&self) -> io::Result<ConductorEndpoint> {
-        let listener = TcpListener::bind(self.address)?;
-        listener.set_nonblocking(true)?;
-        let address = listener.local_addr()?;
+        let listener = TcpSessionListener::bind(self.address)?;
         Ok(ConductorEndpoint {
-            listener: Box::new(TcpSessionListener { listener, address }),
-            controller: Controller::new(local_destination(address)),
+            controller: Controller::new(local_destination(listener.address)),
+            listener: Box::new(listener),
         })
     }
 
-    fn connect_local_player(&self) -> io::Result<(Stream, Stream)> {
+    fn connect_local_player(&self) -> io::Result<(Stream, ConductorStream)> {
         let local = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let player_stream = open_player_stream(local.local_addr()?)?;
         let (conductor_stream, _) = local.accept()?;
@@ -49,18 +58,15 @@ impl FigurineConnector for TcpConnector {
 }
 
 fn open_player_stream(address: SocketAddr) -> io::Result<TcpStream> {
-    let stream = TcpStream::connect(address)?;
+    let stream = TcpStream::connect_timeout(&address, CONNECTION_TIMEOUT)?;
     stream.set_nodelay(true)?;
     Ok(stream)
 }
 
-fn configure_conductor_stream(stream: TcpStream) -> io::Result<Stream> {
+fn configure_conductor_stream(stream: TcpStream) -> io::Result<ConductorStream> {
     stream.set_nonblocking(false)?;
     stream.set_nodelay(true)?;
-    let timeout = Some(Duration::from_secs(10));
-    stream.set_read_timeout(timeout)?;
-    stream.set_write_timeout(timeout)?;
-    Ok(Box::new(stream))
+    Ok(Box::new(exchange::Exchange::new(stream)))
 }
 
 // A wildcard listen address needs a concrete destination for local buttons.
@@ -73,27 +79,6 @@ fn local_destination(mut address: SocketAddr) -> SocketAddr {
         });
     }
     address
-}
-
-struct TcpSessionListener {
-    listener: TcpListener,
-    address: SocketAddr,
-}
-
-impl fmt::Display for TcpSessionListener {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.address.fmt(f)
-    }
-}
-
-impl Listener for TcpSessionListener {
-    fn try_accept(&self) -> io::Result<Option<Stream>> {
-        match self.listener.accept() {
-            Ok((stream, _)) => configure_conductor_stream(stream).map(Some),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
 }
 
 #[cfg(test)]

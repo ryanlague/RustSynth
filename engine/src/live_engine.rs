@@ -1,10 +1,14 @@
+mod instruments;
 use crate::{config, constants};
 use crate::{
     instrument::DrumRange,
     instrument_set::{InstrumentSet, KitFile},
     instrument_type::TrackRole,
     oscillator::OscillatorBank,
+    presets::InstrumentKind,
+    song::{Song, SongTrack},
 };
+use instruments::Instruments;
 use std::sync::{Arc, Mutex};
 
 use crate::{
@@ -46,6 +50,10 @@ fn is_zero(value: &u8) -> bool {
 }
 
 impl SynthSettings {
+    fn for_role(kind: InstrumentKind, role: TrackRole, sounds: Option<&InstrumentSet>) -> Self {
+        sounds.map_or_else(|| kind.preset().settings, |set| set.sound(kind, role))
+    }
+
     pub fn step(&self, index: usize) -> Option<Formants> {
         let base = self.formants?;
         Some(
@@ -57,9 +65,11 @@ impl SynthSettings {
     }
 
     fn configure_tone(&self, synth: &mut Synth) {
-        // Phrase notes filter independently. Static vowels share one bank.
-        let shared = self.formants.filter(|_| self.phrase.is_none());
-        synth.set_tone(self.filter, self.body_resonance, shared);
+        if self.phrase.is_some() {
+            synth.set_phrase_tone(self.filter, self.body_resonance);
+        } else {
+            synth.set_tone(self.filter, self.body_resonance, self.formants);
+        }
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -106,67 +116,121 @@ struct NoteSound {
     gain: f64,
 }
 
+/// Keep the oscillator bank once per drum component, even for wide key ranges.
+struct DrumMap {
+    keys: [Option<DrumKey>; constants::MIDI_MAX_PITCH as usize + 1],
+    components: Vec<VoiceSettings>,
+}
+
+#[derive(Clone, Copy)]
+struct DrumKey {
+    component: usize,
+    pitch: u8,
+    octave_shift: i8,
+    gain: f32,
+}
+
+impl DrumMap {
+    fn new(ranges: &[DrumRange], kit: &KitFile) -> Box<Self> {
+        let mut map = Box::new(Self {
+            keys: [None; constants::MIDI_MAX_PITCH as usize + 1],
+            components: Vec::with_capacity(kit.sounds.len()),
+        });
+        for (kind, settings) in &kit.sounds {
+            let component = map.components.len();
+            map.components.push(VoiceSettings {
+                oscillators: settings.oscillators,
+                env: settings.env,
+            });
+            for range in ranges.iter().filter(|r| r.kind == *kind) {
+                let fixed_pitch = range.play_pitch.or_else(|| kit.pitches.get(kind).copied());
+                for pitch in range.first..=range.last {
+                    map.keys[usize::from(pitch)] = Some(DrumKey {
+                        component,
+                        pitch: fixed_pitch.unwrap_or(pitch),
+                        octave_shift: settings.octave_shift,
+                        gain: range.gain,
+                    });
+                }
+            }
+        }
+        map
+    }
+
+    fn note_sound(&self, pitch: u8) -> Option<NoteSound> {
+        let key = self.keys.get(usize::from(pitch))?.as_ref()?;
+        Some(NoteSound {
+            pitch: key.pitch,
+            octave_shift: key.octave_shift,
+            component: Some(self.components[key.component]),
+            gain: f64::from(key.gain),
+        })
+    }
+}
+
 /// An instrument definition and its live keyboard voice pool.
 pub struct Instrument {
     id: u8,
-    drum_map: Option<Box<[Option<NoteSound>; constants::MIDI_MAX_PITCH as usize + 1]>>,
+    drum_map: Option<Box<DrumMap>>,
     settings: SynthSettings,
-    keyboard: Option<Synth>,
+    keyboard: Option<Box<Synth>>,
     key_group: usize,
     key_pressed: bool,
     scope: Option<Box<ScopeWriter>>,
     level: f32,
-    next: Option<Box<Instrument>>,
 }
 
 impl Instrument {
-    fn find(head: Option<&Self>, id: u8) -> Option<&Self> {
-        std::iter::successors(head, |node| node.next.as_deref()).find(|node| node.id == id)
-    }
-
     pub fn new(id: u8, settings: SynthSettings) -> Box<Self> {
+        let mut instrument = Self::playback(id, settings);
         let mut keyboard = Synth::new(config::LIVE_VOICES, settings.oscillators, settings.mode);
         keyboard.set_envelope(settings.env);
         settings.configure_tone(&mut keyboard);
+        instrument.keyboard = Some(Box::new(keyboard));
+        instrument
+    }
+
+    fn playback(id: u8, settings: SynthSettings) -> Box<Self> {
         Box::new(Self {
             id,
             drum_map: None,
             settings,
-            keyboard: Some(keyboard),
+            keyboard: None,
             key_group: 0,
             key_pressed: false,
             scope: None,
             level: 0.0,
-            next: None,
         })
     }
+    fn from_slot(
+        slot: &crate::instrument::Instrument,
+        sounds: Option<&InstrumentSet>,
+        kit: &mut Option<KitFile>,
+        live: bool,
+    ) -> Box<Self> {
+        let settings =
+            SynthSettings::for_role(slot.kind, TrackRole::for_instrument(slot.kind), sounds);
+        let mut instrument = if live {
+            Self::new(slot.id, settings)
+        } else {
+            Self::playback(slot.id, settings)
+        };
+        if !slot.drum_map.is_empty() {
+            let kit = kit.get_or_insert_with(|| {
+                sounds.map(|set| set.drums).unwrap_or_default().definition()
+            });
+            instrument.set_drum_map(&slot.drum_map, kit);
+        }
+        instrument
+    }
+
     fn set_drum_map(&mut self, ranges: &[DrumRange], kit: &KitFile) {
-        if ranges.is_empty() {
-            return;
-        }
-        let mut map = Box::new([None; constants::MIDI_MAX_PITCH as usize + 1]);
-        for range in ranges {
-            let settings = kit.sounds[&range.kind];
-            for pitch in range.first..=range.last {
-                map[usize::from(pitch)] = Some(NoteSound {
-                    pitch: range
-                        .play_pitch
-                        .unwrap_or_else(|| kit.pitches.get(&range.kind).copied().unwrap_or(pitch)),
-                    octave_shift: settings.octave_shift,
-                    component: Some(VoiceSettings {
-                        oscillators: settings.oscillators,
-                        env: settings.env,
-                    }),
-                    gain: f64::from(range.gain),
-                });
-            }
-        }
-        self.drum_map = Some(map);
+        self.drum_map = (!ranges.is_empty()).then(|| DrumMap::new(ranges, kit));
     }
 
     fn note_sound(&self, pitch: u8) -> Option<NoteSound> {
         match &self.drum_map {
-            Some(map) => map[usize::from(pitch)],
+            Some(map) => map.note_sound(pitch),
             None => Some(NoteSound {
                 pitch,
                 octave_shift: self.settings.octave_shift,
@@ -380,6 +444,37 @@ pub struct LoopTrack {
 }
 
 impl LoopTrack {
+    fn from_song_track(
+        saved: &SongTrack,
+        kind: InstrumentKind,
+        sounds: Option<&InstrumentSet>,
+        transport: &Transport,
+        rate: u32,
+    ) -> Box<Self> {
+        let settings = SynthSettings::for_role(kind, saved.resolved_role(kind), sounds);
+        let mut track = Self::new(
+            saved.id,
+            settings.oscillators,
+            settings.mode,
+            settings.env,
+            rate,
+        );
+        track.role = saved.role;
+        track.requires_polyphony = saved.requires_polyphony;
+        track.set_voice_mode(settings.mode, rate);
+        track.assignment_priority = saved.assignment_priority;
+        track.synth_id = saved.instrument_id;
+        track.set_tone(settings);
+        track.input = saved.input;
+        track.muted = saved.muted;
+        track.solo = saved.solo;
+        track.volume = saved.volume;
+        track.looper.tempo = transport.tempo.clone();
+        track.looper.configure(transport.settings, rate);
+        track.looper.restore(&saved.events);
+        track
+    }
+
     fn set_tone(&mut self, settings: SynthSettings) {
         self.synth_amplitude = settings.amplitude;
         self.octave_shift = settings.octave_shift;
@@ -472,11 +567,12 @@ impl LoopTrack {
         );
     }
 
-    fn record_press(&mut self, instruments: Option<&Instrument>, id: u8, pitch: u8) {
+    fn record_press(&mut self, instruments: &Instruments, id: u8, pitch: u8) {
         if self.looper.state() != LoopState::Recording {
             return;
         }
-        if Instrument::find(instruments, self.synth_id)
+        if instruments
+            .get(self.synth_id)
             .and_then(|node| node.note_sound(pitch))
             .is_some()
         {
@@ -625,10 +721,9 @@ impl SequenceEdit {
 }
 
 pub struct LiveEngine {
-    keyboard: Synth,
-    keyboard_amplitude: f64,
+    external_solo: bool,
     scope_signals: Option<Box<ScopeSignals>>,
-    instruments: Option<Box<Instrument>>,
+    instruments: Instruments,
     selected_synth: u8,
     tracks: Option<Box<LoopTrack>>,
     retiring: Option<Box<LoopTrack>>,
@@ -654,15 +749,7 @@ impl LiveEngine {
         sample_rate: u32,
         monitor: LoopMonitor,
     ) -> Self {
-        let mut engine = Self::base(waveform.into(), mode, sample_rate, monitor);
-        if let Some(first) = engine.instruments.as_deref_mut() {
-            engine.monitor.attach_scope(first, sample_rate);
-        }
-        engine.publish_status();
-        engine
-    }
-
-    fn base(bank: OscillatorBank, mode: VoiceMode, sample_rate: u32, monitor: LoopMonitor) -> Self {
+        let bank = waveform.into();
         let mut first = Instrument::new(
             1,
             SynthSettings {
@@ -677,20 +764,40 @@ impl LiveEngine {
                 env: Adsr::default(),
             },
         );
-        let keyboard = first.keyboard.take().unwrap();
+        monitor.attach_scope(&mut first, sample_rate);
+        let mut instruments = Instruments::new(true, 1);
+        instruments.insert(first);
+        let mut engine = Self::base(
+            instruments,
+            1,
+            sample_rate,
+            monitor,
+            Transport::new(sample_rate),
+        );
+        engine.tracks = Some(LoopTrack::new(1, bank, mode, Adsr::default(), sample_rate));
+        engine.publish_status();
+        engine
+    }
+
+    fn base(
+        instruments: Instruments,
+        selected_synth: u8,
+        sample_rate: u32,
+        monitor: LoopMonitor,
+        transport: Transport,
+    ) -> Self {
         let mut engine = Self {
-            keyboard,
-            keyboard_amplitude: config::LIVE_NOTE_AMPLITUDE,
+            external_solo: false,
             scope_signals: monitor
                 .scopes
                 .as_ref()
                 .map(|_| Box::new([SynthSignal::default(); config::NOTE_ID_COUNT])),
-            instruments: Some(first),
-            selected_synth: 1,
-            tracks: Some(LoopTrack::new(1, bank, mode, Adsr::default(), sample_rate)),
+            instruments,
+            selected_synth,
+            tracks: None,
             retiring: None,
             garbage: None,
-            transport: Transport::new(sample_rate),
+            transport,
             metronome: Metronome::new(sample_rate),
             click_solo: false,
             mixer: Mixer::prepare_at_rate(MixerConfig::default(), 2, sample_rate).unwrap(),
@@ -716,110 +823,75 @@ impl LiveEngine {
         engine.mixer.set_meter_sample_rate(sample_rate);
         engine
     }
-    pub fn from_project(project: &crate::song::Song, rate: u32, monitor: LoopMonitor) -> Box<Self> {
-        Self::from_project_tracks(project, rate, monitor, None, None)
-    }
 
     pub(crate) fn from_project_tracks(
-        project: &crate::song::Song,
+        project: &Song,
         rate: u32,
-        monitor: LoopMonitor,
+        monitor: Option<LoopMonitor>,
         ids: Option<&[u8]>,
         instruments: Option<InstrumentSet>,
     ) -> Box<Self> {
-        // A standalone mixer keeps each instrument's original synth.
-        let sound = |kind: crate::presets::InstrumentKind, role| {
-            instruments
-                .as_ref()
-                .map_or_else(|| kind.preset().settings, |set| set.sound(kind, role))
+        let live = monitor.is_some();
+        let monitor = monitor.unwrap_or_else(LoopMonitor::headless);
+        let sounds = instruments.as_ref();
+        let bank = if live {
+            Instruments::studio(project, sounds, &monitor, rate)
+        } else {
+            Instruments::new(false, ids.map_or(0, <[u8]>::len))
         };
-        let kind = project.instruments[0].kind;
-        let first = sound(kind, TrackRole::for_instrument(kind));
-        let mut engine = Box::new(Self::base(first.oscillators, first.mode, rate, monitor));
-        engine.instruments = None;
-        if let Some(registry) = &engine.monitor.scopes {
-            registry.lock().unwrap().clear();
-        }
-        let mut kit = None;
-        for saved in &project.instruments {
-            let mut instrument = Instrument::new(
-                saved.id,
-                sound(saved.kind, TrackRole::for_instrument(saved.kind)),
-            );
-            if !saved.drum_map.is_empty() {
-                instrument.set_drum_map(
-                    &saved.drum_map,
-                    kit.get_or_insert_with(|| {
-                        instruments
-                            .as_ref()
-                            .map(|set| set.drums)
-                            .unwrap_or_default()
-                            .definition()
-                    }),
-                );
-            }
-            engine.monitor.attach_scope(&mut instrument, rate);
-            instrument.next = engine.instruments.take();
-            engine.instruments = Some(instrument);
-        }
-        engine.selected_synth = project.selected_instrument;
-        engine.keyboard = engine
-            .instrument_mut(project.selected_instrument)
-            .unwrap()
-            .keyboard
-            .take()
-            .unwrap();
-        let settings = engine
-            .instrument(project.selected_instrument)
-            .unwrap()
-            .settings;
-        engine.keyboard_amplitude = settings.amplitude;
-        engine.transport.time_signature = project.time_signature;
-        engine.transport.tempo = crate::tempo::TempoMap::new(&project.tempo_changes);
-        engine.transport.play(project.settings, rate);
-        engine.transport.stop();
+        let transport = Transport::from_song(project, rate);
+        let mut engine = Box::new(Self::base(
+            bank,
+            project.selected_instrument,
+            rate,
+            monitor,
+            transport,
+        ));
         engine.metronome.set_enabled(project.click_enabled);
         engine.click_solo = project.click_solo;
-        engine.tracks = None;
+        // A solo on another player must silence this subset too, including its click.
+        engine.external_solo = ids.is_some_and(|ids| {
+            project
+                .tracks
+                .iter()
+                .any(|t| t.solo && !ids.contains(&t.id))
+        });
+        let mut kit = None;
         for saved in project.tracks.iter().rev() {
             if ids.is_some_and(|ids| !ids.contains(&saved.id)) {
                 continue;
             }
-            let kind = project
+            let slot = project
                 .instrument(saved.instrument_id)
-                .expect("validated instrument")
-                .kind;
-            let settings = sound(kind, saved.resolved_role(kind));
-            let mut track = LoopTrack::new(
-                saved.id,
-                settings.oscillators,
-                settings.mode,
-                settings.env,
-                rate,
-            );
-            track.role = saved.role;
-            track.requires_polyphony = saved.requires_polyphony;
-            track.set_voice_mode(settings.mode, rate);
-            track.assignment_priority = saved.assignment_priority;
-            track.synth_id = saved.instrument_id;
-            track.set_tone(settings);
-            track.input = saved.input;
-            track.muted = saved.muted;
-            track.solo = saved.solo;
-            track.volume = saved.volume;
-            track.looper.tempo = engine.transport.tempo.clone();
-            track.looper.configure(project.settings, rate);
-            track.looper.restore(&saved.events);
+                .expect("validated instrument");
+            if !live && engine.instrument(slot.id).is_none() {
+                engine
+                    .instruments
+                    .insert(Instrument::from_slot(slot, sounds, &mut kit, false));
+            }
+            let mut track =
+                LoopTrack::from_song_track(saved, slot.kind, sounds, &engine.transport, rate);
             track.next = engine.tracks.take();
             engine.tracks = Some(track);
         }
-        engine.mixer.set_meter_sample_rate(rate);
-        engine
-            .configure_inputs(&project.resolved_inputs())
-            .expect("validated inputs");
-        engine
-            .configure_note_routes(&project.resolved_note_routes())
-            .expect("validated note routes");
+        if live {
+            engine
+                .configure_inputs(&project.resolved_inputs())
+                .expect("validated inputs");
+            engine
+                .configure_note_routes(&project.resolved_note_routes())
+                .expect("validated note routes");
+        } else {
+            if engine.instrument(engine.selected_synth).is_none() {
+                engine.selected_synth = engine
+                    .tracks
+                    .as_ref()
+                    .expect("nonempty assignment")
+                    .synth_id;
+            }
+            engine.inputs.fill(None);
+            engine.note_routes.fill([false; config::NOTE_ID_COUNT]);
+        }
         engine
     }
 
@@ -887,11 +959,7 @@ impl LiveEngine {
         Ok(())
     }
     fn live_synth_mut(&mut self, id: u8) -> Option<&mut Synth> {
-        if id == self.selected_synth {
-            Some(&mut self.keyboard)
-        } else {
-            self.instrument_mut(id)?.keyboard.as_mut()
-        }
+        self.instrument_mut(id)?.keyboard.as_deref_mut()
     }
     fn release_input(&mut self, input: InputId) {
         let Some(index) = input.index() else {
@@ -904,32 +972,21 @@ impl LiveEngine {
         }
     }
     pub fn envelope(&self) -> Adsr {
-        self.keyboard.envelope()
+        self.instrument(self.selected_synth)
+            .expect("selected instrument")
+            .settings
+            .env
     }
     fn instrument(&self, id: u8) -> Option<&Instrument> {
-        Instrument::find(self.instruments.as_deref(), id)
+        self.instruments.get(id)
     }
     fn instrument_mut(&mut self, id: u8) -> Option<&mut Instrument> {
-        let mut cursor = self.instruments.as_deref_mut();
-        while let Some(node) = cursor {
-            if node.id == id {
-                return Some(node);
-            }
-            cursor = node.next.as_deref_mut();
-        }
-        None
+        self.instruments.get_mut(id)
     }
     fn select_synth(&mut self, id: u8) {
-        if id == self.selected_synth || self.instrument(id).is_none() {
-            return;
+        if self.instrument(id).is_some() {
+            self.selected_synth = id;
         }
-        let next = self.instrument_mut(id).unwrap().keyboard.take().unwrap();
-        let old = std::mem::replace(&mut self.keyboard, next);
-        let old_id = self.selected_synth;
-        self.instrument_mut(old_id).unwrap().keyboard = Some(old);
-        self.selected_synth = id;
-        let settings = self.instrument(id).unwrap().settings;
-        self.keyboard_amplitude = settings.amplitude;
     }
 
     fn each_track(&mut self, mut operation: impl FnMut(&mut LoopTrack)) {
@@ -968,14 +1025,8 @@ impl LiveEngine {
         for index in 0..config::MAX_INPUTS {
             self.release_input(InputId((index + 1) as u8));
         }
-        self.keyboard.all_notes_off(self.sample_rate);
-        let rate = self.sample_rate;
-        let mut node = self.instruments.as_deref_mut();
-        while let Some(instrument) = node {
-            if let Some(synth) = &mut instrument.keyboard {
-                synth.all_notes_off(rate);
-            }
-            node = instrument.next.as_deref_mut();
+        for synth in self.instruments.synths() {
+            synth.all_notes_off(self.sample_rate);
         }
     }
     fn stop_loop(&mut self) {
@@ -1081,24 +1132,14 @@ impl LiveEngine {
             }
             SynthEvent::ResetMixerMeters => self.mixer.reset_meters(),
             SynthEvent::ClearAudioError => {
-                self.keyboard.clear_audio_error();
-                let mut nodes = self.instruments.as_deref_mut();
-                while let Some(node) = nodes {
-                    if let Some(synth) = &mut node.keyboard {
-                        synth.clear_audio_error();
-                    }
-                    nodes = node.next.as_deref_mut();
+                for synth in self.instruments.synths() {
+                    synth.clear_audio_error();
                 }
                 self.each_track(|track| track.playback.clear_audio_error());
             }
             SynthEvent::ClearVoiceWarning => {
-                self.keyboard.clear_voice_limit_warning();
-                let mut cursor = self.instruments.as_deref_mut();
-                while let Some(instrument) = cursor {
-                    if let Some(synth) = &mut instrument.keyboard {
-                        synth.clear_voice_limit_warning();
-                    }
-                    cursor = instrument.next.as_deref_mut();
+                for synth in self.instruments.synths() {
+                    synth.clear_voice_limit_warning();
                 }
                 self.each_track(|track| track.playback.clear_voice_limit_warning());
                 let mut cursor = self.retiring.as_deref_mut();
@@ -1138,13 +1179,12 @@ impl LiveEngine {
                 // The UI may close its acknowledgement channel while shutting down.
                 drop(reply.try_send(replacement));
             }
-            SynthEvent::AddSynth(mut instrument) => {
+            SynthEvent::AddSynth(instrument) => {
                 if self.instrument(instrument.id).is_some() {
                     return;
                 }
                 self.mixer.reset_source(Source::Synth(instrument.id));
-                instrument.next = self.instruments.take();
-                self.instruments = Some(instrument);
+                self.instruments.insert(instrument);
             }
             SynthEvent::SelectSynth(id) => self.select_synth(id),
 
@@ -1190,7 +1230,7 @@ impl LiveEngine {
                 let mut cursor = self.tracks.as_deref_mut();
                 while let Some(track) = cursor {
                     if track.input == Some(input) {
-                        track.record_press(self.instruments.as_deref(), id, pitch);
+                        track.record_press(&self.instruments, id, pitch);
                     }
                     cursor = track.next.as_deref_mut();
                 }
@@ -1338,7 +1378,9 @@ impl LiveEngine {
                     return;
                 }
                 instrument.settings.oscillators.set_first_waveform(waveform);
-                self.keyboard.set_waveform(waveform);
+                if let Some(keyboard) = &mut instrument.keyboard {
+                    keyboard.set_waveform(waveform);
+                }
                 self.each_track(|track| {
                     if track.synth_id == id {
                         track.playback.set_waveform(waveform);
@@ -1350,14 +1392,6 @@ impl LiveEngine {
                 self.release_keyboard();
                 self.stop_loop();
                 self.metronome.set_enabled(false);
-                let rate = self.sample_rate;
-                let mut nodes = self.instruments.as_deref_mut();
-                while let Some(node) = nodes {
-                    if let Some(keyboard) = &mut node.keyboard {
-                        keyboard.all_notes_off(rate);
-                    }
-                    nodes = node.next.as_deref_mut();
-                }
             }
         }
     }
@@ -1369,14 +1403,7 @@ impl LiveEngine {
         sample_rate: u32,
         syllable: Option<Formants>,
     ) {
-        let shifted_pitch = (i16::from(sound.pitch)
-            + i16::from(constants::SEMITONES_PER_OCTAVE) * i16::from(sound.octave_shift))
-        .clamp(0, i16::from(constants::MIDI_MAX_PITCH));
-        let frequency = constants::A4_FREQUENCY_HZ
-            * 2.0_f64.powf(
-                (f64::from(shifted_pitch) - f64::from(constants::MIDI_A4))
-                    / f64::from(constants::SEMITONES_PER_OCTAVE),
-            );
+        let frequency = crate::note::Note::frequency_for_pitch(sound.pitch, sound.octave_shift);
         synth.start_live_note(
             LiveKey {
                 syllable,
@@ -1391,7 +1418,8 @@ impl LiveEngine {
         );
     }
     fn has_solo(&self) -> bool {
-        self.click_solo
+        self.external_solo
+            || self.click_solo
             || std::iter::successors(self.tracks.as_deref(), |t| t.next.as_deref()).any(|t| t.solo)
     }
     #[cfg(test)]
@@ -1422,9 +1450,7 @@ impl LiveEngine {
             let mut cursor = self.tracks.as_deref_mut();
             while let Some(track) = cursor {
                 track.looper.seek_playback(&self.transport);
-                if let Some(instrument) =
-                    Instrument::find(self.instruments.as_deref(), track.synth_id)
-                {
+                if let Some(instrument) = self.instruments.get(track.synth_id) {
                     track.sync_voices(instrument, &[], rate);
                 }
                 cursor = track.next.as_deref_mut();
@@ -1455,8 +1481,7 @@ impl LiveEngine {
         while let Some(track) = cursor {
             track.playback.all_notes_off(self.sample_rate);
             track.looper.seek_playback(&self.transport);
-            if let Some(instrument) = Instrument::find(self.instruments.as_deref(), track.synth_id)
-            {
+            if let Some(instrument) = self.instruments.get(track.synth_id) {
                 track.sync_voices(instrument, &[], self.sample_rate);
             }
             cursor = track.next.as_deref_mut();
@@ -1498,9 +1523,6 @@ impl LiveEngine {
             settings.configure_tone(synth);
             synth.set_voice_mode(settings.mode, rate);
         }
-        if id == self.selected_synth {
-            self.keyboard_amplitude = settings.amplitude;
-        }
     }
 
     pub fn edit_synth(&mut self, id: u8, settings: SynthSettings) {
@@ -1523,7 +1545,7 @@ impl LiveEngine {
             return;
         }
         self.edit_keyboard(id, settings);
-        let Some(instrument) = Instrument::find(self.instruments.as_deref(), id) else {
+        let Some(instrument) = self.instruments.get(id) else {
             return;
         };
         let mut cursor = self.tracks.as_deref_mut();
@@ -1574,8 +1596,7 @@ impl LiveEngine {
         let mut cursor = self.tracks.as_deref_mut();
         while let Some(track) = cursor {
             if let Some(saved) = song.tracks.iter().find(|t| t.id == track.id)
-                && let Some(instrument) =
-                    Instrument::find(self.instruments.as_deref(), track.synth_id)
+                && let Some(instrument) = self.instruments.get(track.synth_id)
             {
                 track.volume = saved.volume;
                 let mode_changed = track.requires_polyphony != saved.requires_polyphony;
@@ -1618,23 +1639,13 @@ impl LiveEngine {
         self.mixer.begin_frame();
         let has_solo = self.has_solo();
         let rate = self.sample_rate;
-        let selected_sample = render_keyboard(
-            &mut self.keyboard,
-            self.keyboard_amplitude,
-            self.selected_synth,
-            rate,
-            &mut self.mixer,
-            self.scope_signals.as_deref_mut(),
-            tap,
-        );
-        let mut instruments = self.instruments.as_deref_mut();
-        while let Some(instrument) = instruments {
+        for instrument in self.instruments.keyboards() {
             if instrument.key_pressed {
                 instrument.key_pressed = false;
                 instrument.key_group = instrument.key_group.wrapping_add(1);
             }
-            let sample = if let Some(keyboard) = &mut instrument.keyboard {
-                render_keyboard(
+            if let Some(keyboard) = &mut instrument.keyboard {
+                let sample = render_keyboard(
                     keyboard,
                     instrument.settings.amplitude,
                     instrument.id,
@@ -1642,14 +1653,11 @@ impl LiveEngine {
                     &mut self.mixer,
                     self.scope_signals.as_deref_mut(),
                     tap,
-                )
-            } else {
-                selected_sample
-            };
-            instrument.level = self.mixer.follow_level(instrument.level, sample);
-            instruments = instrument.next.as_deref_mut();
+                );
+                instrument.level = self.mixer.follow_level(instrument.level, sample);
+            }
         }
-        let instruments = self.instruments.as_deref();
+        let instruments = &self.instruments;
         let mut cursor = self.tracks.as_deref_mut();
         while let Some(track) = cursor {
             while let Some(event) = track.looper.next_event() {
@@ -1659,7 +1667,7 @@ impl LiveEngine {
                         pitch,
                         velocity,
                     } => {
-                        if let Some(instrument) = Instrument::find(instruments, track.synth_id) {
+                        if let Some(instrument) = instruments.get(track.synth_id) {
                             if let Some(sound) = instrument.note_sound(pitch) {
                                 track.play(
                                     id,
@@ -1735,7 +1743,7 @@ impl LiveEngine {
                     .map(|index| &held[index]);
                 for (id, pitch) in row.into_iter().flatten().enumerate() {
                     if let Some(pitch) = pitch {
-                        track.record_press(self.instruments.as_deref(), id as u8, *pitch);
+                        track.record_press(&self.instruments, id as u8, *pitch);
                     }
                 }
             }
@@ -1751,8 +1759,7 @@ impl LiveEngine {
             }
         }
         if let Some(signals) = &self.scope_signals {
-            let mut node = self.instruments.as_deref_mut();
-            while let Some(instrument) = node {
+            for instrument in self.instruments.keyboards() {
                 if let Some(scope) = &mut instrument.scope {
                     let signal = signals[usize::from(instrument.id)];
                     let trigger = signal.reference.is_some_and(|(frequency, phase)| {
@@ -1760,18 +1767,15 @@ impl LiveEngine {
                     });
                     scope.push(signal.sample as f32, trigger);
                 }
-                node = instrument.next.as_deref_mut();
             }
         }
         self.mixer.finish_frame(frame)
     }
     pub fn flush_scopes(&mut self) {
-        let mut node = self.instruments.as_deref_mut();
-        while let Some(instrument) = node {
+        for instrument in self.instruments.keyboards() {
             if let Some(scope) = &mut instrument.scope {
                 scope.flush();
             }
-            node = instrument.next.as_deref_mut();
         }
     }
     pub fn scope_trigger(&self) -> bool {
@@ -1795,17 +1799,14 @@ impl LiveEngine {
                         && self.mixer.audible(Source::Track(track.id))
                 })
                 .filter_map(|track| track.playback.lowest_oscillator());
-        let other_synths =
-            std::iter::successors(self.instruments.as_deref(), |node| node.next.as_deref())
-                .filter(|node| {
-                    node.settings.amplitude > 0.0 && self.mixer.audible(Source::Synth(node.id))
-                })
-                .filter_map(|node| node.keyboard.as_ref().and_then(Synth::lowest_oscillator));
-        (self.keyboard_amplitude > 0.0 && self.mixer.audible(Source::Synth(self.selected_synth)))
-            .then(|| self.keyboard.lowest_oscillator())
-            .flatten()
-            .into_iter()
-            .chain(other_synths)
+        let keyboards = self
+            .instruments
+            .iter()
+            .filter(|node| {
+                node.settings.amplitude > 0.0 && self.mixer.audible(Source::Synth(node.id))
+            })
+            .filter_map(|node| node.keyboard.as_deref().and_then(Synth::lowest_oscillator));
+        keyboards
             .chain(tracks)
             .chain(retiring)
             .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -1860,9 +1861,7 @@ impl LiveEngine {
         }
         if let Ok(mut status) = self.monitor.status.try_lock() {
             let mut synth_levels = [0.0; config::NOTE_ID_COUNT];
-            for instrument in
-                std::iter::successors(self.instruments.as_deref(), |node| node.next.as_deref())
-            {
+            for instrument in self.instruments.iter() {
                 synth_levels[usize::from(instrument.id)] = instrument.level;
             }
             *status = LoopStatus {
@@ -1878,12 +1877,9 @@ impl LiveEngine {
                 recording_limit_reached,
                 routing_error: self.routing_error,
                 audio_error: self
-                    .keyboard
-                    .audio_error()
-                    .or_else(|| {
-                        std::iter::successors(self.instruments.as_deref(), |n| n.next.as_deref())
-                            .find_map(|n| n.keyboard.as_ref().and_then(Synth::audio_error))
-                    })
+                    .instruments
+                    .iter()
+                    .find_map(|n| n.keyboard.as_deref().and_then(Synth::audio_error))
                     .or_else(|| {
                         std::iter::successors(self.tracks.as_deref(), |t| t.next.as_deref())
                             .find_map(|t| t.playback.audio_error())
@@ -1894,11 +1890,14 @@ impl LiveEngine {
                 track_levels,
                 synth_levels,
                 output_clipped: self.mixer.meters().1,
-                voice_limit_reached: self.keyboard.voice_limit_reached()
-                    || std::iter::successors(self.instruments.as_deref(), |n| n.next.as_deref())
-                        .any(|n| n.keyboard.as_ref().is_some_and(Synth::voice_limit_reached))
-                    || std::iter::successors(self.tracks.as_deref(), |t| t.next.as_deref())
-                        .any(|t| t.playback.voice_limit_reached()),
+                voice_limit_reached: self.instruments.iter().any(|n| {
+                    n.keyboard
+                        .as_deref()
+                        .is_some_and(Synth::voice_limit_reached)
+                }) || std::iter::successors(self.tracks.as_deref(), |t| {
+                    t.next.as_deref()
+                })
+                .any(|t| t.playback.voice_limit_reached()),
             };
         }
         if let Ok(mut retired) = self.monitor.retired.try_lock()
@@ -1912,6 +1911,15 @@ impl LiveEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn selected_keyboard(engine: &LiveEngine) -> &Synth {
+        engine
+            .instrument(engine.selected_synth)
+            .unwrap()
+            .keyboard
+            .as_deref()
+            .unwrap()
+    }
 
     #[test]
     fn phrase_chords_seek_tempo_handoff_and_wrap_agree() {
@@ -1941,10 +1949,7 @@ mod tests {
             event,
         })
         .collect();
-        let prepare = |rate| {
-            song.prepare_for_player(Some(&[1]), rate, LoopMonitor::headless(), set)
-                .unwrap()
-        };
+        let prepare = |rate| song.prepare_playback(&[1], rate, set).unwrap();
         let mut engine = prepare(44100);
         engine.start_at_beat(0.);
         assert_eq!(engine.phrase_step(1), None);
@@ -1992,12 +1997,7 @@ mod tests {
             let restored: characters::Profile = serde_json::from_slice(&data).unwrap();
             restored.validate().unwrap();
             let mut engine = song
-                .prepare_for_player(
-                    Some(&[bass.id]),
-                    44100,
-                    LoopMonitor::headless(),
-                    restored.instruments,
-                )
+                .prepare_playback(&[bass.id], 44100, restored.instruments)
                 .unwrap();
             engine.start_at_beat(bass.events[0].position_beats);
             (0..2048).map(|_| engine.next_sample()).collect::<Vec<_>>()
@@ -2059,7 +2059,7 @@ mod tests {
         song.tracks[0].role = Some(TrackRole::Lead);
         let id = song.tracks[0].id;
         let mut engine = song
-            .prepare_for_player(None, 8000, LoopMonitor::default(), set)
+            .prepare_studio(None, 8000, LoopMonitor::default(), Some(set))
             .unwrap();
         for (force, expected) in [(true, VoiceMode::Polyphonic), (false, VoiceMode::Legato)] {
             song.tracks[0].requires_polyphony = force;
@@ -2091,9 +2091,7 @@ mod tests {
                 ..Default::default()
             };
             let voice_count = |song: &crate::song::Song| {
-                let mut engine = song
-                    .prepare_for_player(Some(&[id]), 8_000, LoopMonitor::default(), set)
-                    .unwrap();
+                let mut engine = song.prepare_playback(&[id], 8_000, set).unwrap();
                 engine.start_at_beat(beat);
                 engine.track(id).unwrap().playback.active_voice_count()
             };
@@ -2114,7 +2112,9 @@ mod tests {
             "/../data/songs/clockwork_march.json"
         ))
         .unwrap();
-        let mut engine = song.prepare(8000, LoopMonitor::default());
+        let mut engine = song
+            .prepare_studio(None, 8000, LoopMonitor::default(), None)
+            .unwrap();
         engine.handle(SynthEvent::PlayLoop(song.settings));
         engine.handle(SynthEvent::ArmTrack(1));
         engine.transport.position = engine.transport.length - 1;
@@ -2148,8 +2148,11 @@ mod tests {
         );
         let song = crate::storage::songs::read(path).unwrap();
         let rate = 8_000;
-        let mut engine = song.prepare(rate, LoopMonitor::default());
+        let mut engine = song
+            .prepare_studio(None, rate, LoopMonitor::default(), None)
+            .unwrap();
         let kit = engine.instrument(1).unwrap();
+        assert!(kit.note_sound(128).is_none());
         let kick = kit.note_sound(36).unwrap();
         let snare = kit.note_sound(38).unwrap();
         assert_eq!(kick.pitch, 36);
@@ -2171,7 +2174,7 @@ mod tests {
             id: 1,
             pitch: 63,
         });
-        assert!(!engine.keyboard.is_active());
+        assert!(!selected_keyboard(&engine).is_active());
         engine.handle(SynthEvent::On {
             input: DEFAULT_INPUT_ID,
             id: 2,
@@ -2194,10 +2197,10 @@ mod tests {
         for _ in 0..rate {
             engine.next_sample();
         }
-        assert!(!engine.keyboard.is_active());
+        assert!(!selected_keyboard(&engine).is_active());
 
         let mut assigned = song
-            .prepare_tracks(&[1], rate, LoopMonitor::default())
+            .prepare_studio(Some(&[1]), rate, LoopMonitor::default(), None)
             .unwrap();
         assigned.start_at_beat(1.03125);
         assert!((0..200).any(|_| assigned.next_sample().abs() > 0.001));
@@ -2214,7 +2217,10 @@ mod tests {
             48_000,
             monitor.clone(),
         );
-        engine.keyboard.note_on(1, f64::NAN, 0.5, 0.25, 48_000);
+        engine
+            .live_synth_mut(engine.selected_synth)
+            .unwrap()
+            .note_on(1, f64::NAN, 0.5, 0.25, 48_000);
         engine.publish_status();
         assert_eq!(
             monitor.read().audio_error,
@@ -2251,15 +2257,41 @@ mod tests {
     }
 
     #[test]
+    fn playback_keeps_only_assigned_instruments_even_when_studio_selected_another() {
+        let song = crate::storage::songs::get("hey_jude").unwrap();
+        let track = song
+            .tracks
+            .iter()
+            .find(|track| track.instrument_id != song.selected_instrument)
+            .unwrap();
+        let player = song
+            .prepare_playback(&[track.id], 8000, InstrumentSet::default())
+            .unwrap();
+        assert_eq!(player.instruments.iter().count(), 1);
+        assert_eq!(player.selected_synth, track.instrument_id);
+        assert!(player.instrument(song.selected_instrument).is_none());
+        assert!(player.inputs.iter().all(Option::is_none));
+        assert!(
+            song.prepare_playback(&[], 8000, InstrumentSet::default())
+                .is_err()
+        );
+    }
+
+    #[test]
     fn headless_playback_skips_scopes_without_changing_audio() {
         let song = crate::storage::songs::get("fur_elise").unwrap();
         let visible = LoopMonitor::default();
-        let headless = LoopMonitor::headless();
-        let mut studio = song.prepare(8_000, visible.clone());
-        let mut player = song.prepare(8_000, headless.clone());
+        let ids: Vec<_> = song.tracks.iter().map(|t| t.id).collect();
+        let sounds = InstrumentSet::default();
+        let mut studio = song
+            .prepare_studio(None, 8000, visible.clone(), Some(sounds))
+            .unwrap();
+        let mut player = song.prepare_playback(&ids, 8000, sounds).unwrap();
+        assert!(player.instruments.iter().all(|i| i.keyboard.is_none()));
+        assert!(studio.instruments.iter().all(|i| i.keyboard.is_some()));
         assert_eq!(visible.read_scopes().len(), song.instruments.len());
         assert!(player.scope_signals.is_none());
-        assert!(headless.read_scopes().is_empty());
+        assert!(player.monitor.read_scopes().is_empty());
         for instrument in &song.instruments {
             assert!(player.instrument(instrument.id).unwrap().scope.is_none());
             // Independent noise seeds would obscure the bit-for-bit scope comparison.
@@ -2481,7 +2513,7 @@ mod tests {
         for _ in 0..2000 {
             engine.next_sample();
         }
-        assert!(engine.keyboard.is_active());
+        assert!(selected_keyboard(&engine).is_active());
         engine.handle(SynthEvent::Off {
             input: InputId(1),
             id: 60,
@@ -2489,7 +2521,7 @@ mod tests {
         for _ in 0..2000 {
             engine.next_sample();
         }
-        assert!(!engine.keyboard.is_active());
+        assert!(!selected_keyboard(&engine).is_active());
         for id in 2..=config::MAX_SYNTHS_PER_INPUT as u8 + 1 {
             engine.handle(SynthEvent::AddSynth(Instrument::new(
                 id,
@@ -2596,7 +2628,7 @@ mod tests {
                 engine.next_sample();
             }
             assert!(
-                engine.keyboard.is_active(),
+                selected_keyboard(&engine).is_active(),
                 "Lower input must remain held in {mode:?}"
             );
             engine.handle(SynthEvent::Off {
@@ -2606,7 +2638,7 @@ mod tests {
             for _ in 0..2000 {
                 engine.next_sample();
             }
-            assert!(!engine.keyboard.is_active());
+            assert!(!selected_keyboard(&engine).is_active());
         }
     }
 
@@ -3077,7 +3109,9 @@ mod tests {
         let project = rx.try_recv().unwrap().unwrap();
         project.validate().unwrap();
         assert_eq!(project.tracks[0].events.len(), 2);
-        let replacement = project.prepare(8000, engine.monitor.clone());
+        let replacement = project
+            .prepare_studio(None, 8000, engine.monitor.clone(), None)
+            .unwrap();
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         engine.handle(SynthEvent::ReplaceEngine(replacement, tx));
         drop(rx.try_recv().unwrap());
@@ -3115,7 +3149,7 @@ mod tests {
             pitch: 60,
         });
         let base = 440.0 * 2.0_f64.powf((60.0 + 12.0 * f64::from(shift) - 69.0) / 12.0);
-        assert!((engine.keyboard.lowest_oscillator().unwrap().0 - base).abs() < 1e-9);
+        assert!((selected_keyboard(&engine).lowest_oscillator().unwrap().0 - base).abs() < 1e-9);
         engine.handle(SynthEvent::Off {
             input: crate::input::DEFAULT_INPUT_ID,
             id: 60,
@@ -3127,7 +3161,7 @@ mod tests {
             pitch: 72,
         });
         let upper = base * 2.0;
-        assert!((engine.keyboard.lowest_oscillator().unwrap().0 - upper).abs() < 1e-9);
+        assert!((selected_keyboard(&engine).lowest_oscillator().unwrap().0 - upper).abs() < 1e-9);
         engine.handle(SynthEvent::Off {
             input: crate::input::DEFAULT_INPUT_ID,
             id: 60,
@@ -3138,10 +3172,10 @@ mod tests {
             pitch: 48,
         });
         let lower = base / 2.0;
-        assert!((engine.keyboard.lowest_oscillator().unwrap().0 - lower).abs() < 1e-9);
+        assert!((selected_keyboard(&engine).lowest_oscillator().unwrap().0 - lower).abs() < 1e-9);
         // A setting change leaves this held note's frequency alone.
         edit_selected(&mut engine, |settings| settings.octave_shift = 0);
-        assert!((engine.keyboard.lowest_oscillator().unwrap().0 - lower).abs() < 1e-9);
+        assert!((selected_keyboard(&engine).lowest_oscillator().unwrap().0 - lower).abs() < 1e-9);
         engine.handle(SynthEvent::Off {
             input: crate::input::DEFAULT_INPUT_ID,
             id: 60,
@@ -3149,7 +3183,7 @@ mod tests {
         for _ in 0..1_000 {
             engine.next_sample();
         }
-        assert!(!engine.keyboard.is_active());
+        assert!(!selected_keyboard(&engine).is_active());
     }
 
     #[test]
@@ -3332,7 +3366,10 @@ mod tests {
                 .first_waveform(),
             Waveform::Sine
         );
-        assert_eq!(engine.keyboard.voice_mode(), VoiceMode::Polyphonic);
+        assert_eq!(
+            selected_keyboard(&engine).voice_mode(),
+            VoiceMode::Polyphonic
+        );
     }
 
     #[test]
@@ -3427,7 +3464,7 @@ mod tests {
                 .unwrap()
                 .is_active()
         );
-        assert!(!engine.keyboard.is_active());
+        assert!(!selected_keyboard(&engine).is_active());
         engine.handle(SynthEvent::NoteRoute {
             input: crate::input::SECOND_INPUT_ID,
             synth_id: 1,
@@ -3457,7 +3494,7 @@ mod tests {
         for _ in 0..2_000 {
             engine.next_sample();
         }
-        assert!(!engine.keyboard.is_active());
+        assert!(!selected_keyboard(&engine).is_active());
         assert!(
             !engine
                 .instrument(1)

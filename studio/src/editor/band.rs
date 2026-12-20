@@ -110,9 +110,10 @@ impl Band {
         song: &Song,
         action: &mut Action,
     ) -> Result<(), String> {
-        let playable = !song.tracks.is_empty();
+        let playable = song.playable_tracks().next().is_some();
         if !playable {
-            ui.weak("Load a song in Song Editor to hear the band.");
+            self.reset();
+            ui.weak("Load a song with audible notes or check mute, solo and track levels.");
         }
         let before = self.members.clone();
         let mut remove = None;

@@ -1,13 +1,13 @@
 //! Prepared on the UI thread. The device callback only advances the voices.
 use crate::{
     config,
-    live_engine::{LiveEngine, LoopMonitor, SequenceEdit, SynthSettings},
+    live_engine::{LiveEngine, SequenceEdit, SynthSettings},
     looper::Velocity,
     song::Song,
     synth::Synth,
     synth_event::SynthEvent,
 };
-use rust_synth_engine::{instrument_set::InstrumentSet, oscillator::LayerTap};
+use rust_synth_engine::{instrument_set::InstrumentSet, note::Note, oscillator::LayerTap};
 
 pub(crate) struct Region {
     start: f64,
@@ -15,44 +15,80 @@ pub(crate) struct Region {
     samples: std::ops::Range<usize>,
 }
 
-/// Auditions use one preallocated voice and a short gap between attacks.
-pub(crate) struct PhrasePreview {
-    synth: Synth,
-    sound: SynthSettings,
-    note: rust_synth_engine::note::Note,
-    rate: u32,
-    remaining: usize,
-    group: usize,
-    step: usize,
-    single: bool,
+/// A fixed reference, a single editable step or a complete phrase.
+enum AuditionMode {
+    Reference,
+    Step(usize),
+    Phrase,
 }
 
-impl PhrasePreview {
-    fn pending(&self) -> bool {
-        !self.single
+pub(crate) struct Audition {
+    synth: Synth,
+    sound: SynthSettings,
+    note: Note,
+    pitch: u8,
+    rate: u32,
+    mode: AuditionMode,
+    group: usize,
+    remaining: usize,
+}
+
+impl Audition {
+    fn step(&self) -> usize {
+        let Some(phrase) = &self.sound.phrase else {
+            return 0;
+        };
+        match self.mode {
+            AuditionMode::Reference => 0,
+            AuditionMode::Step(index) => index.min(phrase.steps().len() - 1),
+            AuditionMode::Phrase => phrase.index(0, self.group),
+        }
+    }
+
+    fn has_next(&self) -> bool {
+        matches!(self.mode, AuditionMode::Phrase)
             && self
                 .sound
                 .phrase
                 .as_ref()
-                .is_some_and(|p| self.group < p.cycle_len())
+                .is_some_and(|p| self.group + 1 < p.cycle_len())
     }
+
+    fn set_tone(&mut self) {
+        self.synth.set_tone(
+            self.sound.filter,
+            self.sound.body_resonance,
+            self.sound.step(self.step()),
+        );
+    }
+
+    fn update(&mut self, sound: SynthSettings) {
+        if matches!(self.mode, AuditionMode::Reference) {
+            return;
+        }
+        self.sound = sound;
+        self.note.frequency = Note::frequency_for_pitch(self.pitch, sound.octave_shift);
+        self.note.env = sound.env;
+        self.synth.set_oscillators(sound.oscillators);
+        self.set_tone();
+        self.synth.set_preview_envelope(sound.env);
+        self.synth
+            .retune_preview_note(self.note.frequency, self.rate);
+    }
+
+    fn strike(&mut self) {
+        self.set_tone();
+        self.synth
+            .play_note(&self.note, config::LIVE_GLOBAL_AMPLITUDE, self.rate);
+        const GAP_SEC: f64 = 0.05;
+        self.remaining =
+            ((self.note.duration_sec + GAP_SEC) * f64::from(self.rate)).round() as usize;
+    }
+
     fn render(&mut self, tap: &mut impl LayerTap) -> f32 {
-        if self.remaining == 0 && (self.group == 0 || self.pending()) {
-            if !self.single
-                && let Some(phrase) = self.sound.phrase.as_ref()
-            {
-                self.step = phrase.index(0, self.group);
-            }
-            self.synth.set_tone(
-                self.sound.filter,
-                self.sound.body_resonance,
-                self.sound.step(self.step),
-            );
-            self.synth
-                .play_note(&self.note, config::LIVE_GLOBAL_AMPLITUDE, self.rate);
-            self.remaining =
-                ((self.note.duration_sec + 0.05) * f64::from(self.rate)).round() as usize;
+        if self.remaining == 0 && self.has_next() {
             self.group += 1;
+            self.strike();
         }
         self.remaining = self.remaining.saturating_sub(1);
         tap.source(0, self.sound.amplitude);
@@ -61,13 +97,7 @@ impl PhrasePreview {
 }
 
 pub(crate) enum Preview {
-    Phrase(Box<PhrasePreview>),
-    Note {
-        synth: Box<Synth>,
-        gain: f64,
-        rate: u32,
-        design_pitch: Option<u8>,
-    },
+    Audition(Box<Audition>),
     Song {
         players: Vec<LiveEngine>,
         design_source: Option<u8>,
@@ -77,6 +107,7 @@ pub(crate) enum Preview {
 
 pub(super) fn solo_song(song: &Song, id: u8) -> Result<Song, String> {
     let mut solo = song.clone();
+    solo.click_solo = false;
     solo.tracks.retain(|t| t.id == id);
     let track = solo.tracks.first_mut().ok_or("Select a track")?;
     track.muted = false;
@@ -84,7 +115,7 @@ pub(super) fn solo_song(song: &Song, id: u8) -> Result<Song, String> {
     Ok(solo)
 }
 impl Preview {
-    pub fn phrase(
+    pub fn design(
         sound: SynthSettings,
         pitch: u8,
         velocity: Velocity,
@@ -92,23 +123,8 @@ impl Preview {
         rate: u32,
         selected: Option<usize>,
     ) -> Self {
-        Self::Phrase(Box::new(PhrasePreview {
-            synth: Synth::new(1, sound.oscillators, crate::synth::VoiceMode::Polyphonic),
-            sound,
-            rate,
-            remaining: 0,
-            group: 0,
-            step: selected.unwrap_or(0),
-            single: selected.is_some(),
-            note: rust_synth_engine::note::Note {
-                frequency: Self::frequency(sound, pitch),
-                start_sec: 0.,
-                duration_sec: duration,
-                amplitude: 1.,
-                velocity,
-                env: sound.env,
-            },
-        }))
+        let mode = selected.map_or(AuditionMode::Phrase, AuditionMode::Step);
+        Self::audition(sound, pitch, 1., velocity, duration, rate, mode)
     }
 
     pub fn note(
@@ -119,43 +135,46 @@ impl Preview {
         duration: f64,
         rate: u32,
     ) -> Self {
-        let hz = Self::frequency(sound, pitch);
-        let mut synth = Synth::new(1, sound.oscillators, sound.mode);
-        synth.set_tone(sound.filter, sound.body_resonance, sound.step(0));
-        let note = rust_synth_engine::note::Note {
-            frequency: hz,
-            start_sec: 0.0,
-            duration_sec: duration,
-            amplitude: gain,
+        Self::audition(
+            sound,
+            pitch,
+            gain,
             velocity,
-            env: sound.env,
-        };
-        synth.play_note(&note, config::LIVE_GLOBAL_AMPLITUDE, rate);
-        Self::Note {
-            synth: Box::new(synth),
-            gain: sound.amplitude,
-            design_pitch: None,
+            duration,
             rate,
-        }
+            AuditionMode::Reference,
+        )
     }
 
-    fn frequency(sound: SynthSettings, pitch: u8) -> f64 {
-        let shifted = (i16::from(pitch) + 12 * i16::from(sound.octave_shift)).clamp(0, 127);
-        440.0 * 2f64.powf(f64::from(shifted - 69) / 12.0)
-    }
-
-    pub fn design_note(
+    fn audition(
         sound: SynthSettings,
         pitch: u8,
+        gain: f64,
         velocity: Velocity,
         duration: f64,
         rate: u32,
+        mode: AuditionMode,
     ) -> Self {
-        let mut note = Self::note(sound, pitch, 1., velocity, duration, rate);
-        if let Self::Note { design_pitch, .. } = &mut note {
-            *design_pitch = Some(pitch);
-        }
-        note
+        // One reusable voice. Auditions never need a stack of held keys.
+        let mut audition = Box::new(Audition {
+            synth: Synth::new(1, sound.oscillators, crate::synth::VoiceMode::Polyphonic),
+            sound,
+            pitch,
+            rate,
+            mode,
+            remaining: 0,
+            group: 0,
+            note: Note {
+                frequency: Note::frequency_for_pitch(pitch, sound.octave_shift),
+                start_sec: 0.,
+                duration_sec: duration,
+                amplitude: gain,
+                velocity,
+                env: sound.env,
+            },
+        });
+        audition.strike();
+        Self::Audition(audition)
     }
 
     pub fn design_track(
@@ -217,22 +236,17 @@ impl Preview {
             return Err("Select at least one player".into());
         }
         let mut players = Vec::with_capacity(parts.len());
-        let has_solo = song.tracks.iter().any(|t| t.solo);
+        let enabled: Vec<_> = song.enabled_tracks().map(|track| track.id).collect();
         for (ids, set) in parts {
             let audible: Vec<_> = ids
                 .iter()
                 .copied()
-                .filter(|id| {
-                    song.tracks
-                        .iter()
-                        .any(|t| t.id == *id && !t.muted && (!has_solo || t.solo))
-                })
+                .filter(|id| enabled.contains(id))
                 .collect();
             if audible.is_empty() {
                 continue;
             }
-            let mut engine =
-                song.prepare_for_player(Some(&audible), rate, LoopMonitor::headless(), *set)?;
+            let mut engine = song.prepare_playback(&audible, rate, *set)?;
             engine.handle(SynthEvent::SetClick(false));
             engine.handle(SynthEvent::SoloClick(false));
             for &(id, settings) in patches {
@@ -270,7 +284,7 @@ impl Preview {
     pub fn beat(&self) -> Option<f64> {
         match self {
             Self::Song { players, .. } => players.first().map(|engine| engine.playback_beat()),
-            Self::Note { .. } | Self::Phrase(_) => None,
+            Self::Audition(_) => None,
         }
     }
 
@@ -280,13 +294,7 @@ impl Preview {
 
     fn render(&mut self, tap: &mut impl LayerTap) -> f32 {
         match self {
-            Self::Phrase(p) => p.render(tap),
-            Self::Note {
-                synth, gain, rate, ..
-            } => {
-                tap.source(0, *gain);
-                (synth.next_sample_with_layers(*rate, tap) * *gain) as f32
-            }
+            Self::Audition(p) => p.render(tap),
             Self::Song {
                 players, region, ..
             } => players
@@ -316,7 +324,7 @@ impl PreviewMix {
     // Return displaced audio so the UI can drop it after releasing the renderer lock.
     pub fn replace(&mut self, sound: Option<Preview>) -> Self {
         match sound {
-            Some(Preview::Note { .. } | Preview::Phrase(_)) => Self {
+            Some(Preview::Audition(_)) => Self {
                 audition: std::mem::replace(&mut self.audition, sound),
                 song: None,
             },
@@ -349,32 +357,8 @@ impl PreviewMix {
                 }
             }
         }
-        if let Some(Preview::Phrase(p)) = &mut self.audition {
-            p.sound = selected;
-            p.synth.set_oscillators(selected.oscillators);
-            p.note.env = selected.env;
-            p.step = selected
-                .phrase
-                .as_ref()
-                .map_or(0, |phrase| p.step.min(phrase.steps().len() - 1));
-            p.synth.set_tone(
-                selected.filter,
-                selected.body_resonance,
-                selected.step(p.step),
-            );
-        }
-        if let Some(Preview::Note {
-            synth,
-            gain,
-            design_pitch: Some(pitch),
-            rate,
-        }) = &mut self.audition
-        {
-            *gain = selected.amplitude;
-            synth.set_oscillators(selected.oscillators);
-            synth.set_tone(selected.filter, selected.body_resonance, selected.step(0));
-            synth.set_preview_envelope(selected.env);
-            synth.retune_preview_note(Preview::frequency(selected, *pitch), *rate);
+        if let Some(Preview::Audition(audition)) = &mut self.audition {
+            audition.update(selected);
         }
     }
     pub fn update(&mut self, edit: &SequenceEdit) {
@@ -398,11 +382,7 @@ impl PreviewMix {
         let note = self
             .audition
             .as_mut()
-            .filter(|n| match n {
-                Preview::Note { synth, .. } => synth.is_active(),
-                Preview::Phrase(p) => p.group == 0 || p.pending() || p.synth.is_active(),
-                Preview::Song { .. } => false,
-            })
+            .filter(|n| matches!(n,Preview::Audition(p) if p.has_next()||p.synth.is_active()))
             .map(|p| p.render(tap));
         match (song, note) {
             (Some(a), Some(b)) => Some(a + b),
@@ -428,7 +408,7 @@ pub(crate) struct PreviewInbox {
 }
 impl PreviewInbox {
     pub fn replace(&mut self, sound: Option<Preview>) {
-        if matches!(sound, Some(Preview::Note { .. } | Preview::Phrase(_))) {
+        if matches!(sound, Some(Preview::Audition(_))) {
             self.retired.audition = None;
             self.note = sound;
         } else {
@@ -468,7 +448,9 @@ impl PreviewInbox {
         }
         self.beat = mix.beat();
         self.playing_step = match (&mix.audition, &mix.song) {
-            (Some(Preview::Phrase(p)), _) if p.synth.is_active() => Some(p.step),
+            (Some(Preview::Audition(p)), _) if p.sound.phrase.is_some() && p.synth.is_active() => {
+                Some(p.step())
+            }
             (_, Some(Preview::Song { players, .. })) => self
                 .watch_tracks
                 .iter()
@@ -532,6 +514,33 @@ mod tests {
         assert!(source.tracks[0].muted && source.tracks[1].solo);
     }
     #[test]
+    fn phrase_audition_retunes_the_next_syllable_after_an_octave_edit() {
+        let mut sound = rust_synth_engine::storage::sounds::get("Choir chords")
+            .unwrap()
+            .settings;
+        let mut mix = PreviewMix::default();
+        mix.replace(Some(Preview::design(
+            sound,
+            69,
+            Velocity::default(),
+            0.1,
+            48000,
+            None,
+        )));
+        mix.next();
+        sound.octave_shift = 1;
+        mix.update_sounds(&[], sound);
+        for _ in 0..7200 {
+            mix.next();
+        }
+        let Some(Preview::Audition(a)) = mix.audition else {
+            panic!("missing audition")
+        };
+        assert_eq!(a.step(), 1);
+        assert_eq!(a.note.frequency, 880.);
+    }
+
+    #[test]
     fn audition_reports_steps_and_leaves_song_running() {
         let mut mix = start(&song());
         let sound = rust_synth_engine::storage::characters::get("Nightingale")
@@ -541,7 +550,7 @@ mod tests {
             .settings();
         let mut inbox = PreviewInbox::default();
         for selection in [Some(2), None] {
-            inbox.replace(Some(Preview::phrase(
+            inbox.replace(Some(Preview::design(
                 sound,
                 60,
                 Velocity::default(),
@@ -638,12 +647,13 @@ mod tests {
         mix.update_sounds(&[(song.tracks[0].instrument_id, muted)], muted);
         assert!((0..400).all(|_| mix.next() == Some(0.)));
         let piano = crate::presets::InstrumentKind::Piano.preset().settings;
-        mix.replace(Some(Preview::design_note(
+        mix.replace(Some(Preview::design(
             piano,
             60,
             Velocity::default(),
             1.,
             8000,
+            Some(0),
         )));
         mix.update_sounds(&[], muted);
         assert!((0..400).all(|_| mix.next() == Some(0.)));

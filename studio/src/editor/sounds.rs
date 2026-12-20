@@ -42,6 +42,15 @@ impl Default for Designer {
     }
 }
 impl Designer {
+    fn audition(&self, step: Option<usize>) -> Action {
+        Action::Audition {
+            pitch: self.pitch,
+            velocity: self.velocity,
+            duration: self.duration,
+            step,
+        }
+    }
+
     pub fn focus(&mut self, song: &Song, track: Option<u8>) {
         self.track = track;
         self.target = song
@@ -231,11 +240,10 @@ impl Designer {
                 if patch.phrase.is_some() {
                     ui.horizontal(|ui| {
                         if ui.button("▶ Step").clicked() {
-                            *action = Action::DesignNote(self.pitch, self.velocity, self.duration);
+                            *action = self.audition(Some(self.step));
                         }
                         if ui.button("▶ Phrase").clicked() {
-                            *action =
-                                Action::DesignPhrase(self.pitch, self.velocity, self.duration);
+                            *action = self.audition(None);
                         }
                     });
                 }
@@ -297,7 +305,7 @@ impl Designer {
                     })
                     .clicked()
                 {
-                    *action = Action::DesignNote(self.pitch, self.velocity, self.duration);
+                    *action = self.audition(Some(self.step));
                 }
                 if ui.button("▶ Piano").clicked() {
                     *action = Action::note(

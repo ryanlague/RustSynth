@@ -194,14 +194,27 @@ impl Synth {
     }
 
     pub fn set_tone(&mut self, filter: ToneFilter, body_resonance: u8, formants: Option<Formants>) {
-        if formants.is_some() {
-            for voice in &mut self.voices {
-                voice.set_syllable(None);
-            }
-            for held in &mut self.live_notes {
-                held.syllable = None;
-            }
+        for voice in &mut self.voices {
+            voice.set_syllable(None);
         }
+        self.fade.outgoing.set_syllable(None);
+        for held in &mut self.live_notes {
+            held.syllable = None;
+        }
+        self.configure_tone(filter, body_resonance, formants);
+    }
+
+    /// Each voice in a phrase keeps its own vowel until its release ends.
+    pub(crate) fn set_phrase_tone(&mut self, filter: ToneFilter, body_resonance: u8) {
+        self.configure_tone(filter, body_resonance, None);
+    }
+
+    fn configure_tone(
+        &mut self,
+        filter: ToneFilter,
+        body_resonance: u8,
+        formants: Option<Formants>,
+    ) {
         self.onset = formants.and_then(OnsetSettings::from_formants);
         self.formants.set_formants(formants);
         self.body.set_amount(body_resonance);
@@ -606,6 +619,36 @@ impl Synth {
 mod tests {
     use super::*;
     use crate::config;
+
+    #[test]
+    fn removing_vocals_clears_held_syllables_even_when_returning_to_a_previous_key() {
+        let mut synth = Synth::new(1, Waveform::Sine, VoiceMode::Monophonic);
+        let mut dry = Synth::new(1, Waveform::Sine, VoiceMode::Monophonic);
+        for id in [1, 2] {
+            let frequency = 220. * f64::from(id);
+            synth.start_live_note(
+                LiveKey {
+                    syllable: Some(Formants::default()),
+                    id,
+                    frequency,
+                    amplitude: 1.,
+                    velocity: Default::default(),
+                },
+                1.,
+                44100,
+                None,
+            );
+            dry.note_on(id, frequency, 1., 1., 44100);
+        }
+        synth.set_tone(ToneFilter::Off, 0, None);
+        for id in [2, 1] {
+            for _ in 0..2048 {
+                assert_eq!(synth.next_sample(44100), dry.next_sample(44100));
+            }
+            synth.note_off(id, 1., 44100);
+            dry.note_off(id, 1., 44100);
+        }
+    }
 
     #[test]
     fn overlapping_vowels_keep_their_own_filter_during_release() {

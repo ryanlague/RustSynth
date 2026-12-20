@@ -434,11 +434,11 @@ impl SynthApp {
             None
         };
         let set = self.editor.instruments();
-        let mut replacement = project.prepare_for_player(
+        let mut replacement = project.prepare_studio(
             None,
             self.loop_status.sample_rate,
             self.loop_monitor.clone(),
-            set,
+            Some(set),
         )?;
         for &(id, settings) in patches.unwrap_or_default() {
             replacement.edit_synth(id, settings);

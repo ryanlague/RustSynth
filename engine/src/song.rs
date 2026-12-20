@@ -114,6 +114,69 @@ impl SongTrack {
 }
 
 impl Song {
+    /// Resolve solo before splitting the song across players.
+    pub fn enabled_tracks(&self) -> impl Iterator<Item = &SongTrack> {
+        let solo = self.click_solo || self.tracks.iter().any(|track| track.solo);
+        self.tracks
+            .iter()
+            .filter(move |track| !track.muted && (!solo || track.solo))
+    }
+
+    /// Studio can edit empty tracks live. A band should only distribute sounding parts.
+    pub fn playable_tracks(&self) -> impl Iterator<Item = &SongTrack> {
+        self.enabled_tracks()
+            .filter(|track| track.volume > 0.0 && !track.events.is_empty())
+    }
+
+    /// Keep all live keyboards. Omit track IDs for the full song or sounds for song presets.
+    pub fn prepare_studio(
+        &self,
+        tracks: Option<&[u8]>,
+        rate: u32,
+        monitor: LoopMonitor,
+        instruments: Option<InstrumentSet>,
+    ) -> Result<Box<LiveEngine>, String> {
+        if let Some(ids) = tracks {
+            self.check_track_ids(ids)?;
+        }
+        Ok(LiveEngine::from_project_tracks(
+            self,
+            rate,
+            Some(monitor),
+            tracks,
+            instruments,
+        ))
+    }
+
+    /// Render only the assigned tracks without live keyboards or scopes.
+    pub fn prepare_playback(
+        &self,
+        ids: &[u8],
+        rate: u32,
+        instruments: InstrumentSet,
+    ) -> Result<Box<LiveEngine>, String> {
+        if ids.is_empty() {
+            return Err("Playback needs at least one assigned track".into());
+        }
+        self.check_track_ids(ids)?;
+        Ok(LiveEngine::from_project_tracks(
+            self,
+            rate,
+            None,
+            Some(ids),
+            Some(instruments),
+        ))
+    }
+
+    fn check_track_ids(&self, ids: &[u8]) -> Result<(), String> {
+        for id in ids {
+            if !self.tracks.iter().any(|track| track.id == *id) {
+                return Err(format!("Song has no track with id {id}"));
+            }
+        }
+        Ok(())
+    }
+
     /// Compact, validated song data for transfer between players.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
         self.validate()?;
@@ -357,53 +420,6 @@ impl Song {
         }
         Ok(())
     }
-    /// Prepare only the requested playback tracks, keeping the complete song available.
-    pub fn prepare_tracks(
-        &self,
-        ids: &[u8],
-        rate: u32,
-        monitor: LoopMonitor,
-    ) -> Result<Box<LiveEngine>, String> {
-        self.prepare_with_sounds(Some(ids), rate, monitor, None)
-    }
-
-    /// Render all tracks, or an assignment, using the player's local sounds.
-    pub fn prepare_for_player(
-        &self,
-        tracks: Option<&[u8]>,
-        rate: u32,
-        monitor: LoopMonitor,
-        instruments: InstrumentSet,
-    ) -> Result<Box<LiveEngine>, String> {
-        self.prepare_with_sounds(tracks, rate, monitor, Some(instruments))
-    }
-
-    fn prepare_with_sounds(
-        &self,
-        tracks: Option<&[u8]>,
-        rate: u32,
-        monitor: LoopMonitor,
-        instruments: Option<InstrumentSet>,
-    ) -> Result<Box<LiveEngine>, String> {
-        if let Some(ids) = tracks {
-            for id in ids {
-                if !self.tracks.iter().any(|track| track.id == *id) {
-                    return Err(format!("Song has no track with id {id}"));
-                }
-            }
-        }
-        Ok(LiveEngine::from_project_tracks(
-            self,
-            rate,
-            monitor,
-            tracks,
-            instruments,
-        ))
-    }
-
-    pub fn prepare(&self, rate: u32, monitor: LoopMonitor) -> Box<LiveEngine> {
-        LiveEngine::from_project(self, rate, monitor)
-    }
 }
 
 #[cfg(test)]
@@ -459,6 +475,63 @@ mod tests {
         }
     }
     #[test]
+    fn studio_allows_empty_selection_and_both_modes_reject_unknown_tracks() {
+        let song = example();
+        let studio = song
+            .prepare_studio(Some(&[]), 8000, LoopMonitor::default(), None)
+            .unwrap();
+        assert_eq!(studio.playback_beat(), 0.0);
+        let studio_error = song
+            .prepare_studio(Some(&[42]), 8000, LoopMonitor::default(), None)
+            .err()
+            .unwrap();
+        let playback_error = song
+            .prepare_playback(&[42], 8000, InstrumentSet::default())
+            .err()
+            .unwrap();
+        assert_eq!(studio_error, "Song has no track with id 42");
+        assert_eq!(playback_error, studio_error);
+    }
+
+    #[test]
+    fn assignments_exclude_silent_tracks_and_respect_song_wide_solo() {
+        use crate::assignment::AssignmentTrack;
+        let mut song = example();
+        for id in 1..=4 {
+            let mut track = song.tracks[0].clone();
+            track.id = id;
+            match id {
+                1 => track.muted = true,
+                2 => track.events.clear(),
+                3 => track.volume = 0.0,
+                _ => {}
+            }
+            song.tracks.push(track);
+        }
+        let ids = |song: &Song| {
+            AssignmentTrack::from_song(song)
+                .unwrap()
+                .into_iter()
+                .map(|track| track.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&song), [9, 4]);
+        song.tracks[0].solo = true;
+        assert_eq!(ids(&song), [9]);
+        let render = |id| {
+            let mut player = song
+                .prepare_playback(&[id], 8000, InstrumentSet::default())
+                .unwrap();
+            player.start_at_beat(0.0);
+            (0..800).any(|_| player.next_sample() != 0.0)
+        };
+        assert!(render(9));
+        assert!(!render(4));
+        song.tracks[0].muted = true;
+        assert!(ids(&song).is_empty());
+    }
+
+    #[test]
     fn song_bytes_preserve_the_wire_format_and_reject_invalid_data() {
         let mut song = example();
         let bytes = song.to_bytes().unwrap();
@@ -491,7 +564,9 @@ mod tests {
     fn velocity_scales_pitched_and_drum_notes_including_mid_note_starts() {
         let mut song = example();
         let render = |song: &Song, beat| {
-            let mut engine = song.prepare(44100, LoopMonitor::default());
+            let mut engine = song
+                .prepare_studio(None, 44100, LoopMonitor::default(), None)
+                .unwrap();
             engine.start_at_beat(beat);
             (0..1500).map(|_| engine.next_sample()).collect::<Vec<_>>()
         };
@@ -556,7 +631,9 @@ mod tests {
         let json = serde_json::to_value(&project).unwrap();
         let restored: Song = serde_json::from_value(json.clone()).unwrap();
         let monitor = LoopMonitor::default();
-        let mut engine = restored.prepare(8000, monitor.clone());
+        let mut engine = restored
+            .prepare_studio(None, 8000, monitor.clone(), None)
+            .unwrap();
         engine.publish_status();
         assert!(!monitor.read().click_enabled);
         assert!(monitor.read().click_solo);
@@ -601,7 +678,9 @@ mod tests {
         assert_eq!(project.version, config::PROJECT_FORMAT_VERSION);
         assert_eq!(project.tracks.len(), 8);
         assert_eq!(project.instruments.len(), 8);
-        let mut engine = project.prepare(48_000, LoopMonitor::default());
+        let mut engine = project
+            .prepare_studio(None, 48_000, LoopMonitor::default(), None)
+            .unwrap();
         engine.handle(SynthEvent::PlayLoop(project.settings));
         assert!((0..48_000).any(|_| engine.next_sample().abs() > 0.001));
     }
@@ -644,7 +723,9 @@ mod tests {
             let song = crate::storage::songs::read(&path)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let rate = 44_100;
-            let mut engine = song.prepare(rate, LoopMonitor::default());
+            let mut engine = song
+                .prepare_studio(None, rate, LoopMonitor::default(), None)
+                .unwrap();
             engine.handle(SynthEvent::PlayLoop(song.settings));
             let mut peak = 0.0_f32;
             for _ in 0..crate::tempo::TempoMap::new(&song.tempo_changes)
@@ -662,9 +743,7 @@ mod tests {
     fn the_same_assignment_renders_with_the_players_instrument_set() {
         let project = example();
         let render = |set| {
-            let mut engine = project
-                .prepare_for_player(Some(&[9]), 8000, LoopMonitor::default(), set)
-                .unwrap();
+            let mut engine = project.prepare_playback(&[9], 8000, set).unwrap();
             engine.handle(SynthEvent::PlayLoop(project.settings));
             (0..1600).map(|_| engine.next_sample()).collect::<Vec<_>>()
         };
@@ -774,7 +853,9 @@ mod tests {
             restored.tracks[0].input,
             Some(crate::input::SECOND_INPUT_ID)
         );
-        let mut engine = restored.prepare(8000, LoopMonitor::default());
+        let mut engine = restored
+            .prepare_studio(None, 8000, LoopMonitor::default(), None)
+            .unwrap();
         engine.handle(SynthEvent::On {
             input: crate::input::DEFAULT_INPUT_ID,
             id: 60,
@@ -810,7 +891,9 @@ mod tests {
         config.add_input(crate::mixer::Source::Track(9));
         config.inputs[0].sends[0].pan = -1.0;
         assert!(config.validate(2).is_err());
-        let mut engine = project.prepare(8000, LoopMonitor::default());
+        let mut engine = project
+            .prepare_studio(None, 8000, LoopMonitor::default(), None)
+            .unwrap();
         engine.configure_outputs(6, config).unwrap();
         engine.handle(SynthEvent::PlayLoop(project.settings));
         let mut audible = false;
@@ -880,7 +963,9 @@ mod tests {
         restored.validate().unwrap();
         assert_eq!(restored.instruments[0].name, "Bass");
         for rate in [8000, 16000] {
-            let mut engine = restored.prepare(rate, LoopMonitor::default());
+            let mut engine = restored
+                .prepare_studio(None, rate, LoopMonitor::default(), None)
+                .unwrap();
             engine.handle(SynthEvent::PlayLoop(restored.settings));
             let audio: Vec<_> = (0..rate / 5).map(|_| engine.next_sample()).collect();
             assert!(audio[..(rate / 10) as usize].iter().any(|v| v.abs() > 0.01));

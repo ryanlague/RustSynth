@@ -1,4 +1,7 @@
-use super::{Conductor, Result, playback::Playback};
+use super::{
+    Conductor, Result,
+    playback::{Change, Playback},
+};
 use protocol::Schedule;
 use rust_synth_engine::{assignment::AssignmentTrack, song::Song};
 
@@ -34,7 +37,7 @@ impl SessionSong {
         let tempo = rust_synth_engine::tempo::TempoMap::new(&song.tempo_changes);
         let tracks = AssignmentTrack::from_song(&song)?;
         if tracks.is_empty() {
-            return Err("A session needs at least one track".into());
+            return Err("No playable tracks. Check notes, mute, solo and track levels.".into());
         }
         Ok(Self {
             name: name.to_owned(),
@@ -65,17 +68,20 @@ impl Conductor {
         let Some((next, schedule)) = self.next_song.take() else {
             return Ok(());
         };
-        self.contact_players("song change", |player| player.replace_song(&next.bytes))?;
+        self.band
+            .contact_players("song change", |player| player.replace_song(&next.bytes))?;
         let previous = std::mem::replace(&mut self.song, next);
-        let name = self.song.name.clone();
-        self.needs_assignment = true;
-        self.prepare_until_ready()?;
+        self.band.reassign_tracks(&self.song)?;
         if self.playback.is_running() {
-            let start = self.schedule_playback(schedule, Some(&previous))?;
-            self.playback = Playback::running(start, 0);
+            self.schedule_playback(
+                schedule,
+                Change::Song {
+                    outgoing: &previous,
+                },
+            )?;
         } else {
             self.playback = Playback::Held { offset_us: 0 };
-            log::info!("Song selected: {name}.");
+            log::info!("Song selected: {}.", self.song.name);
         }
         Ok(())
     }

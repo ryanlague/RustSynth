@@ -15,9 +15,11 @@ A Rust synth learning project with live keyboard playback and WAV rendering.
 - `controller/` provides a Rust control library and a CLI for sending commands.
 - [`protocol/`](protocol/README.md) defines the messages shared by figurines and controllers.
 
-Figurines and Studio’s internal preview players use `LoopMonitor::headless()`
-to skip waveform buffers and trigger detection. Studio’s visible synth scopes use
-`LoopMonitor::default()`. Both modes use the same audio renderer.
+Figurines and Studio’s internal preview players use `Song::prepare_playback` to
+build only the instruments their tracks use. They skip live keyboards and
+waveform buffers. `Song::prepare_studio` keeps the full instrument bank for live
+input even when playing a subset of tracks. Omit the instrument set with `None`
+to use song presets. Both modes use the same audio renderer.
 
 The figurine CLI injects a `TcpConnector` into each `Figurine`. A new transport
 can implement `FigurineConnector` in [network](figurine/src/network/mod.rs)
@@ -39,6 +41,26 @@ cargo build -p figurine --release     # Builds without Studio dependencies
 
 The root `Cargo.toml` owns workspace membership and release settings. Each
 package declares its own dependencies; `Cargo.lock` and `target/` are shared.
+
+## Benchmark figurine playback
+
+Run from the workspace root on a Mac or Pi. The example renders stereo audio
+offline, so it works without a speaker or a running conductor.
+
+```sh
+cargo build --release -p figurine --example playback_bench
+target/release/examples/playback_bench --song hey_jude --character Linnet
+target/release/examples/playback_bench --song hey_jude --character Linnet --tracks 1
+```
+
+The default workload plays all eligible tracks for 30 seconds at 44,100 Hz.
+Use `--tracks 1,2`, `--rate` and `--seconds` to change it. Compare the median
+of three runs with the same arguments, build profile and hardware.
+
+On macOS and Linux, render CPU measures user and system time during synthesis.
+The percentage estimates the share of one core needed for real-time playback.
+Peak RSS covers the whole benchmark process, including loading the song and
+presets. Neither measurement includes device callbacks or network traffic.
 
 ## Editing in Studio
 
@@ -371,6 +393,11 @@ another machine.
 The CLI selects an `InputSource` for each figurine. `RemoteOnly` uses network
 commands and `TerminalInput` adds keyboard buttons. Future physical controls
 can implement the same trait and send commands through the supplied `Controller`.
+
+The conductor checks heartbeats and playback confirmations on successive loop
+iterations. Clock sync, playback commands and song preparation still run in
+sequence with deadlines in [config.rs](figurine/src/config.rs). If clock sync
+loses a player, the band redistributes its parts before scheduling playback.
 
 Both figurine roles run headless by default. Ctrl+C or SIGTERM on a bandmate
 leaves the session. To simulate device buttons on macOS or Linux, append

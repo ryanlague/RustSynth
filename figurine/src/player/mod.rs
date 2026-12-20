@@ -1,56 +1,31 @@
+mod renderer;
 mod session;
+
+use renderer::{EngineChange, Renderer};
 
 pub(crate) use session::PlayerSession;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rust_synth_engine::{
-    instrument_set::InstrumentSet,
-    live_engine::{LiveEngine, LoopMonitor},
-    mixer::MixerConfig,
-    song::Song,
-    synth_event::SynthEvent,
+    instrument_set::InstrumentSet, live_engine::LiveEngine, mixer::MixerConfig, song::Song,
 };
 use std::{
     error::Error,
     sync::mpsc::{Receiver, SyncSender, sync_channel},
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::{Duration, Instant},
+    time::Instant,
 };
 
-const WAITING: u64 = u64::MAX;
-
-// The first frame whose playback time reaches the scheduled deadline.
-fn frame_at_deadline(deadline_us: u64, buffer_start_ns: u128, sample_rate: u32) -> u128 {
-    let remaining_ns = (u128::from(deadline_us) * 1000).saturating_sub(buffer_start_ns);
-    (remaining_ns * u128::from(sample_rate)).div_ceil(1_000_000_000)
-}
-
-struct EngineChange {
-    time: u64,
-    engine: Option<Box<LiveEngine>>,
-    keep_voices: bool,
-}
-
-struct PreparedPlayer {
+struct AudioPlayer {
     instruments: InstrumentSet,
     stream: cpal::Stream,
     changes: SyncSender<EngineChange>,
-    retired: Receiver<Box<LiveEngine>>,
+    confirmations: Receiver<Option<Box<LiveEngine>>>,
     channels: usize,
-    deadline: Arc<AtomicU64>,
-    applied: Arc<AtomicU64>,
     sample_rate: u32,
 }
 
-impl PreparedPlayer {
-    fn new(
-        song: &Song,
-        tracks: Option<&[u8]>,
-        instruments: InstrumentSet,
-    ) -> Result<Self, Box<dyn Error>> {
+impl AudioPlayer {
+    fn new(instruments: InstrumentSet) -> Result<Self, Box<dyn Error>> {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
@@ -58,17 +33,9 @@ impl PreparedPlayer {
         let supported = device.default_output_config()?;
         let sample_rate = supported.sample_rate();
         let channels = usize::from(supported.channels());
-        let mut engine = Self::engine(song, tracks, sample_rate, channels, instruments)?;
-        let (changes, incoming) = sync_channel::<EngineChange>(1);
-        let (retire, retired) = sync_channel(1);
-        let mut pending = None;
-        let deadline = Arc::new(AtomicU64::new(WAITING));
-        let target = deadline.clone();
-        let applied = Arc::new(AtomicU64::new(WAITING));
-        let switched = applied.clone();
-        let settings = song.settings;
-        let mut playing = false;
-        let mut held = false;
+        let (changes, incoming) = sync_channel(1);
+        let (completed, confirmations) = sync_channel(1);
+        let mut renderer = Renderer::new(channels, sample_rate, incoming, completed);
         if supported.sample_format() != cpal::SampleFormat::F32 {
             return Err(format!(
                 "Unsupported output sample format: {}",
@@ -86,57 +53,12 @@ impl PreparedPlayer {
         let stream = device.build_output_stream(
             supported.into(),
             move |output: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                if pending.is_none() {
-                    pending = incoming.try_recv().ok();
-                }
-                let playback_ns = info.timestamp().playback.as_nanos();
-                let switch_frame = pending
-                    .as_ref()
-                    .map(|change| frame_at_deadline(change.time, playback_ns, sample_rate));
-                let mut first_frame = 0;
-                if !playing {
-                    output.fill(0.0);
-                    let start = target.load(Ordering::Acquire);
-                    if start == WAITING {
-                        return;
-                    }
-                    let frames = frame_at_deadline(start, playback_ns, sample_rate);
-                    if frames >= (output.len() / channels) as u128 {
-                        return;
-                    }
-                    first_frame = frames as usize;
-                    engine.handle(SynthEvent::PlayLoop(settings));
-                    playing = true;
-                }
-                for (index, frame) in output
-                    .chunks_exact_mut(channels)
-                    .enumerate()
-                    .skip(first_frame)
-                {
-                    if switch_frame == Some(index as u128)
-                        && let Some(mut change) = pending.take()
-                    {
-                        held = change.engine.is_none();
-                        if let Some(mut next) = change.engine.take() {
-                            if change.keep_voices {
-                                next.inherit_playing_voices(&mut engine);
-                            }
-                            let old = std::mem::replace(&mut engine, next);
-                            let _ = retire.try_send(old);
-                        }
-                        switched.store(change.time, Ordering::Release);
-                    }
-                    if held {
-                        frame.fill(0.0);
-                    } else {
-                        engine.next_frame(frame);
-                    }
-                }
+                renderer.render(output, info.timestamp().playback.as_nanos());
             },
             move |error| {
                 errors_since_report += 1;
                 let now = Instant::now();
-                if last_error_report.is_none_or(|last| now.duration_since(last) >= Duration::from_secs(5)) {
+                if last_error_report.is_none_or(|last| now.duration_since(last) >= crate::config::AUDIO_ERROR_INTERVAL) {
                     log::warn!("Audio stream errors since last report: {errors_since_report}. Latest: {error}");
                     last_error_report = Some(now);
                     errors_since_report = 0;
@@ -152,36 +74,16 @@ impl PreparedPlayer {
             instruments,
             stream,
             changes,
-            retired,
+            confirmations,
             channels,
-            deadline,
-            applied,
             sample_rate,
         })
     }
 
-    fn engine(
-        song: &Song,
-        tracks: Option<&[u8]>,
-        sample_rate: u32,
-        channels: usize,
-        instruments: InstrumentSet,
-    ) -> Result<Box<LiveEngine>, Box<dyn Error>> {
-        let monitor = LoopMonitor::headless();
-        let mut engine = song.prepare_for_player(tracks, sample_rate, monitor, instruments)?;
-        engine.configure_outputs(channels, MixerConfig::for_device(channels))?;
-
-        Ok(engine)
-    }
-
     fn prepare_part(&self, song: &Song, tracks: &[u8]) -> Result<Box<LiveEngine>, Box<dyn Error>> {
-        Self::engine(
-            song,
-            Some(tracks),
-            self.sample_rate,
-            self.channels,
-            self.instruments,
-        )
+        let mut engine = song.prepare_playback(tracks, self.sample_rate, self.instruments)?;
+        engine.configure_outputs(self.channels, MixerConfig::for_device(self.channels))?;
+        Ok(engine)
     }
 
     fn switch_at(
@@ -190,7 +92,6 @@ impl PreparedPlayer {
         next: Option<Box<LiveEngine>>,
         keep_voices: bool,
     ) -> Result<(), Box<dyn Error>> {
-        while self.retired.try_recv().is_ok() {}
         self.changes
             .try_send(EngineChange {
                 time,
@@ -200,14 +101,16 @@ impl PreparedPlayer {
             .map_err(|_| "Audio assignment queue unavailable".into())
     }
 
-    fn applied(&self, time: u64) -> bool {
-        self.applied.load(Ordering::Acquire) == time
+    fn take_confirmation(&self) -> Result<bool, Box<dyn Error>> {
+        use std::sync::mpsc::TryRecvError;
+        match self.confirmations.try_recv() {
+            Ok(_) => Ok(true),
+            Err(TryRecvError::Empty) => Ok(false),
+            Err(TryRecvError::Disconnected) => Err("Audio callback disconnected".into()),
+        }
     }
 
     fn now_us(&self) -> u64 {
         (self.stream.now().as_nanos() / 1000) as u64
-    }
-    fn play_at(&self, time_us: u64) {
-        self.deadline.store(time_us, Ordering::Release);
     }
 }

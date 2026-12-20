@@ -20,8 +20,7 @@ impl SessionSong {
                 .unwrap_or_else(|| at(0.0)),
             Schedule::NextNote => self
                 .score
-                .tracks
-                .iter()
+                .playable_tracks()
                 .flat_map(|track| &track.events)
                 .filter(|e| matches!(e.event, LoopNoteEvent::On { .. }))
                 .map(|e| at(e.position_beats))

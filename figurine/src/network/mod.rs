@@ -6,7 +6,7 @@ mod tests;
 pub(crate) use tcp::TcpConnector;
 
 use controller::Controller;
-use std::io;
+use std::{io, time::Instant};
 
 pub(crate) type Stream = Box<dyn protocol::Connection>;
 pub(crate) type DisconnectCallback = Box<dyn Fn() -> io::Result<()> + Send + Sync>;
@@ -14,7 +14,7 @@ pub(crate) type DisconnectCallback = Box<dyn Fn() -> io::Result<()> + Send + Syn
 pub(crate) trait FigurineConnector {
     fn connect_to_conductor(&self) -> io::Result<BandmateConnection>;
     fn listen_for_connections(&self) -> io::Result<ConductorEndpoint>;
-    fn connect_local_player(&self) -> io::Result<(Stream, Stream)>;
+    fn connect_local_player(&self) -> io::Result<(Stream, ConductorStream)>;
 }
 
 pub(crate) struct BandmateConnection {
@@ -30,5 +30,30 @@ pub(crate) struct ConductorEndpoint {
 
 pub(crate) trait Listener: std::fmt::Display {
     /// Return immediately with None when no player or controller is waiting.
-    fn try_accept(&self) -> io::Result<Option<Stream>>;
+    fn try_accept(&mut self) -> io::Result<Option<(protocol::Request, ConductorStream)>>;
+}
+
+pub(crate) type ConductorStream = Box<dyn ConductorIo>;
+
+/// Deadlines span a whole exchange, including fragmented replies.
+pub(crate) trait ConductorIo: protocol::Connection {
+    fn set_deadline(&mut self, deadline: Instant);
+    /// Check for a complete reply without consuming any of its bytes.
+    fn has_reply(&mut self, bytes: usize) -> io::Result<bool>;
+}
+
+#[cfg(test)]
+impl ConductorIo for io::Cursor<Vec<u8>> {
+    fn set_deadline(&mut self, _: Instant) {}
+    fn has_reply(&mut self, _: usize) -> io::Result<bool> {
+        Ok(true)
+    }
+}
+
+#[cfg(all(test, unix))]
+impl ConductorIo for std::os::unix::net::UnixStream {
+    fn set_deadline(&mut self, _: Instant) {}
+    fn has_reply(&mut self, _: usize) -> io::Result<bool> {
+        Ok(true)
+    }
 }
