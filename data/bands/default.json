@@ -1,25 +1,243 @@
 {
+  "name": "default",
   "members": [
     {
-      "family": "Keys",
-      "id": 9,
+      "id": 4,
+      "name": "Lark",
+      "family": "Voices",
       "instruments": {
-        "bass": {
-          "mode": "Polyphonic",
-          "preset": "Acoustic piano"
+        "lead": {
+          "preset": "Strings lead",
+          "mode": "Legato"
         },
         "chordal": {
-          "mode": "Polyphonic",
-          "preset": "Acoustic piano"
+          "preset": "Mellow",
+          "mode": "Polyphonic"
         },
-        "drums": "acoustic",
+        "bass": {
+          "preset": "Strings bass",
+          "mode": "Monophonic"
+        },
+        "drums": "room"
+      }
+    },
+    {
+      "id": 9,
+      "name": "Linnet",
+      "family": "Keys",
+      "instruments": {
         "lead": {
+          "preset": "Acoustic piano",
+          "mode": "Polyphonic"
+        },
+        "chordal": {
+          "preset": "Acoustic piano",
+          "mode": "Polyphonic"
+        },
+        "bass": {
+          "preset": "Acoustic piano",
           "mode": "Polyphonic",
-          "preset": "Acoustic piano"
-        }
-      },
-      "name": "Linnet"
+          "patch": {
+            "amplitude": 0.5,
+            "filter": "Off",
+            "body_resonance": 24,
+            "oscillators": [
+              {
+                "waveform": "Sine",
+                "level": 76.0,
+                "key_track_db_per_octave": -0.75,
+                "octave": 0,
+                "detune_cents": 0
+              },
+              {
+                "waveform": "Sine",
+                "level": 14.0,
+                "key_track_db_per_octave": -0.75,
+                "octave": 0,
+                "detune_cents": 0,
+                "offset_hz": 0.72
+              },
+              {
+                "waveform": "Sine",
+                "level": 10.0,
+                "key_track_db_per_octave": -0.75,
+                "octave": 0,
+                "detune_cents": 0,
+                "offset_hz": -0.43
+              },
+              {
+                "waveform": "Sine",
+                "level": 43.0,
+                "velocity_sensitivity": 24.0,
+                "key_track_db_per_octave": -0.5,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 2,
+                "damping": 0.65
+              },
+              {
+                "waveform": "Sine",
+                "level": 27.0,
+                "velocity_sensitivity": 40.0,
+                "key_track_db_per_octave": -1.0,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 3,
+                "damping": 1.3
+              },
+              {
+                "waveform": "Sine",
+                "level": 15.0,
+                "velocity_sensitivity": 55.0,
+                "key_track_db_per_octave": -1.5,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 4,
+                "damping": 2.2
+              },
+              {
+                "waveform": "Sine",
+                "level": 9.0,
+                "velocity_sensitivity": 68.0,
+                "key_track_db_per_octave": -1.5,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 5,
+                "damping": 4.0
+              },
+              {
+                "waveform": "Sine",
+                "level": 5.0,
+                "velocity_sensitivity": 76.0,
+                "key_track_db_per_octave": -1.5,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 6,
+                "damping": 5.5
+              },
+              {
+                "waveform": "Sine",
+                "level": 2.5,
+                "velocity_sensitivity": 82.0,
+                "key_track_db_per_octave": -2.0,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 7,
+                "damping": 7.0
+              },
+              {
+                "waveform": "Sine",
+                "level": 3.8,
+                "velocity_sensitivity": 90.0,
+                "key_track_db_per_octave": -2.0,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 9,
+                "damping": 12.0
+              },
+              {
+                "waveform": "Sine",
+                "level": 3.0,
+                "velocity_sensitivity": 95.0,
+                "key_track_db_per_octave": -2.0,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 10,
+                "damping": 15.0
+              },
+              {
+                "waveform": "Sine",
+                "level": 1.8,
+                "velocity_sensitivity": 100.0,
+                "key_track_db_per_octave": -2.0,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 12,
+                "damping": 20.0
+              },
+              {
+                "waveform": "FilteredNoise",
+                "level": 5.0,
+                "velocity_sensitivity": 100.0,
+                "key_track_db_per_octave": 0.5,
+                "octave": 0,
+                "detune_cents": 0,
+                "harmonic": 4,
+                "damping": 80.0
+              }
+            ],
+            "oscillator_mix": {
+              "gain": 1.24758,
+              "decay": 0.19,
+              "decay_per_khz": 1.4,
+              "harmonic_stretch": {
+                "bass": 240,
+                "middle": 153,
+                "treble": 520
+              },
+              "string_count": {
+                "second_key": 36,
+                "third_key": 48
+              }
+            },
+            "mode": "Polyphonic",
+            "env": {
+              "attack_sec": 0.002,
+              "soft_attack_ms": 8,
+              "decay_sec": 0.3,
+              "sustain_level": 0.15,
+              "release_sec": 0.24,
+              "second_decay": {
+                "enabled": true,
+                "start_level": 0.7,
+                "duration_sec": 4.0
+              }
+            },
+            "octave_shift": 0
+          }
+        },
+        "drums": "acoustic"
+      }
+    },
+    {
+      "id": 5,
+      "name": "Sparrow",
+      "family": "Keys",
+      "instruments": {
+        "lead": {
+          "preset": "Music box lead",
+          "mode": "Monophonic"
+        },
+        "chordal": {
+          "preset": "Music box",
+          "mode": "Polyphonic"
+        },
+        "bass": {
+          "preset": "Marimba bass",
+          "mode": "Monophonic"
+        },
+        "drums": "toy"
+      }
+    },
+    {
+      "id": 1,
+      "name": "Robin",
+      "family": "Strings",
+      "instruments": {
+        "lead": {
+          "preset": "Strings lead",
+          "mode": "Legato"
+        },
+        "chordal": {
+          "preset": "Strings",
+          "mode": "Polyphonic"
+        },
+        "bass": {
+          "preset": "Mellow bass",
+          "mode": "Monophonic"
+        },
+        "drums": "room"
+      }
     }
-  ],
-  "name": "default"
+  ]
 }
