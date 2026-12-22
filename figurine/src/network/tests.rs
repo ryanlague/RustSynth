@@ -80,6 +80,7 @@ fn bandmate_uses_injected_connector_and_reports_bad_welcome() {
     let sent = connector.sent.clone();
     let figurine = Figurine::new(
         "Wren".parse().unwrap(),
+        Box::new(ExistingNetwork),
         Box::new(connector),
         Box::new(crate::input::RemoteOnly),
     );
@@ -141,6 +142,7 @@ fn injected_buttons_can_play_and_repeated_exit_disconnects_only_once() {
         let sent = connector.sent.clone();
         let figurine = Figurine::new(
             "Wren".parse().unwrap(),
+            Box::new(ExistingNetwork),
             Box::new(connector),
             Box::new(TestButtons(presses)),
         );

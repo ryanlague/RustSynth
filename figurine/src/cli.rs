@@ -1,7 +1,7 @@
 use crate::{
     figurine::Figurine,
     input::{InputSource, RemoteOnly, TerminalInput},
-    network::TcpConnector,
+    network::{ExistingNetwork, NetworkManager, TcpConnector},
     role::Role,
 };
 use clap::{CommandFactory, Parser, ValueEnum, error::ErrorKind};
@@ -13,6 +13,12 @@ use std::net::SocketAddr;
 enum CliRole {
     Conductor,
     Bandmate,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum NetworkMode {
+    Existing,
+    Hotspot,
 }
 
 #[derive(Parser)]
@@ -32,6 +38,10 @@ pub(crate) struct Args {
     /// Address to listen on as conductor or connect to as bandmate.
     #[arg(long, default_value_t = DEFAULT_CONDUCTOR)]
     address: SocketAddr,
+
+    /// Use the current network. Hotspot mode is not implemented yet.
+    #[arg(long, value_enum, default_value = "existing")]
+    network: NetworkMode,
 
     #[arg(long, help = format!(
         "Bandmate join and exit timing. Choose from {}. Defaults to {}.",
@@ -70,13 +80,25 @@ impl Args {
                 schedule: self.schedule.unwrap_or(Schedule::DEFAULT_MEMBERSHIP),
             },
         };
+        let network_manager: Box<dyn NetworkManager> = match self.network {
+            NetworkMode::Existing => Box::new(ExistingNetwork),
+            NetworkMode::Hotspot => {
+                return Err(Self::command().error(
+                    ErrorKind::InvalidValue,
+                    "Hotspot networking is not implemented yet. Use --network existing.",
+                ));
+            }
+        };
         let connector = Box::new(TcpConnector::new(self.address));
         let input: Box<dyn InputSource> = if self.dev {
             Box::new(TerminalInput::default())
         } else {
             Box::new(RemoteOnly)
         };
-        Ok((Figurine::new(self.character, connector, input), role))
+        Ok((
+            Figurine::new(self.character, network_manager, connector, input),
+            role,
+        ))
     }
 }
 
@@ -131,12 +153,32 @@ mod tests {
     }
 
     #[test]
+    fn hotspot_never_falls_back_to_the_existing_network() {
+        for role in ["bandmate", "conductor"] {
+            let mut args = vec!["figurine", "--role", role, "--character", "Wren"];
+            if role == "conductor" {
+                args.extend(["--song", "hey_jude"]);
+            }
+            args.extend(["--network", "hotspot"]);
+            let error = Args::try_parse_from(args)
+                .unwrap()
+                .into_startup()
+                .err()
+                .expect("hotspot mode must fail before connecting");
+            assert_eq!(error.kind(), ErrorKind::InvalidValue);
+            assert!(error.to_string().contains("Hotspot networking"));
+        }
+    }
+
+    #[test]
     fn bandmate_can_join_a_remote_conductor() {
         let remote: SocketAddr = "192.168.1.8:9500".parse().unwrap();
         let args = Args::try_parse_from([
             "figurine",
             "--address",
             "192.168.1.8:9500",
+            "--network",
+            "existing",
             "--role",
             "bandmate",
             "--character",

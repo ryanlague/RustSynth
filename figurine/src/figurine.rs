@@ -2,7 +2,7 @@
 use crate::{
     conductor::Conductor,
     input::{ExitCallback, InputSource},
-    network::{DisconnectCallback, FigurineConnector},
+    network::{DisconnectCallback, FigurineConnector, NetworkManager},
     player::PlayerSession,
     role::Role,
 };
@@ -46,6 +46,7 @@ impl Shutdown {
 
 pub(crate) struct Figurine {
     character: Character,
+    network_manager: Box<dyn NetworkManager>,
     connector: Box<dyn FigurineConnector>,
     input: Box<dyn InputSource>,
     shutdown: Arc<Shutdown>,
@@ -54,11 +55,13 @@ pub(crate) struct Figurine {
 impl Figurine {
     pub(crate) fn new(
         character: Character,
+        network_manager: Box<dyn NetworkManager>,
         connector: Box<dyn FigurineConnector>,
         input: Box<dyn InputSource>,
     ) -> Self {
         Self {
             character,
+            network_manager,
             connector,
             input,
             shutdown: Arc::default(),
@@ -66,13 +69,23 @@ impl Figurine {
     }
 
     pub(crate) fn run(mut self, role: Role) -> Result<()> {
-        match role {
+        let result = match role {
             Role::Conductor { song } => self.host(&song),
             Role::Bandmate { schedule } => self.join(schedule),
+        };
+        let disconnect = self.network_manager.disconnect();
+        if let Err(error) = result {
+            if let Err(cleanup_error) = disconnect {
+                log::warn!("Network cleanup failed: {cleanup_error}");
+            }
+            return Err(error);
         }
+        disconnect?;
+        Ok(())
     }
 
     fn host(&mut self, song: &str) -> Result<()> {
+        self.network_manager.init_network()?;
         let endpoint = self.connector.listen_for_connections()?;
         let conductor = Conductor::new(endpoint.listener, song)?;
         self.start_input(endpoint.controller, None)?;
@@ -100,6 +113,7 @@ impl Figurine {
     }
 
     fn join(&mut self, schedule: protocol::Schedule) -> Result<()> {
+        self.network_manager.join_network()?;
         let connection = self.connector.connect_to_conductor()?;
         let player = PlayerSession::join(connection.stream, self.character, schedule)?;
         let name = player.name;
