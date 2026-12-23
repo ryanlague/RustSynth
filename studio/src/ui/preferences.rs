@@ -1,6 +1,6 @@
 //! Local startup choices. Unsaved work belongs to editor recovery.
 use super::*;
-use rust_synth_engine::storage::{characters, write_json};
+use engine::storage::{characters, write_json};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 

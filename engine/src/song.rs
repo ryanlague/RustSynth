@@ -1002,7 +1002,8 @@ mod tests {
     #[test]
     fn disk_save_is_reloadable_and_can_replace_an_existing_project() {
         let path = std::env::temp_dir().join(format!(
-            "rustsynth-project-test-{}.json",
+            "{}-project-test-{}.json",
+            crate::config::APP_NAME.slug,
             std::process::id()
         ));
         let path = path.to_str().unwrap();

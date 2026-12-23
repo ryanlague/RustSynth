@@ -348,8 +348,8 @@ mod tests {
             }),
             ..Default::default()
         });
-        patch.phrase = Some(rust_synth_engine::phrase::Phrase::new(
-            rust_synth_engine::syllable::Syllable::from_formants(patch.formants.unwrap()),
+        patch.phrase = Some(engine::phrase::Phrase::new(
+            engine::syllable::Syllable::from_formants(patch.formants.unwrap()),
         ));
         patch.env = patch.env.with_second_decay(crate::envelope::SecondDecay {
             enabled: true,
@@ -358,7 +358,7 @@ mod tests {
         });
         patch
             .oscillators
-            .add(rust_synth_engine::oscillator::OscillatorSettings {
+            .add(engine::oscillator::OscillatorSettings {
                 waveform: crate::waveform::Waveform::Triangle,
                 level: 41.,
                 octave: -1,

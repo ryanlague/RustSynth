@@ -75,8 +75,8 @@ fn tempo_change_uses_the_old_clock_then_resumes_at_the_same_beat() {
 #[cfg(unix)]
 #[test]
 fn song_switch_uses_outgoing_beat_and_sends_zero_to_player() {
+    use engine::config::MAX_PROJECT_FILE_BYTES;
     use protocol::Command;
-    use rust_synth_engine::config::MAX_PROJECT_FILE_BYTES;
     use std::os::unix::net::UnixStream;
     let mut c = playing();
     let (mut client, server) = UnixStream::pair().unwrap();
@@ -190,11 +190,7 @@ fn bandmate_controls_both_boundaries_and_dropped_connections_redistribute() {
         let flag = leaving.clone();
         workers.push(thread::spawn(move || {
             let (id, _) = protocol::handshake(&mut client, 2, schedule).unwrap();
-            protocol::receive_song(
-                &mut client,
-                rust_synth_engine::config::MAX_PROJECT_FILE_BYTES,
-            )
-            .unwrap();
+            protocol::receive_song(&mut client, engine::config::MAX_PROJECT_FILE_BYTES).unwrap();
             let mut held = false;
             loop {
                 match Command::read(&mut client).unwrap() {
@@ -286,11 +282,8 @@ fn connect_players(
                     .unwrap()
                     .stream;
                 let (id, _) = protocol::handshake(&mut client, 2, Schedule::NextNote).unwrap();
-                protocol::receive_song(
-                    &mut client,
-                    rust_synth_engine::config::MAX_PROJECT_FILE_BYTES,
-                )
-                .unwrap();
+                protocol::receive_song(&mut client, engine::config::MAX_PROJECT_FILE_BYTES)
+                    .unwrap();
                 let mut assignments = Vec::new();
                 let mut polls_remaining = 0;
                 loop {

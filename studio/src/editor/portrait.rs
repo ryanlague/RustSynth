@@ -1,6 +1,6 @@
 //! Scalable bird badges shared by the character and lineup views.
 use eframe::egui::{self, Color32, Shape, Stroke, vec2};
-use rust_synth_engine::storage::characters::Profile;
+use engine::storage::characters::Profile;
 
 pub(super) fn show(ui: &mut egui::Ui, profile: &Profile, size: f32) {
     let (rect, response) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());

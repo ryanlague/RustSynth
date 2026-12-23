@@ -1,8 +1,13 @@
 //! Connections carry an ordered, reliable byte stream. Only the adapter knows
 //! how to establish a connection or interrupt a blocked read on its hardware.
-mod manager;
+mod linux_wifi;
+mod pairing;
+mod provider;
 mod tcp;
-pub(crate) use manager::{ExistingNetwork, NetworkManager};
+
+pub(crate) use linux_wifi::{HOTSPOT_IP, LinuxWifi};
+pub(crate) use pairing::StoredPairing;
+pub(crate) use provider::{ExistingNetwork, NetworkProvider};
 
 #[cfg(test)]
 mod tests;

@@ -1,10 +1,10 @@
 use eframe::egui;
-use rust_synth_engine::{
+use engine::{
     config::MAX_SYLLABLES,
     phrase::{Phrase, PhrasePlayback},
     syllable::{Syllable, Vowel},
 };
-use rust_synth_engine::{
+use engine::{
     oscillator::PitchMotion,
     synth::{Articulation, Consonant, Formant, Formants},
 };

@@ -6,7 +6,7 @@ use renderer::{EngineChange, Renderer};
 pub(crate) use session::PlayerSession;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use rust_synth_engine::{
+use engine::{
     instrument_set::InstrumentSet, live_engine::LiveEngine, mixer::MixerConfig, song::Song,
 };
 use std::{

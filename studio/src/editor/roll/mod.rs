@@ -6,7 +6,7 @@ use crate::looper::{
     RecordedEvent,
 };
 use egui::{Color32, Rect, pos2, vec2};
-use rust_synth_engine::tempo::{TempoChange, TimeSignature};
+use engine::tempo::{TempoChange, TimeSignature};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Note {
@@ -795,7 +795,7 @@ impl Roll {
 mod tests {
     use super::*;
     fn song() -> Song {
-        rust_synth_engine::storage::songs::read(concat!(
+        engine::storage::songs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/hey_jude.json"
         ))

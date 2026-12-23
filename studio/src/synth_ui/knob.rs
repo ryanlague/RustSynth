@@ -117,7 +117,7 @@ pub(crate) fn amplitude(ui: &mut egui::Ui, amount: &mut f64) {
 }
 
 pub(crate) fn gain(ui: &mut egui::Ui, amount: &mut f32) {
-    let max = rust_synth_engine::oscillator::OscillatorMix::MAX_GAIN;
+    let max = engine::oscillator::OscillatorMix::MAX_GAIN;
     let mut position = f64::from(*amount / max);
     if dial(ui, &mut position, theme::LEVEL, "Gain").changed() {
         *amount = position as f32 * max;

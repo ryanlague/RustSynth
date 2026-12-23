@@ -1,6 +1,6 @@
 use super::*;
 
-use rust_synth_engine::assignment::{Assignment, AssignmentTrack};
+use engine::assignment::{Assignment, AssignmentTrack};
 use storage::{
     bands::{self, Lineup},
     characters::{self as profiles, Profile},
@@ -271,7 +271,7 @@ mod tests {
     }
     #[test]
     fn assignments_and_audible_previews_cover_one_to_eight_players() {
-        let song = rust_synth_engine::storage::songs::read(concat!(
+        let song = engine::storage::songs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/hey_jude.json"
         ))

@@ -1,7 +1,7 @@
 //! Compare editable sounds with named presets without saving editor state in the patch.
 use super::{SynthSettings, TrackRole, egui};
 use crate::{envelope::Adsr, theme};
-use rust_synth_engine::storage::sounds::Patches;
+use engine::storage::sounds::Patches;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Target {

@@ -6,9 +6,12 @@ use crate::config;
 use crate::editor::{Editor, Tab};
 #[cfg(test)]
 use crate::presets::{SynthPreset, synth_presets};
+use engine::storage::{mixers, songs};
 use files::{FileDialog, Operation};
-use rust_synth_engine::storage::{mixers, songs};
-use std::{cell::RefCell, sync::mpsc::Sender};
+use std::{
+    cell::RefCell,
+    sync::{LazyLock, mpsc::Sender},
+};
 
 use eframe::egui::{self, Event, Key};
 
@@ -27,6 +30,9 @@ use crate::{
     synth_event::SynthEvent,
     waveform::Waveform,
 };
+
+static STUDIO_TITLE: LazyLock<String> =
+    LazyLock::new(|| format!("{} Studio", config::APP_NAME.display));
 
 enum TrackAction {
     Select(u8),
@@ -178,8 +184,8 @@ struct SynthApp {
     scope_samples: Vec<f32>,
     loop_monitor: LoopMonitor,
     loop_status: LoopStatus,
-    time_signature: rust_synth_engine::tempo::TimeSignature,
-    tempo: rust_synth_engine::tempo::TempoMap,
+    time_signature: engine::tempo::TimeSignature,
+    tempo: engine::tempo::TempoMap,
     loop_settings: LoopSettings,
     mixer: MixerUi,
     synths: Vec<NamedSynth>,
@@ -490,7 +496,7 @@ impl SynthApp {
         self.selected_track = None;
         self.loop_monitor.replace_tracks(&project);
         self.time_signature = project.time_signature;
-        self.tempo = rust_synth_engine::tempo::TempoMap::new(&project.tempo_changes);
+        self.tempo = engine::tempo::TempoMap::new(&project.tempo_changes);
         self.loop_settings = project.settings;
         self.selected_synth = project.selected_instrument;
         self.live_routes_changed = false;
@@ -503,7 +509,7 @@ impl SynthApp {
                 let mut s = NamedSynth::from(i);
                 s.settings = set.sound(
                     s.kind,
-                    rust_synth_engine::instrument_type::TrackRole::for_instrument(s.kind),
+                    engine::instrument_type::TrackRole::for_instrument(s.kind),
                 );
                 s
             })
@@ -1041,7 +1047,7 @@ impl SynthApp {
                 if self.page == Page::Audio && ui.button("← Back to synth").clicked() {
                     self.page = Page::Main;
                 }
-                ui.heading("RustSynth Studio");
+                ui.heading(STUDIO_TITLE.as_str());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_enabled_ui(self.pending_edit.is_none(), |ui| {
                         ui.menu_button("☰", |ui| {
@@ -1493,7 +1499,7 @@ pub(crate) fn run(
         ..Default::default()
     };
     eframe::run_native(
-        "RustSynth Studio",
+        STUDIO_TITLE.as_str(),
         options,
         Box::new(move |cc| {
             crate::theme::install(&cc.egui_ctx);
@@ -1949,7 +1955,7 @@ mod tests {
         let original = app.editor.instruments();
         assert_eq!(
             original,
-            rust_synth_engine::storage::characters::get("Nightingale")
+            engine::storage::characters::get("Nightingale")
                 .unwrap()
                 .instruments
         );
@@ -1962,7 +1968,7 @@ mod tests {
         let edited = app.editor.instruments().bass.patch.unwrap();
         let previous = original.sound(
             InstrumentKind::Bass,
-            rust_synth_engine::instrument_type::TrackRole::Bass,
+            engine::instrument_type::TrackRole::Bass,
         );
         assert_eq!(
             edited.oscillators.active().len(),
@@ -2355,7 +2361,7 @@ mod tests {
 
     #[test]
     fn duplicated_tracks_have_independent_names_types_and_roles() {
-        use rust_synth_engine::instrument_type::TrackRole;
+        use engine::instrument_type::TrackRole;
         let (sender, _rx) = mpsc::channel();
         let mut app = SynthApp::new(
             sender,
@@ -2613,8 +2619,11 @@ mod tests {
         engine.handle(receiver.try_recv().unwrap());
         engine.publish_status();
         app.poll_project();
-        let path =
-            std::env::temp_dir().join(format!("rustsynth-priorities-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "{}-priorities-{}.json",
+            crate::config::APP_NAME.slug,
+            std::process::id()
+        ));
         app.project_path = path.to_str().unwrap().into();
         let snapshot = app.snapshot().unwrap();
         engine.handle(receiver.try_recv().unwrap());
@@ -2632,8 +2641,11 @@ mod tests {
 
     #[test]
     fn loading_from_the_modal_updates_tracks_closes_help_and_reports_success() {
-        let path =
-            std::env::temp_dir().join(format!("rustsynth-ui-load-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "{}-ui-load-{}.json",
+            crate::config::APP_NAME.slug,
+            std::process::id()
+        ));
         let project = serde_json::json!({
             "version":1,"sample_rate":48000,"settings":{"bpm":160.0,"beats":16},
             "click_enabled":false,"selected_synth":7,

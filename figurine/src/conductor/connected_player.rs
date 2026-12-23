@@ -1,7 +1,7 @@
 //! The conductor's connection to one local or remote player.
 use crate::network::ConductorStream;
+use engine::character::{Character, CharacterName};
 use protocol::Command;
-use rust_synth_engine::character::{Character, CharacterName};
 use std::{
     io,
     time::{Duration, Instant},

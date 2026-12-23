@@ -1,4 +1,27 @@
 //! Shared resource limits, audio conventions, and UI settings.
+
+/// Product name and the identifiers used by existing installations.
+pub const APP_NAME: AppName = AppName {
+    display: "RustSynth",
+    slug: "rustsynth",
+    env_prefix: "RUSTSYNTH",
+};
+
+pub struct AppName {
+    /// Public name used in Studio and as the default hotspot SSID.
+    pub display: &'static str,
+    /// Lowercase name for configuration paths and temporary files.
+    pub slug: &'static str,
+    /// Prefix for environment variables, without the trailing underscore.
+    pub env_prefix: &'static str,
+}
+
+impl AppName {
+    pub fn env_var(&self, suffix: &str) -> String {
+        format!("{}_{suffix}", self.env_prefix)
+    }
+}
+
 /// Maximum steps in a single vocal phrase.
 pub const MAX_SYLLABLES: usize = 64;
 /// Maximum simultaneous voices in each live synth or track; further polyphonic notes steal a voice.

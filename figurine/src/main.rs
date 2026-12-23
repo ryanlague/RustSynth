@@ -19,7 +19,7 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    rust_synth_engine::storage::characters::install()?;
+    engine::storage::characters::install()?;
     let args = Args::parse();
 
     env_logger::Builder::new()
@@ -27,5 +27,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         .init();
 
     let (figurine, role) = args.into_startup().unwrap_or_else(|error| error.exit());
+    // Signals also need to cancel startup while Wi-Fi or TCP is unavailable.
+    let exit = figurine.exit_callback();
+    ctrlc::set_handler(move || exit())?;
     figurine.run(role)
 }

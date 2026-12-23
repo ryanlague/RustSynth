@@ -3,6 +3,11 @@
 A Rust synth learning project with live keyboard playback and WAV rendering.
 
 
+The shared `APP_NAME` in `engine/src/config.rs` controls product naming.
+Keep `slug` and `env_prefix` stable to preserve existing password paths and
+environment variables. Changing `display` also changes the default hotspot
+SSID, so update all band members together or set an explicit SSID.
+
 ## Workspace layout
 
 - `engine/` (`rust_synth_engine`) provides synthesis, note events, transport,
@@ -327,7 +332,7 @@ Live mode starts with sine waves in polyphonic mode. Live keys and each loop tra
 their linked synth’s voice mode. Each card’s waveform and envelope controls apply
 to that synth and its linked tracks, independently of which card is selected. Initial waveform
 and voice mode are chosen in `studio/src/main.rs`; audio setup is in `studio/src/live.rs`.
-`studio/src/ui.rs` draws the window, `studio/src/keyboard.rs` tracks musical keys, and
+`studio/src/ui/mod.rs` draws the window, `studio/src/keyboard.rs` tracks musical keys, and
 `engine/src/synth_event.rs` defines messages sent to the audio callback. The live output layer supports floating-point and integer PCM device configurations.
 
 ## Multiple synths and track routing
@@ -383,6 +388,11 @@ Start playback from a second terminal on the same machine.
 ```sh
 cargo run -p controller -- play
 ```
+
+For a standalone band, see [Figurine Wi-Fi on Raspberry Pi OS](docs/figurine-wifi.md).
+With `--network hotspot`, the conductor hosts Wi-Fi and bandmates join it.
+Set up credentials first. Switching Wi-Fi can disconnect SSH.
+The default `--network existing` leaves your connections unchanged.
 
 For a Pi on your LAN, add `--address 0.0.0.0:9000` to the conductor command
 on the Pi. From your laptop, use the Pi's LAN address, for example
@@ -902,7 +912,7 @@ Takes have a bounded capacity of 1,024 incoming events plus space to finish held
 notes. Additional presses beyond that limit are omitted from the recording.
 Closing the window stops both instruments and the click.
 
-`engine/src/transport.rs` owns the shared sample clock. `engine/src/live_engine.rs` routes live
+`engine/src/transport.rs` owns the shared sample clock. `engine/src/live_engine/mod.rs` routes live
 notes, manages tracks, and mixes playback. `engine/src/looper.rs` stores each take and
 follows the transport position. `engine/src/metronome.rs` generates the shared click.
 

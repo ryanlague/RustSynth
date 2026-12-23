@@ -73,10 +73,8 @@ impl Conductor {
     pub(super) fn handle_action(&mut self, action: Action, schedule: Schedule) -> Result<()> {
         match (action, self.playback) {
             (Action::NextSong | Action::PreviousSong, _) => {
-                let name = rust_synth_engine::storage::songs::adjacent(
-                    &self.song.name,
-                    action == Action::NextSong,
-                )?;
+                let name =
+                    engine::storage::songs::adjacent(&self.song.name, action == Action::NextSong)?;
                 self.queue_song(&name, schedule)
             }
             _ if self.scheduled_handoff.is_some() || self.next_song.is_some() => {

@@ -3,11 +3,11 @@ mod connections;
 use super::{
     Conductor, Membership, Result, Schedule, SessionSong, connected_player::ConnectedPlayer,
 };
-use protocol::transport::TempoPercent;
-use rust_synth_engine::{
+use engine::{
     assignment::{self, Assignment},
     character::CharacterName,
 };
+use protocol::transport::TempoPercent;
 use std::collections::BTreeMap;
 
 #[derive(Default)]

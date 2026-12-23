@@ -127,7 +127,11 @@ mod tests {
     use super::*;
     #[test]
     fn save_as_preserves_ids_and_reuses_the_first_gap() {
-        let dir = std::env::temp_dir().join(format!("rustsynth-save-as-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "{}-save-as-{}",
+            crate::config::APP_NAME.slug,
+            std::process::id()
+        ));
         let path = dir.to_str().unwrap();
         let mut draft = catalog()[0].clone();
         draft.id = 2;
@@ -145,7 +149,11 @@ mod tests {
 
     #[test]
     fn character_files_preserve_custom_sounds_and_reject_collisions() {
-        let dir = std::env::temp_dir().join(format!("rustsynth-profiles-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "{}-profiles-{}",
+            crate::config::APP_NAME.slug,
+            std::process::id()
+        ));
         let path = dir.to_str().unwrap();
         let mut p = catalog()[0].clone();
         p.id = 128;

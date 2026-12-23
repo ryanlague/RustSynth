@@ -1,6 +1,6 @@
 //! One local recovery snapshot, separate from published songs and libraries.
 use super::*;
-use rust_synth_engine::instrument_set::KitFile;
+use engine::instrument_set::KitFile;
 use std::{
     path::Path,
     time::{Duration, Instant},

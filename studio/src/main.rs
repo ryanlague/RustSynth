@@ -1,5 +1,5 @@
 use clap::Parser;
-use rust_synth_engine::{
+use engine::{
     config, constants, demo, envelope, input, instrument, live_engine, looper, mixer, oscilloscope,
     presets, song, synth, synth_event, waveform,
 };
@@ -53,12 +53,12 @@ fn main() {
 }
 
 fn run_studio(song: Option<String>) {
-    if let Err(e) = rust_synth_engine::storage::characters::install() {
+    if let Err(e) = engine::storage::characters::install() {
         eprintln!("Cannot load Studio content: {e}");
         std::process::exit(1);
     }
     let startup = song.map(|id| {
-        use rust_synth_engine::storage::songs;
+        use engine::storage::songs;
         let song = songs::get(&id).unwrap_or_else(|error| {
             eprintln!("Cannot open song {id:?}: {error}");
             std::process::exit(1);

@@ -1,6 +1,6 @@
 //! All entries are individual sounds. Choosing one only changes the current target.
 use super::*;
-use rust_synth_engine::instrument_set::PitchedVoice;
+use engine::instrument_set::PitchedVoice;
 use storage::sounds::Patches;
 
 pub(super) fn matching_name<'a>(library: &'a Patches, settings: &SynthSettings) -> Option<&'a str> {

@@ -1,7 +1,7 @@
 //! Resolve musical boundaries on the outgoing song's clock, after synchronization.
 use super::session_song::SessionSong;
+use engine::looper::LoopNoteEvent;
 use protocol::Schedule;
-use rust_synth_engine::looper::LoopNoteEvent;
 
 impl SessionSong {
     /// First eligible clock time and beat, including a boundary exactly at the deadline.

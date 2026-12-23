@@ -2,7 +2,7 @@
 //! a single nonblocking lock per buffer and adds all voices to the same frame.
 use crate::{config::MAX_OSCILLATORS, scope_ui::ScopeView};
 use eframe::egui;
-use rust_synth_engine::oscillator::{LayerTap, OscillatorBank};
+use engine::oscillator::{LayerTap, OscillatorBank};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 type Frame = [f32; MAX_OSCILLATORS];
@@ -195,7 +195,7 @@ mod tests {
         presets::InstrumentKind,
         waveform::Waveform,
     };
-    use rust_synth_engine::{oscillator::OscillatorSettings, storage::songs};
+    use engine::{oscillator::OscillatorSettings, storage::songs};
 
     fn patch() -> crate::live_engine::SynthSettings {
         let mut sound = InstrumentKind::Piano.preset().settings;

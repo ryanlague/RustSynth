@@ -1,12 +1,14 @@
 use crate::{
     figurine::Figurine,
     input::{InputSource, RemoteOnly, TerminalInput},
-    network::{ExistingNetwork, NetworkManager, TcpConnector},
+    network::{
+        ExistingNetwork, HOTSPOT_IP, LinuxWifi, NetworkProvider, StoredPairing, TcpConnector,
+    },
     role::Role,
 };
 use clap::{CommandFactory, Parser, ValueEnum, error::ErrorKind};
 use controller::{DEFAULT_CONDUCTOR, Schedule};
-use rust_synth_engine::character::Character;
+use engine::character::Character;
 use std::net::SocketAddr;
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -19,6 +21,21 @@ enum CliRole {
 enum NetworkMode {
     Existing,
     Hotspot,
+}
+
+impl NetworkMode {
+    fn address(self, address: Option<SocketAddr>) -> clap::error::Result<SocketAddr> {
+        match (self, address) {
+            (Self::Existing, address) => Ok(address.unwrap_or(DEFAULT_CONDUCTOR)),
+            (Self::Hotspot, None) => {
+                Ok(SocketAddr::new(HOTSPOT_IP.into(), DEFAULT_CONDUCTOR.port()))
+            }
+            (Self::Hotspot, Some(_)) => Err(Args::command().error(
+                ErrorKind::ArgumentConflict,
+                "--address is only available with --network existing",
+            )),
+        }
+    }
 }
 
 #[derive(Parser)]
@@ -35,11 +52,10 @@ pub(crate) struct Args {
     #[arg(long, required_if_eq("role", "conductor"))]
     song: Option<String>,
 
-    /// Address to listen on as conductor or connect to as bandmate.
-    #[arg(long, default_value_t = DEFAULT_CONDUCTOR)]
-    address: SocketAddr,
+    #[arg(long, help = format!("Existing network listen or destination address (default {DEFAULT_CONDUCTOR})"))]
+    address: Option<SocketAddr>,
 
-    /// Use the current network. Hotspot mode is not implemented yet.
+    /// Use the current network or host/join the figurine Wi-Fi on Linux.
     #[arg(long, value_enum, default_value = "existing")]
     network: NetworkMode,
 
@@ -80,23 +96,23 @@ impl Args {
                 schedule: self.schedule.unwrap_or(Schedule::DEFAULT_MEMBERSHIP),
             },
         };
-        let network_manager: Box<dyn NetworkManager> = match self.network {
+        let address = self.network.address(self.address)?;
+        let network_provider: Box<dyn NetworkProvider> = match self.network {
             NetworkMode::Existing => Box::new(ExistingNetwork),
             NetworkMode::Hotspot => {
-                return Err(Self::command().error(
-                    ErrorKind::InvalidValue,
-                    "Hotspot networking is not implemented yet. Use --network existing.",
-                ));
+                Box::new(LinuxWifi::new(Box::new(StoredPairing)).map_err(|error| {
+                    Self::command().error(ErrorKind::InvalidValue, error.to_string())
+                })?)
             }
         };
-        let connector = Box::new(TcpConnector::new(self.address));
+        let connector = Box::new(TcpConnector::new(address));
         let input: Box<dyn InputSource> = if self.dev {
             Box::new(TerminalInput::default())
         } else {
             Box::new(RemoteOnly)
         };
         Ok((
-            Figurine::new(self.character, network_manager, connector, input),
+            Figurine::new(self.character, network_provider, connector, input),
             role,
         ))
     }
@@ -127,7 +143,10 @@ mod tests {
             "Wren",
         ])
         .unwrap();
-        assert_eq!(args.address, DEFAULT_CONDUCTOR);
+        assert_eq!(
+            args.network.address(args.address).unwrap(),
+            DEFAULT_CONDUCTOR
+        );
         let (_, role) = args.into_startup().unwrap();
         assert!(matches!(role, Role::Conductor { song }
             if song == "dammit"));
@@ -160,13 +179,27 @@ mod tests {
                 args.extend(["--song", "hey_jude"]);
             }
             args.extend(["--network", "hotspot"]);
+            let parsed = Args::try_parse_from(&args).unwrap();
+            assert_eq!(
+                parsed.network.address(parsed.address).unwrap(),
+                "192.168.50.1:9000".parse().unwrap()
+            );
+            #[cfg(not(target_os = "linux"))]
+            assert!(
+                parsed
+                    .into_startup()
+                    .err()
+                    .unwrap()
+                    .to_string()
+                    .contains("requires Linux")
+            );
+            args.extend(["--address", "127.0.0.1:9000"]);
             let error = Args::try_parse_from(args)
                 .unwrap()
                 .into_startup()
                 .err()
-                .expect("hotspot mode must fail before connecting");
-            assert_eq!(error.kind(), ErrorKind::InvalidValue);
-            assert!(error.to_string().contains("Hotspot networking"));
+                .unwrap();
+            assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
         }
     }
 
@@ -185,7 +218,7 @@ mod tests {
             "Oriole",
         ])
         .unwrap();
-        assert_eq!(args.address, remote);
+        assert_eq!(args.network.address(args.address).unwrap(), remote);
         let (_, role) = args.into_startup().unwrap();
         assert!(matches!(
             role,

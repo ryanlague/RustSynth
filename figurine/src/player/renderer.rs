@@ -1,5 +1,5 @@
 //! Apply an assignment at the first audio frame on or after its deadline.
-use rust_synth_engine::live_engine::LiveEngine;
+use engine::live_engine::LiveEngine;
 use std::sync::mpsc::{Receiver, SyncSender};
 
 pub(super) struct EngineChange {
@@ -79,7 +79,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_synth_engine::storage::{characters, songs};
+    use engine::storage::{characters, songs};
     use std::sync::mpsc::sync_channel;
 
     #[test]

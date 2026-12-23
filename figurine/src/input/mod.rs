@@ -19,8 +19,8 @@ pub(crate) trait InputSource {
 pub(crate) struct RemoteOnly;
 
 impl InputSource for RemoteOnly {
-    fn start(&mut self, _controller: Controller, exit: ExitCallback) -> io::Result<()> {
-        listen_for_shutdown(exit)
+    fn start(&mut self, _controller: Controller, _exit: ExitCallback) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -33,8 +33,4 @@ impl InputSource for TerminalInput {
     fn start(&mut self, _controller: Controller, _exit: ExitCallback) -> io::Result<()> {
         Err(io::Error::other("--dev requires a Unix terminal"))
     }
-}
-
-fn listen_for_shutdown(exit: ExitCallback) -> io::Result<()> {
-    ctrlc::set_handler(move || exit()).map_err(io::Error::other)
 }

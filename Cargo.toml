@@ -4,7 +4,7 @@ default-members = ["studio"]
 resolver = "3"
 
 [workspace.dependencies]
-rust_synth_engine = { path = "engine" }
+engine = { package = "rust_synth_engine", path = "engine" }
 controller = { path = "controller" }
 protocol = { path = "protocol" }
 clap = { version = "4", features = ["derive"] }

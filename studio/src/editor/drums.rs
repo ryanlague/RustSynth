@@ -1,6 +1,6 @@
 use super::*;
 use crate::instrument::{DrumRange, Instrument};
-use rust_synth_engine::{instrument_set::DrumKit, instrument_type::TrackRole};
+use engine::{instrument_set::DrumKit, instrument_type::TrackRole};
 use storage::drum_kits;
 
 #[derive(Default)]
@@ -258,7 +258,7 @@ impl Drums {
     }
 }
 pub(super) fn hit(
-    kit: &rust_synth_engine::instrument_set::KitFile,
+    kit: &engine::instrument_set::KitFile,
     r: DrumRange,
     pitch: u8,
     velocity: Velocity,
@@ -279,7 +279,7 @@ mod tests {
     use super::*;
     #[test]
     fn kit_load_checks_existing_notes_before_changing_the_draft() {
-        let song = rust_synth_engine::storage::songs::read(concat!(
+        let song = engine::storage::songs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/hey_jude.json"
         ))

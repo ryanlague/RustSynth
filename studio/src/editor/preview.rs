@@ -7,7 +7,7 @@ use crate::{
     synth::Synth,
     synth_event::SynthEvent,
 };
-use rust_synth_engine::{instrument_set::InstrumentSet, note::Note, oscillator::LayerTap};
+use engine::{instrument_set::InstrumentSet, note::Note, oscillator::LayerTap};
 
 pub(crate) struct Region {
     start: f64,
@@ -119,7 +119,7 @@ pub(super) fn solo_song(song: &Song, id: u8) -> Result<Song, String> {
 pub(super) struct Edits<'a> {
     pub player: Option<usize>,
     pub patches: &'a [(u8, SynthSettings)],
-    pub kit: Option<&'a rust_synth_engine::instrument_set::KitFile>,
+    pub kit: Option<&'a engine::instrument_set::KitFile>,
 }
 
 impl Preview {
@@ -568,7 +568,7 @@ mod tests {
     use crate::looper::{LoopNoteEvent, Velocity};
 
     fn song() -> Song {
-        let mut song = rust_synth_engine::storage::songs::read(concat!(
+        let mut song = engine::storage::songs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../data/songs/hey_jude.json"
         ))
@@ -633,11 +633,10 @@ mod tests {
     #[test]
     fn mixer_and_editor_exchange_the_render_beat_across_a_tempo_change() {
         let mut song = song();
-        song.tempo_changes
-            .push(rust_synth_engine::tempo::TempoChange {
-                position_beats: 1.,
-                bpm: 90.,
-            });
+        song.tempo_changes.push(engine::tempo::TempoChange {
+            position_beats: 1.,
+            bpm: 90.,
+        });
         let mut engine = song
             .prepare_studio(None, 8000, Default::default(), None)
             .unwrap();
@@ -741,7 +740,7 @@ mod tests {
     }
     #[test]
     fn phrase_audition_retunes_the_next_syllable_after_an_octave_edit() {
-        let mut sound = rust_synth_engine::storage::sounds::get("Choir chords")
+        let mut sound = engine::storage::sounds::get("Choir chords")
             .unwrap()
             .settings;
         let mut mix = PreviewMix::default();
@@ -769,7 +768,7 @@ mod tests {
     #[test]
     fn audition_reports_steps_and_leaves_song_running() {
         let mut mix = start(&song());
-        let sound = rust_synth_engine::storage::characters::get("Nightingale")
+        let sound = engine::storage::characters::get("Nightingale")
             .unwrap()
             .instruments
             .lead

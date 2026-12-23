@@ -2,9 +2,9 @@
 use super::*;
 use crate::synth::VoiceMode;
 use egui::{RichText, Stroke, vec2};
-use rust_synth_engine::instrument_set::KitFile;
-use rust_synth_engine::storage::characters::{self as profiles, Profile};
-use rust_synth_engine::{
+use engine::instrument_set::KitFile;
+use engine::storage::characters::{self as profiles, Profile};
+use engine::{
     instrument_set::PitchedVoice,
     instrument_type::{Family, TrackRole},
 };

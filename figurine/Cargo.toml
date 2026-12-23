@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-rust_synth_engine.workspace = true
+engine.workspace = true
 cpal.workspace = true
 clap.workspace = true
 log = { version = "0.4.35", default-features = false }
@@ -12,6 +12,7 @@ env_logger = { version = "0.11.12", default-features = false }
 ctrlc = { version = "3.5.4", features = ["termination"] }
 protocol.workspace = true
 controller.workspace = true
+uuid = { version = "1.29.3", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", features = ["term"] }

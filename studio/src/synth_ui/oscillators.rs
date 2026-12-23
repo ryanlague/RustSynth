@@ -4,7 +4,7 @@ use super::{LayerMonitor, LayerScopes, SynthSettings, WAVEFORM_SHORTCUTS, Wavefo
 use crate::theme;
 use crate::{config, layer_scopes::Traces};
 use eframe::egui::{self, Color32};
-use rust_synth_engine::oscillator::{
+use engine::oscillator::{
     HarmonicStretch, OscillatorBank, OscillatorMix, OscillatorSettings, StringCount,
 };
 

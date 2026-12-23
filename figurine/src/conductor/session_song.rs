@@ -2,15 +2,15 @@ use super::{
     Conductor, Result,
     playback::{Change, Playback},
 };
+use engine::{assignment::AssignmentTrack, song::Song};
 use protocol::Schedule;
-use rust_synth_engine::{assignment::AssignmentTrack, song::Song};
 
 pub(super) struct SessionSong {
     pub(super) name: String,
     pub(super) score: Song,
     pub(super) bytes: Vec<u8>,
     pub(super) tracks: Vec<AssignmentTrack>,
-    pub(super) tempo: rust_synth_engine::tempo::TempoMap,
+    pub(super) tempo: engine::tempo::TempoMap,
 }
 
 impl SessionSong {
@@ -31,10 +31,10 @@ impl SessionSong {
     }
 
     pub(super) fn load(name: &str) -> Result<Self> {
-        let song = rust_synth_engine::storage::songs::get(name)
+        let song = engine::storage::songs::get(name)
             .map_err(|error| format!("Could not load {name:?}: {error}"))?;
         let song_bytes = song.to_bytes()?;
-        let tempo = rust_synth_engine::tempo::TempoMap::new(&song.tempo_changes);
+        let tempo = engine::tempo::TempoMap::new(&song.tempo_changes);
         let tracks = AssignmentTrack::from_song(&song)?;
         if tracks.is_empty() {
             return Err("No playable tracks. Check notes, mute, solo and track levels.".into());

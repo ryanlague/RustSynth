@@ -1,6 +1,6 @@
 //! Offline figurine workload. Run in release mode from the workspace root.
 use clap::Parser;
-use rust_synth_engine::{
+use engine::{
     config::LIVE_SAMPLE_RATE,
     mixer::MixerConfig,
     storage::{characters, songs},

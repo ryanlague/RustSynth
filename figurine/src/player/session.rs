@@ -1,12 +1,12 @@
 use super::AudioPlayer;
 use crate::network::Stream;
-use protocol::{Command, LOCAL_PLAYER_ID};
-use rust_synth_engine::{
+use engine::{
     assignment::{self, Assignment},
     character::{Character, CharacterName},
     config,
     song::Song,
 };
+use protocol::{Command, LOCAL_PLAYER_ID};
 use std::{error::Error, io};
 
 /// The renderer accepts one change at a time. Acknowledgements can be polled repeatedly.

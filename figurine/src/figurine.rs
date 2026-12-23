@@ -2,19 +2,20 @@
 use crate::{
     conductor::Conductor,
     input::{ExitCallback, InputSource},
-    network::{DisconnectCallback, FigurineConnector, NetworkManager},
+    network::{DisconnectCallback, FigurineConnector, NetworkProvider},
     player::PlayerSession,
     role::Role,
 };
 use controller::Controller;
-use rust_synth_engine::character::Character;
+use engine::character::Character;
 use std::{
     error::Error,
     sync::{
-        Arc,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
+    time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -23,6 +24,8 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 struct Shutdown {
     requested: AtomicBool,
     forced: AtomicBool,
+    disconnect: Mutex<Option<DisconnectCallback>>,
+    retry_wakeup: Condvar,
 }
 
 impl Shutdown {
@@ -30,9 +33,32 @@ impl Shutdown {
         self.requested.load(Ordering::Acquire)
     }
 
-    fn request(&self, disconnect: Option<&DisconnectCallback>) {
+    fn finish_attempt(&self, result: Result<()>) -> Result<()> {
+        self.disconnect.lock().unwrap().take();
+        if self.forced.load(Ordering::Acquire) {
+            Ok(())
+        } else {
+            result
+        }
+    }
+
+    fn wait_for_retry(&self, delay: Duration) {
+        // A shutdown request wakes the retry loop without polling.
+        let connection = self.disconnect.lock().unwrap();
+        drop(
+            self.retry_wakeup
+                .wait_timeout_while(connection, delay, |_| !self.requested())
+                .unwrap(),
+        );
+    }
+
+    fn request(&self) {
         let repeated = self.requested.swap(true, Ordering::AcqRel);
-        let Some(disconnect) = disconnect else { return };
+        let connection = self.disconnect.lock().unwrap();
+        self.retry_wakeup.notify_all();
+        let Some(disconnect) = connection.as_ref() else {
+            return;
+        };
         if !repeated {
             log::info!("Leave requested. Press Ctrl+C again to force disconnect.");
         } else if !self.forced.swap(true, Ordering::AcqRel)
@@ -46,24 +72,26 @@ impl Shutdown {
 
 pub(crate) struct Figurine {
     character: Character,
-    network_manager: Box<dyn NetworkManager>,
+    network_provider: Box<dyn NetworkProvider>,
     connector: Box<dyn FigurineConnector>,
     input: Box<dyn InputSource>,
+    input_started: bool,
     shutdown: Arc<Shutdown>,
 }
 
 impl Figurine {
     pub(crate) fn new(
         character: Character,
-        network_manager: Box<dyn NetworkManager>,
+        network_provider: Box<dyn NetworkProvider>,
         connector: Box<dyn FigurineConnector>,
         input: Box<dyn InputSource>,
     ) -> Self {
         Self {
             character,
-            network_manager,
+            network_provider,
             connector,
             input,
+            input_started: false,
             shutdown: Arc::default(),
         }
     }
@@ -73,7 +101,7 @@ impl Figurine {
             Role::Conductor { song } => self.host(&song),
             Role::Bandmate { schedule } => self.join(schedule),
         };
-        let disconnect = self.network_manager.disconnect();
+        let disconnect = self.network_provider.disconnect();
         if let Err(error) = result {
             if let Err(cleanup_error) = disconnect {
                 log::warn!("Network cleanup failed: {cleanup_error}");
@@ -85,10 +113,16 @@ impl Figurine {
     }
 
     fn host(&mut self, song: &str) -> Result<()> {
-        self.network_manager.init_network()?;
+        if self.shutdown.requested() {
+            return Ok(());
+        }
+        self.network_provider.init_network()?;
+        if self.shutdown.requested() {
+            return Ok(());
+        }
         let endpoint = self.connector.listen_for_connections()?;
         let conductor = Conductor::new(endpoint.listener, song)?;
-        self.start_input(endpoint.controller, None)?;
+        self.start_input(endpoint.controller)?;
 
         // Establish player 1 before accepting bandmates on the public listener.
         let (player_stream, conductor_stream) = self.connector.connect_local_player()?;
@@ -113,30 +147,80 @@ impl Figurine {
     }
 
     fn join(&mut self, schedule: protocol::Schedule) -> Result<()> {
-        self.network_manager.join_network()?;
-        let connection = self.connector.connect_to_conductor()?;
-        let player = PlayerSession::join(connection.stream, self.character, schedule)?;
-        let name = player.name;
-        self.start_input(connection.controller, Some(connection.disconnect))?;
-        let result = player.run(|| self.shutdown.requested());
-        if !self.shutdown.forced.load(Ordering::Acquire) {
-            result?;
-        }
-        if self.shutdown.requested() {
-            log::info!("{name} left the session.");
+        while !self.shutdown.requested() {
+            let result = self.join_once(schedule);
+            let Err(error) = self.shutdown.finish_attempt(result) else {
+                return Ok(());
+            };
+            let Some(delay) = self.retry_delay(error.as_ref()) else {
+                return Err(error);
+            };
+            if !self.shutdown.requested() {
+                log::warn!("{error}. Retrying in {delay:?}.");
+                self.shutdown.wait_for_retry(delay);
+            }
         }
         Ok(())
     }
 
-    fn start_input(
-        &mut self,
-        controller: Controller,
-        disconnect: Option<DisconnectCallback>,
-    ) -> std::io::Result<()> {
-        let shutdown = Arc::clone(&self.shutdown);
-        let exit: ExitCallback = Arc::new(move || shutdown.request(disconnect.as_ref()));
-        self.input.start(controller, exit)
+    fn retry_delay(&self, error: &(dyn Error + 'static)) -> Option<Duration> {
+        let delay = self.network_provider.retry_delay()?;
+        let error = error.downcast_ref::<std::io::Error>()?;
+        transient(error).then_some(delay)
     }
+
+    fn join_once(&mut self, schedule: protocol::Schedule) -> Result<()> {
+        self.network_provider.join_network()?;
+        if self.shutdown.requested() {
+            return Ok(());
+        }
+        let connection = self.connector.connect_to_conductor()?;
+        *self.shutdown.disconnect.lock().unwrap() = Some(connection.disconnect);
+        if self.shutdown.requested() {
+            return Ok(());
+        }
+        let player = PlayerSession::join(connection.stream, self.character, schedule)?;
+        let name = player.name;
+        self.start_input(connection.controller)?;
+        let result = player.run(|| self.shutdown.requested());
+        if self.shutdown.requested() {
+            log::info!("{name} left the session.");
+        }
+        result
+    }
+
+    pub(crate) fn exit_callback(&self) -> ExitCallback {
+        let shutdown = Arc::clone(&self.shutdown);
+        Arc::new(move || shutdown.request())
+    }
+
+    fn start_input(&mut self, controller: Controller) -> std::io::Result<()> {
+        // Reconnecting replaces the socket, but the control address stays fixed.
+        if !self.input_started {
+            self.input.start(controller, self.exit_callback())?;
+            self.input_started = true;
+        }
+        Ok(())
+    }
+}
+
+fn transient(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(
+        error.kind(),
+        NotConnected
+            | TimedOut
+            | WouldBlock
+            | NetworkDown
+            | NetworkUnreachable
+            | HostUnreachable
+            | ConnectionRefused
+            | ConnectionReset
+            | ConnectionAborted
+            | BrokenPipe
+            | UnexpectedEof
+            | AddrNotAvailable
+    )
 }
 
 /// Closing one side of the local connection can also fail the other side.

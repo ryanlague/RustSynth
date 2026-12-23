@@ -1,9 +1,8 @@
-use super::{ExitCallback, InputSource, listen_for_shutdown};
+use super::{ExitCallback, InputSource};
 use controller::Controller;
 use nix::sys::termios::{self, LocalFlags, SetArg, SpecialCharacterIndices, Termios};
 use std::{
     io::{self, IsTerminal, Read},
-    sync::Arc,
     thread,
 };
 
@@ -19,7 +18,6 @@ impl InputSource for TerminalInput {
             return Err(io::Error::other("--dev requires a terminal on stdin"));
         }
 
-        listen_for_shutdown(Arc::clone(&exit))?;
         let original = termios::tcgetattr(&stdin)?;
         let mut mode = original.clone();
         // Read individual keys while keeping signals and normal log output enabled.

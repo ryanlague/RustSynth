@@ -1,6 +1,6 @@
 //! The character owns its pitched patches and references a named drum kit.
 use super::*;
-use rust_synth_engine::{
+use engine::{
     instrument_set::{KitFile, PitchedVoice},
     storage::characters::Profile,
 };

@@ -25,12 +25,12 @@ use crate::{
     synth_ui::{NamedSynth, note_name},
 };
 use eframe::egui::{self, Color32};
-pub(crate) use preview::{Preview, PreviewInbox, PreviewMix};
-use rust_synth_engine::{
+use engine::{
     instrument_set::{DrumKit, InstrumentSet},
     instrument_type::TrackRole,
     storage,
 };
+pub(crate) use preview::{Preview, PreviewInbox, PreviewMix};
 const PITCHED_ROLES: [(TrackRole, &str); 3] = [
     (TrackRole::Lead, "Lead"),
     (TrackRole::Chordal, "Chords"),
