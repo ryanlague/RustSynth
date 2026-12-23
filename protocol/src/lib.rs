@@ -4,6 +4,7 @@ mod request;
 pub use request::Request;
 mod schedule;
 pub use schedule::Schedule;
+pub mod session;
 pub mod song_change;
 pub mod transport;
 
@@ -21,7 +22,7 @@ impl<T: Read + Write + Send> Connection for T {}
 pub const LOCAL_PLAYER_ID: u8 = 1;
 
 // The greeting uses one hexadecimal digit for the handshake version.
-pub const HELLO: &[u8; 6] = b"HELOC\n";
+pub const HELLO: &[u8; 6] = b"HELOD\n";
 
 fn send_hello(writer: &mut impl Write, character: u8, schedule: Schedule) -> io::Result<()> {
     writer.write_all(HELLO)?;
@@ -265,27 +266,63 @@ fn send_request(
     for field in fields {
         stream.write_all(field)?;
     }
-    let mut length = [0; 2];
-    stream.read_exact(&mut length)?;
-    let length = u16::from_be_bytes(length);
-    if length != 0 {
-        let mut message = vec![0; usize::from(length)];
-        stream.read_exact(&mut message)?;
-        return Err(String::from_utf8(message)?.into());
+    // A completed write does not tell us whether the conductor applied the command.
+    let message = read_text(stream).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("Request sent, outcome unknown. Could not read conductor reply: {error}"),
+        )
+    })?;
+    if !message.is_empty() {
+        return Err(message.into());
     }
     Ok(())
 }
 
-pub fn reply(writer: &mut impl Write, result: Result<(), Box<dyn Error>>) -> io::Result<()> {
-    let message = result.err().map(|e| e.to_string()).unwrap_or_default();
-    let length = u16::try_from(message.len()).map_err(io::Error::other)?;
+fn read_text(reader: &mut impl Read) -> io::Result<String> {
+    let mut length = [0; 2];
+    reader.read_exact(&mut length)?;
+    let mut bytes = vec![0; usize::from(u16::from_be_bytes(length))];
+    reader.read_exact(&mut bytes)?;
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+pub fn reply_text(writer: &mut impl Write, text: &str) -> io::Result<()> {
+    let Ok(length) = u16::try_from(text.len()) else {
+        return reply(writer, Err("Response exceeds 65535 bytes".into()));
+    };
+    reply(writer, Ok(()))?;
     writer.write_all(&length.to_be_bytes())?;
-    writer.write_all(message.as_bytes())
+    writer.write_all(text.as_bytes())
+}
+
+pub fn reply(writer: &mut impl Write, result: Result<(), Box<dyn Error>>) -> io::Result<()> {
+    let Err(error) = result else {
+        return writer.write_all(&0u16.to_be_bytes());
+    };
+    // A zero length is reserved for success. Always send a valid error frame.
+    let message = error.to_string();
+    let text = match message.len() {
+        0 => "Command failed without an error message",
+        n if n > u16::MAX as usize => "Command failed. Error message exceeds 65535 bytes",
+        _ => &message,
+    };
+    writer.write_all(&(text.len() as u16).to_be_bytes())?;
+    writer.write_all(text.as_bytes())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_commands_never_encode_a_success_reply() {
+        for message in [String::new(), "x".repeat(65536)] {
+            let mut bytes = Vec::new();
+            reply(&mut bytes, Err(message.into())).unwrap();
+            assert!(!read_text(&mut bytes.as_slice()).unwrap().is_empty());
+        }
+    }
 
     #[test]
     fn welcome_reply_keeps_the_existing_wire_format() {

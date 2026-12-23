@@ -53,11 +53,7 @@ impl Category {
         stream: &mut impl super::Connection,
     ) -> Result<Vec<String>, Box<dyn Error>> {
         super::send_request(stream, GREETING, &[&[self as u8]])?;
-        let mut length = [0; 2];
-        stream.read_exact(&mut length)?;
-        let mut bytes = vec![0; usize::from(u16::from_be_bytes(length))];
-        stream.read_exact(&mut bytes)?;
-        let text = String::from_utf8(bytes)?;
+        let text = super::read_text(stream)?;
         if text.is_empty() {
             return Ok(Vec::new());
         }
@@ -97,17 +93,10 @@ pub fn reply(writer: &mut impl Write, result: Result<Vec<String>, String>) -> io
         if !names.iter().all(|n| valid_name(n)) {
             return Err("Invalid library item name".into());
         }
-        let text = names.join("\n");
-        let length =
-            u16::try_from(text.len()).map_err(|_| "Library listing exceeds 65535 bytes")?;
-        Ok((length, text))
+        Ok(names.join("\n"))
     });
     match payload {
-        Ok((length, text)) => {
-            super::reply(writer, Ok(()))?;
-            writer.write_all(&length.to_be_bytes())?;
-            writer.write_all(text.as_bytes())
-        }
+        Ok(text) => super::reply_text(writer, &text),
         Err(error) => super::reply(writer, Err(error.into())),
     }
 }

@@ -80,7 +80,11 @@ impl PlayerSession {
         Ok(Self { stream, id, name })
     }
 
-    pub(crate) fn run(self, leaving: impl Fn() -> bool) -> Result<(), Box<dyn Error>> {
+    pub(crate) fn run(
+        self,
+        leaving: impl Fn() -> bool,
+        on_ready: impl FnOnce(),
+    ) -> Result<(), Box<dyn Error>> {
         let Self {
             mut stream,
             id,
@@ -89,6 +93,7 @@ impl PlayerSession {
         let is_local_player = id == LOCAL_PLAYER_ID;
         let mut song = receive_song(&mut stream, is_local_player)?;
         let player = AudioPlayer::new(name.character.instruments())?;
+        on_ready();
         let mut playback = Playback::Idle;
         let mut pending = None;
         loop {
@@ -146,7 +151,14 @@ impl PlayerSession {
                     }
                     protocol::send_applied(&mut stream, applied)?;
                 }
-                Command::EndSession => return Ok(()),
+                Command::EndSession => {
+                    // Once told to leave, never reconnect just because the reply was lost.
+                    if let Err(error) = protocol::session::acknowledge_end(&mut stream) {
+                        log::warn!("Could not acknowledge session end: {error}");
+                    }
+                    log::info!("{name} received the end of the session.");
+                    return Ok(());
+                }
             }
         }
     }

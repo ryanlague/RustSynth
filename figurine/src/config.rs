@@ -24,3 +24,8 @@ pub const AUDIO_ERROR_INTERVAL: Duration = Duration::from_secs(5);
 pub const CONTROL_TIMEOUT: Duration = Duration::from_millis(250);
 /// Allow slower devices to open their audio driver and prepare a song or part.
 pub const PREPARE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Total time to receive end acknowledgements from all connected players.
+pub const SESSION_END_TIMEOUT: Duration = Duration::from_secs(3);
+/// Default retry window for a stranded hotspot bandmate, in seconds.
+pub const RECOVERY_TIMEOUT_SECS: u64 = 120;

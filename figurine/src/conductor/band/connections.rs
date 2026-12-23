@@ -74,11 +74,47 @@ impl Band {
             .any(|p| p.id == protocol::LOCAL_PLAYER_ID)
     }
 
-    pub(in crate::conductor) fn end_session(&mut self) {
-        for player in &mut self.players {
-            if let Err(error) = player.end_session() {
-                log::warn!("{} disconnected during shutdown: {error}", player.name);
+    pub(in crate::conductor) fn remove_player(&mut self, id: u8) -> Result<()> {
+        if id == protocol::LOCAL_PLAYER_ID {
+            return Err("The local player must stay. Use end-session to finish.".into());
+        }
+        let player = self
+            .players
+            .iter_mut()
+            .find(|player| player.id == id)
+            .ok_or_else(|| format!("No connected player with ID {id}"))?;
+        if !player.request_leave() {
+            return Err(format!("{} is already leaving", player.name).into());
+        }
+        Ok(())
+    }
+
+    pub(in crate::conductor) fn end_session(&mut self) -> Result<()> {
+        // Notify everyone before waiting. A silent player cannot delay the others.
+        let deadline = std::time::Instant::now() + crate::config::SESSION_END_TIMEOUT;
+        let mut missing = Vec::new();
+        self.players.retain_mut(|player| {
+            if let Err(error) = player.send_end(deadline) {
+                log::warn!("Could not notify {}: {error}", player.name);
+                missing.push(player.name.to_string());
+                return false;
+            }
+            true
+        });
+        for mut player in self.players.drain(..) {
+            if let Err(error) = player.confirm_end() {
+                log::warn!("Missing end acknowledgement from {}: {error}", player.name);
+                missing.push(player.name.to_string());
             }
         }
+        if !missing.is_empty() {
+            return Err(format!(
+                "Session ending without confirmation from {}",
+                missing.join(", ")
+            )
+            .into());
+        }
+        log::info!("All connected players acknowledged session end.");
+        Ok(())
     }
 }

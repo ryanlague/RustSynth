@@ -23,6 +23,15 @@ struct Timing {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Show the current song, playback, network and player IDs.
+    Status,
+    /// End playback and release the session network on all connected figurines.
+    EndSession,
+    /// Schedule a bandmate's departure using its ID from status.
+    RemovePlayer {
+        #[arg(long, value_parser = clap::value_parser!(u8).range(2..))]
+        id: u8,
+    },
     /// List songs, characters, sounds, drum-kits, bands or mixers on the conductor.
     List { category: Category },
     /// Start or resume as soon as synchronized, since the beat is held.
@@ -53,10 +62,34 @@ enum Command {
     },
 }
 
-fn main() -> Result<()> {
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Controller: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
     let args = Args::parse();
     let controller = Controller::new(args.address);
     match args.command {
+        Command::Status => {
+            println!("{}", controller.status()?);
+            return Ok(());
+        }
+        Command::EndSession => {
+            controller.end_session()?;
+            println!("All connected players acknowledged the end of the session.");
+            return Ok(());
+        }
+        Command::RemovePlayer { id } => {
+            controller.remove_player(id)?;
+            println!("Departure requested for player {id}.");
+            return Ok(());
+        }
         Command::List { category } => {
             let names = controller.list(category)?;
             println!("Available {} ({})", category.name(), names.len());
@@ -81,6 +114,15 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn removal_requires_a_remote_player_id() {
+        for id in ["0", "1", "256"] {
+            assert!(Args::try_parse_from(["controller", "remove-player", "--id", id]).is_err());
+        }
+        let args = Args::try_parse_from(["controller", "remove-player", "--id", "2"]).unwrap();
+        assert!(matches!(args.command, Command::RemovePlayer { id: 2 }));
+    }
+
     #[test]
     fn omitted_schedule_leaves_the_default_to_the_controller() {
         let parse = |command| {

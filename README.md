@@ -398,6 +398,32 @@ For a Pi on your LAN, add `--address 0.0.0.0:9000` to the conductor command
 on the Pi. From your laptop, use the Pi's LAN address, for example
 `cargo run -p controller -- --address 192.168.1.86:9000 play`.
 
+### Manage a session
+
+Update the conductor and every player together. The player handshake now
+requires an acknowledgement on departure. Only expose the listener on a
+trusted network. Anyone who can reach it can issue these commands.
+
+```sh
+cargo run -p controller -- status
+cargo run -p controller -- remove-player --id 2
+cargo run -p controller -- end-session
+```
+
+Use `status` to find the current player ID, including for duplicate characters.
+It shows the song, playback state, tempo, network, and connected players.
+During a handoff it labels the target state. IDs can be reused after departure.
+Player 1 runs on the conductor and cannot be removed. A removal request uses
+the bandmate’s exit schedule and redistributes its parts. Run `status` again
+to confirm departure.
+
+`stop` rewinds and keeps the band together. `end-session` immediately ends
+the figurine processes and requests network cleanup. It leaves the Pis
+powered on. See the [hotspot instructions](docs/figurine-wifi.md) for remote
+commands and recovery timeouts.
+
+### Browse the conductor library
+
 To browse the running conductor’s library from your laptop, use one of these commands.
 The conductor can be stopped, paused or playing as long as its process is running.
 

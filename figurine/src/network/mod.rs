@@ -45,6 +45,9 @@ pub(crate) type ConductorStream = Box<dyn ConductorIo>;
 
 /// Deadlines span a whole exchange, including fragmented replies.
 pub(crate) trait ConductorIo: protocol::Connection {
+    fn peer_ip(&self) -> Option<std::net::IpAddr> {
+        None
+    }
     fn set_deadline(&mut self, deadline: Instant);
     /// Check for a complete reply without consuming any of its bytes.
     fn has_reply(&mut self, bytes: usize) -> io::Result<bool>;

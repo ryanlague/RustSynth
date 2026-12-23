@@ -1,0 +1,65 @@
+//! Read-only snapshot of the conductor's session and connected players.
+use super::{Conductor, Membership, playback::Playback};
+use std::fmt::Write;
+
+impl Conductor {
+    pub(super) fn status(&self) -> String {
+        let playback = match self.playback {
+            Playback::Stopped => "Stopped",
+            Playback::Paused { .. } => "Paused",
+            Playback::Running { .. } => "Playing",
+        };
+        // A scheduled change updates the conductor's target before audio confirms it.
+        let target = if self.scheduled_handoff.is_some() {
+            " (handoff pending, showing target)"
+        } else {
+            ""
+        };
+        let mut text = format!(
+            "Song: {}\nPlayback: {playback}{target}\nTempo: {}%\nNetwork: {} ({})\n",
+            self.song.name,
+            self.song.tempo.percent(),
+            self.network,
+            self.listener
+        );
+        if let Some((next, schedule)) = &self.next_song {
+            writeln!(text, "Queued: {} ({schedule})", next.name).unwrap();
+        }
+        writeln!(
+            text,
+            "\n{:<3} {:<18} {:<10} {:<16} State",
+            "ID", "Player", "Role", "Address"
+        )
+        .unwrap();
+        for player in &self.band.players {
+            let local = player.id == protocol::LOCAL_PLAYER_ID;
+            let (role, address) = if local {
+                ("Conductor", "local".to_owned())
+            } else {
+                (
+                    "Bandmate",
+                    player
+                        .peer_ip()
+                        .map_or_else(|| "-".into(), |ip| ip.to_string()),
+                )
+            };
+            let state = match player.membership {
+                _ if player.leave_requested => "Leaving",
+                Membership::Leaving => "Leaving",
+                Membership::Waiting => "Waiting",
+                Membership::Playing if !self.playback.is_running() => "Ready",
+                Membership::Playing if self.band.active_ids.contains(&player.id) => "Playing",
+                Membership::Playing => "Joining",
+            };
+            writeln!(
+                text,
+                "{:<3} {:<18} {role:<10} {address:<16} {state}",
+                player.id,
+                player.name.to_string()
+            )
+            .unwrap();
+        }
+        text.pop();
+        text
+    }
+}

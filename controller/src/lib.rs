@@ -65,6 +65,18 @@ impl Controller {
         category.request(&mut stream)
     }
 
+    pub fn status(&self) -> Result<String> {
+        protocol::session::status(&mut (self.connect)()?)
+    }
+
+    pub fn end_session(&self) -> Result<()> {
+        protocol::session::end_session(&mut (self.connect)()?)
+    }
+
+    pub fn remove_player(&self, id: u8) -> Result<()> {
+        protocol::session::remove_player(&mut (self.connect)()?, id)
+    }
+
     pub fn play(&self) -> Result<()> {
         self.send(Action::Play)
     }

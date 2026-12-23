@@ -19,7 +19,7 @@ impl crate::network::Listener for NoListener {
 }
 
 fn playing() -> Conductor {
-    let mut conductor = Conductor::new(Box::new(NoListener), "hey_jude").unwrap();
+    let mut conductor = Conductor::new(Box::new(NoListener), "hey_jude", "existing").unwrap();
     conductor.playback = Playback::running(0, 0);
     conductor
 }
@@ -32,10 +32,12 @@ fn pause_and_toggle_keep_the_scheduled_position_but_stop_rewinds() {
         conductor.handle_action(action, Schedule::NextBeat).unwrap();
         let deadline = conductor.scheduled_handoff.unwrap().time_us;
         let position = clock.position_at(deadline, &conductor.song);
-        let Playback::Held { offset_us } = conductor.playback else {
-            panic!("Expected playback to be held after {action:?}");
-        };
-        assert_eq!(offset_us, if action == Action::Stop { 0 } else { position });
+        match action {
+            Action::Stop => assert!(matches!(conductor.playback, Playback::Stopped)),
+            _ => assert!(
+                matches!(conductor.playback, Playback::Paused { offset_us } if offset_us == position)
+            ),
+        }
     }
 }
 
@@ -46,7 +48,7 @@ fn queued_song_preserves_pending_pause() {
         .unwrap();
     let deadline = c.scheduled_handoff.as_ref().unwrap().time_us;
     assert_eq!(deadline % c.song.loop_length_us(), 0);
-    assert!(matches!(c.playback, Playback::Held { offset_us: 0 }));
+    assert!(matches!(c.playback, Playback::Paused { offset_us: 0 }));
     c.handle_action(Action::NextSong, Schedule::NextNote)
         .unwrap();
     assert_eq!(c.scheduled_handoff.as_ref().unwrap().time_us, deadline);
@@ -148,7 +150,7 @@ fn slower_clock_preserves_position_and_schedules_the_next_prelude_note() {
 #[test]
 fn paused_departure_releases_the_player_id_without_an_audio_confirmation() {
     let mut c = playing();
-    c.playback = Playback::Held { offset_us: 0 };
+    c.playback = Playback::Stopped;
     for _ in 0..2 {
         let mut bytes = protocol::HELLO.to_vec();
         bytes.extend([2, b'N']);
@@ -159,7 +161,9 @@ fn paused_departure_releases_the_player_id_without_an_audio_confirmation() {
     for player in &mut c.band.players {
         player.membership = Membership::Playing;
     }
-    c.band.players[1].leave_requested = true;
+    c.band.remove_player(2).unwrap();
+    let duplicate = c.band.remove_player(2).unwrap_err();
+    assert!(duplicate.to_string().contains("already leaving"));
     c.band.finish_departures(false);
     assert_eq!(c.band.active_ids, vec![1]);
     assert_eq!(c.band.players.len(), 1);
@@ -214,6 +218,7 @@ fn bandmate_controls_both_boundaries_and_dropped_connections_redistribute() {
                         protocol::send_applied(&mut client, true).unwrap()
                     }
                     Command::EndSession => {
+                        protocol::session::acknowledge_end(&mut client).unwrap();
                         assert_eq!(held, id == 2);
                         return;
                     }
@@ -273,7 +278,7 @@ fn connect_players(
         .listen_for_connections()
         .unwrap();
     let address = endpoint.listener.to_string().parse().unwrap();
-    let mut conductor = Conductor::new(endpoint.listener, "hey_jude").unwrap();
+    let mut conductor = Conductor::new(endpoint.listener, "hey_jude", "existing").unwrap();
     let workers = (0..count)
         .map(|_| {
             thread::spawn(move || {
@@ -305,7 +310,10 @@ fn connect_players(
                             polls_remaining -= 1;
                             protocol::send_applied(&mut client, polls_remaining == 0).unwrap()
                         }
-                        Command::EndSession => return assignments,
+                        Command::EndSession => {
+                            protocol::session::acknowledge_end(&mut client).unwrap();
+                            return assignments;
+                        }
                         Command::ReplaceSong => panic!("Unexpected song change"),
                     }
                 }
@@ -330,7 +338,7 @@ fn disconnect_during_sync_is_repaired_before_play() {
         .unwrap();
     assert_eq!(conductor.scheduled_handoff.unwrap().player_ids, [1]);
     assert!(!conductor.band.needs_assignment);
-    conductor.band.end_session();
+    conductor.band.end_session().unwrap();
     let parts: Vec<_> = workers
         .into_iter()
         .map(|worker| worker.join().unwrap())
@@ -360,7 +368,7 @@ fn concurrent_players_reuse_prepared_parts_and_keep_them_after_pause() {
         }
         assert_eq!(conductor.band.active_ids.len(), 3);
     }
-    conductor.band.end_session();
+    conductor.band.end_session().unwrap();
     for worker in workers {
         let parts = worker.join().unwrap();
         assert_eq!(parts.len(), 2, "prepare once initially and once on resume");
@@ -382,4 +390,22 @@ fn next_note_ignores_parts_excluded_by_solo() {
         song.handoff(Schedule::NextNote, 0, 0),
         (song.offset_us(2.0), 2.0)
     );
+}
+
+#[test]
+fn status_distinguishes_pause_at_loop_start_from_stop() {
+    let mut c = playing();
+    c.handle_action(Action::Pause, Schedule::LoopBoundary)
+        .unwrap();
+    c.scheduled_handoff.as_mut().unwrap().time_us = 0;
+    c.confirm_handoff().unwrap();
+    assert!(c.status().contains("Playback: Paused"));
+    c.handle_action(
+        Action::Tempo(TempoPercent::new(80).unwrap()),
+        Schedule::Immediate,
+    )
+    .unwrap();
+    assert!(c.status().contains("Playback: Paused"));
+    c.handle_action(Action::Stop, Schedule::Immediate).unwrap();
+    assert!(c.status().contains("Playback: Stopped"));
 }

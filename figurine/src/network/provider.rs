@@ -1,6 +1,9 @@
 use std::{io, time::Duration};
 
 pub(crate) trait NetworkProvider {
+    fn name(&self) -> &'static str {
+        "existing"
+    }
     /// Only managed networks retry interrupted bandmate connections.
     fn retry_delay(&self) -> Option<Duration> {
         None

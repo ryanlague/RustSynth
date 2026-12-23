@@ -9,7 +9,8 @@ use crate::config::{HANDOFF_TIMEOUT_US, SCHEDULE_LEAD_US};
 
 #[derive(Clone, Copy)]
 pub(super) enum Playback {
-    Held {
+    Stopped,
+    Paused {
         offset_us: u64,
     },
     Running {
@@ -24,7 +25,8 @@ impl Playback {
     // Anchor the clock to an actual deadline and a position within the loop.
     fn position_at(self, time_us: u64, song: &SessionSong) -> u64 {
         match self {
-            Self::Held { offset_us } => offset_us,
+            Self::Stopped => 0,
+            Self::Paused { offset_us } => offset_us,
             Self::Running {
                 start_us,
                 offset_us,
@@ -34,11 +36,11 @@ impl Playback {
     }
 
     fn deadline(self, song: &SessionSong, earliest: u64, schedule: Schedule) -> (u64, f64) {
-        match self {
-            Self::Held { offset_us } => (earliest, song.beat_at(offset_us)),
-            Self::Running { .. } => {
-                song.handoff(schedule, earliest, self.position_at(earliest, song))
-            }
+        let position = self.position_at(earliest, song);
+        if self.is_running() {
+            song.handoff(schedule, earliest, position)
+        } else {
+            (earliest, song.beat_at(position))
         }
     }
 
@@ -71,7 +73,7 @@ pub(super) struct Handoff {
 
 impl Conductor {
     pub(super) fn handle_action(&mut self, action: Action, schedule: Schedule) -> Result<()> {
-        match (action, self.playback) {
+        match (action, self.playback.is_running()) {
             (Action::NextSong | Action::PreviousSong, _) => {
                 let name =
                     engine::storage::songs::adjacent(&self.song.name, action == Action::NextSong)?;
@@ -81,17 +83,15 @@ impl Conductor {
                 Err("A playback handoff is pending. Try again after it completes.".into())
             }
             (Action::Tempo(percent), _) => self.set_tempo(percent, schedule),
-            (Action::Play, Playback::Running { .. }) => Err("Playback is already running".into()),
-            (Action::Pause, Playback::Held { .. }) => {
-                Err("Playback is already paused or stopped".into())
-            }
-            (Action::Stop, Playback::Held { .. }) => {
-                self.playback = Playback::Held { offset_us: 0 };
+            (Action::Play, true) => Err("Playback is already running".into()),
+            (Action::Pause, false) => Err("Playback is already paused or stopped".into()),
+            (Action::Stop, false) => {
+                self.playback = Playback::Stopped;
                 log::info!("Playback stopped at beat 0.");
                 Ok(())
             }
-            (Action::Play | Action::Toggle, Playback::Held { .. }) => self.resume(),
-            (Action::Pause | Action::Toggle | Action::Stop, Playback::Running { .. }) => {
+            (Action::Play | Action::Toggle, false) => self.resume(),
+            (Action::Pause | Action::Toggle | Action::Stop, true) => {
                 self.schedule_hold(action, schedule)
             }
         }
@@ -107,17 +107,19 @@ impl Conductor {
         let earliest = self.sync_deadline()?;
         let (time, beat) = self.playback.deadline(&self.song, earliest, schedule);
         let player_ids = self.band.schedule(time, None)?;
-        let (offset_us, notice) = if action == Action::Stop {
+        let (playback, notice) = if action == Action::Stop {
             log::info!("Stop scheduled ({schedule}) at beat {beat:.3}.");
-            (0, "Playback stopped at beat 0.".into())
+            (Playback::Stopped, "Playback stopped at beat 0.".into())
         } else {
             log::info!("Pause scheduled ({schedule}) at beat {beat:.3}.");
             (
-                self.playback.position_at(time, &self.song),
+                Playback::Paused {
+                    offset_us: self.playback.position_at(time, &self.song),
+                },
                 format!("Playback paused at beat {beat:.3}."),
             )
         };
-        self.playback = Playback::Held { offset_us };
+        self.playback = playback;
         self.scheduled_handoff = Some(Handoff {
             notice: Some(notice),
             time_us: time,
@@ -130,18 +132,22 @@ impl Conductor {
         if self.song.tempo.percent() == percent.value() {
             return Ok(());
         }
-        if let Playback::Held { offset_us } = self.playback {
-            let beat = self.song.beat_at(offset_us);
-            self.song.tempo.set_percent(percent.value());
-            self.playback = Playback::Held {
+        let paused_beat = match self.playback {
+            Playback::Running { .. } => {
+                self.band.prepare_current_parts(&self.song)?;
+                return self.schedule_playback(schedule, Change::Tempo(percent));
+            }
+            Playback::Paused { offset_us } => Some(self.song.beat_at(offset_us)),
+            Playback::Stopped => None,
+        };
+        self.song.tempo.set_percent(percent.value());
+        if let Some(beat) = paused_beat {
+            self.playback = Playback::Paused {
                 offset_us: self.song.offset_us(beat),
             };
-            log::info!("Tempo set to {}%.", percent.value());
-            return Ok(());
         }
-
-        self.band.prepare_current_parts(&self.song)?;
-        self.schedule_playback(schedule, Change::Tempo(percent))
+        log::info!("Tempo set to {}%.", percent.value());
+        Ok(())
     }
 
     fn sync_deadline(&mut self) -> Result<u64> {

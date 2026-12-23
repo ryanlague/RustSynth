@@ -155,6 +155,10 @@ impl LinuxWifi {
 }
 
 impl NetworkProvider for LinuxWifi {
+    fn name(&self) -> &'static str {
+        "hotspot"
+    }
+
     fn init_network(&mut self) -> Result<()> {
         let profile = self.activate(Mode::AccessPoint)?;
         self.watch_hotspot(profile)

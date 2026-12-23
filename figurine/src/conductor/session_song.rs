@@ -80,7 +80,7 @@ impl Conductor {
                 },
             )?;
         } else {
-            self.playback = Playback::Held { offset_us: 0 };
+            self.playback = Playback::Stopped;
             log::info!("Song selected: {}.", self.song.name);
         }
         Ok(())

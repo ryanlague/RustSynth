@@ -16,6 +16,9 @@ A phone acting only as a remote can implement just this section.
 
 | Request | Bytes |
 | --- | --- |
+| Session status | `STAT1\n` |
+| Remove bandmate | `DROP1\n` followed by a one-byte player ID (2–255) |
+| End session | `ENDS1\n` |
 | List library | `LIST1\n` followed by a category tag |
 | Playback | `PLAY1\n` followed by one tag below |
 | Change song | `SONG1\n`, one unsigned byte for the UTF-8 byte count, then the song ID |
@@ -42,10 +45,17 @@ read a u16 payload byte count and then that many UTF-8 bytes. The names
 are separated by LF with no trailing LF. Zero payload bytes means an empty
 list. An error has no payload. Listing leaves the session unchanged.
 
+Status returns a u16 byte length and UTF-8 display text after a zero error
+length. Removal accepts a departure request for the current player ID.
+The player uses its existing musical schedule. Session end bypasses scheduling.
+The conductor sends `E` to all players, waits up to three seconds in total,
+then replies with success or names any missing acknowledgements. It ends
+the session in either case. These controls require a trusted network.
+
 ## Join as a player
 
-1. Send `HELOC
-` followed by the one-byte character ID and one schedule byte\n   for joining and leaving (default `N`). The current
+1. Send `HELOD\n` followed by the one-byte character ID and one schedule byte
+   for joining and leaving (default `N`). The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
    7 Oriole, 8 Thrush and 9 Linnet. Each file in `data/characters/` assigns a
    unique ID from 1 through 255. Keep the same character, sound and drum kit
@@ -65,7 +75,7 @@ list. An error has no payload. Listing leaves the session unchanged.
 | `P` | u64 deadline, zero-based beat as IEEE 754 f64, then u8 tempo percentage | Schedule the prepared part, no immediate reply |
 | `H` | u64 deadline | Schedule silence, no immediate reply |
 | `C` | None | One byte, 1 if audio has applied the latest handoff, otherwise 0 |
-| `E` | None | End the session and close the stream |
+| `E` | None | Send `ENDED\n` after any in-flight replies, then close without reconnecting |
 
 Keep responding after requesting departure. The conductor sends `H` to
 silence a playing bandmate at its handoff, then `E` after confirmation.

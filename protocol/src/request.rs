@@ -4,6 +4,9 @@ use std::io::{self, Read};
 
 #[derive(Debug)]
 pub enum Request {
+    Status,
+    EndSession,
+    RemovePlayer(u8),
     Join(u8, Schedule),
     List(catalog::Category),
     Song(String, Schedule),
@@ -18,6 +21,13 @@ impl Request {
         let mut greeting = [0; HELLO.len()];
         reader.read_exact(&mut greeting)?;
         match &greeting {
+            crate::session::STATUS => Ok(Self::Status),
+            crate::session::END => Ok(Self::EndSession),
+            crate::session::REMOVE => {
+                let mut id = [0];
+                reader.read_exact(&mut id)?;
+                Ok(Self::RemovePlayer(id[0]))
+            }
             HELLO => receive_hello(reader).map(|(id, schedule)| Self::Join(id, schedule)),
             catalog::GREETING => catalog::Category::read(reader).map(Self::List),
             song_change::GREETING | song_change::SCHEDULED_GREETING => {

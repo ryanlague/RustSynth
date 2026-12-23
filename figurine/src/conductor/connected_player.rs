@@ -132,15 +132,24 @@ impl ConnectedPlayer {
     fn receive_clock(&mut self) -> io::Result<u64> {
         self.heartbeat_pending = false;
         let (time, leaving) = protocol::read_clock(&mut self.stream)?;
-        if leaving && self.id != protocol::LOCAL_PLAYER_ID && !self.leave_requested {
-            log::info!(
-                "{} requested to leave ({}).",
-                self.name,
-                self.schedule_preference
-            );
-            self.leave_requested = true;
+        if leaving && self.id != protocol::LOCAL_PLAYER_ID {
+            self.request_leave();
         }
         Ok(time)
+    }
+
+    /// Repeated heartbeat flags and controller requests share a single departure.
+    pub fn request_leave(&mut self) -> bool {
+        if self.leave_requested || self.membership == Membership::Leaving {
+            return false;
+        }
+        self.leave_requested = true;
+        log::info!(
+            "Departure requested for {} ({}).",
+            self.name,
+            self.schedule_preference
+        );
+        true
     }
 
     pub fn sync_clock(&mut self, epoch: Instant) -> io::Result<()> {
@@ -211,8 +220,59 @@ impl ConnectedPlayer {
         Ok(applied)
     }
 
-    pub fn end_session(&mut self) -> io::Result<()> {
-        self.stream.set_deadline(Instant::now() + CONTROL_TIMEOUT);
+    pub fn peer_ip(&self) -> Option<std::net::IpAddr> {
+        self.stream.peer_ip()
+    }
+
+    pub fn send_end(&mut self, deadline: Instant) -> io::Result<()> {
+        self.stream.set_deadline(deadline);
         Command::EndSession.write(&mut self.stream)
+    }
+
+    pub fn confirm_end(&mut self) -> io::Result<()> {
+        // Ordered replies already in flight precede the final acknowledgement.
+        if self.heartbeat_pending {
+            self.receive_clock()?;
+        } else if self.assignment == AssignmentState::AwaitingReply {
+            protocol::read_applied(&mut self.stream)?;
+        }
+        protocol::session::expect_end(&mut self.stream)
+    }
+
+    pub fn end_session(&mut self) -> io::Result<()> {
+        self.send_end(Instant::now() + CONTROL_TIMEOUT)?;
+        self.confirm_end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::{FigurineConnector, TcpConnector};
+
+    #[test]
+    fn final_ack_follows_an_outstanding_clock_or_assignment_reply() {
+        let connector = TcpConnector::new("127.0.0.1:0".parse().unwrap());
+        for clock in [true, false] {
+            let (mut client, server) = connector.connect_local_player().unwrap();
+            let mut player = ConnectedPlayer::welcome(
+                server,
+                2,
+                2,
+                protocol::Schedule::NextNote,
+                std::iter::empty(),
+            )
+            .unwrap();
+            if clock {
+                player.heartbeat_pending = true;
+                protocol::send_clock(&mut client, 123, false).unwrap();
+            } else {
+                player.assignment = AssignmentState::AwaitingReply;
+                protocol::send_applied(&mut client, false).unwrap();
+            }
+            player.send_end(Instant::now() + CONTROL_TIMEOUT).unwrap();
+            protocol::session::acknowledge_end(&mut client).unwrap();
+            player.confirm_end().unwrap();
+        }
     }
 }

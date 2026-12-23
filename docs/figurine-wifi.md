@@ -103,7 +103,36 @@ members. Run one hotspot-mode process per Wi-Fi interface.
    stop the conductor and verify the previous connections using
    `nmcli device status`. Remove the timeout for ordinary use.
 
+## Manage the band from a laptop
+
+Run `cargo build -p controller` before switching networks. Join the hotspot on your
+laptop, then use the conductor address from the repository root.
+
+```sh
+target/debug/controller --address 192.168.50.1:9000 status
+target/debug/controller --address 192.168.50.1:9000 remove-player --id 2
+target/debug/controller --address 192.168.50.1:9000 end-session
+```
+
+The examples are independent. Use a current ID from `status` for removal.
+Only use these commands on a trusted network. They do not require SSH or
+authenticate the controller. On session end the conductor sends all players
+the exit command and waits up to three seconds in total for acknowledgements.
+The reply confirms receipt only. Cleanup can still fail, and your laptop
+may lose the hotspot before receiving the reply. If the controller reports
+“outcome unknown”, check connectivity before repeating a command. Rejoin the original Wi-Fi
+and verify SSH access. A device that never heard the exit command uses its
+own recovery timer once it detects the lost connection.
+
 ## Recovery behavior
+
+Hotspot bandmates retry for 120 seconds by default at startup and after
+losing a session. Set `--recovery-timeout-secs 300` on a hotspot bandmate
+for a five-minute window. On expiry it exits with an error and attempts
+to restore the original network. A running Wi-Fi or TCP operation can
+finish after this window. Time already spent playing does not count.
+The conductor keeps hosting until its session ends.
+
 
 A bandmate checks for the exact SSID every three seconds while waiting.
 It retries temporary TCP failures at the same interval. After joining,

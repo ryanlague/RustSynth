@@ -417,3 +417,24 @@ fn a_malformed_device_state_reports_an_error_instead_of_retrying_forever() {
     );
     wifi.disconnect().unwrap();
 }
+
+#[test]
+fn stranded_bandmate_exits_and_restores_the_previous_connection() {
+    use crate::{figurine::Figurine, input::RemoteOnly, network::TcpConnector, role::Role};
+    let (wifi, radio) = simulated("previous");
+    radio.lock().unwrap().fail_activation = true;
+    let figurine = Figurine::new(
+        "Wren".parse().unwrap(),
+        Box::new(wifi),
+        Box::new(TcpConnector::new(controller::DEFAULT_CONDUCTOR)),
+        Box::new(RemoteOnly),
+    )
+    .with_recovery_timeout(Duration::from_millis(10));
+    let error = figurine
+        .run(Role::Bandmate {
+            schedule: protocol::Schedule::NextNote,
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("recovery timed out"));
+    assert_eq!(radio.lock().unwrap().active, "previous");
+}

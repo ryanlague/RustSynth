@@ -13,13 +13,17 @@ impl Conductor {
             .contact_players("heartbeat", |player| player.heartbeat(due))
     }
 
-    pub(super) fn accept_pending_connection(&mut self) -> Result<()> {
-        if let Some((request, stream)) = self.listener.try_accept()?
-            && let Err(error) = self.handle_request(request, stream)
-        {
-            log::warn!("Connection failed: {error}");
+    pub(super) fn accept_pending_connection(&mut self) -> Result<Option<ConductorStream>> {
+        let Some((request, stream)) = self.listener.try_accept()? else {
+            return Ok(None);
+        };
+        match self.handle_request(request, stream) {
+            Ok(shutdown) => Ok(shutdown),
+            Err(error) => {
+                log::warn!("Connection failed: {error}");
+                Ok(None)
+            }
         }
-        Ok(())
     }
 
     pub(super) fn accept_connection(&mut self, mut stream: ConductorStream) -> Result<()> {
@@ -34,19 +38,29 @@ impl Conductor {
         &mut self,
         request: protocol::Request,
         mut stream: ConductorStream,
-    ) -> Result<()> {
+    ) -> Result<Option<ConductorStream>> {
         use protocol::Request;
         let result = match request {
             Request::Join(character, schedule) => {
-                return self.welcome_bandmate(stream, character, schedule);
+                self.welcome_bandmate(stream, character, schedule)?;
+                return Ok(None);
             }
-            Request::List(category) => return super::catalog::respond(stream, category),
+            Request::List(category) => {
+                super::catalog::respond(stream, category)?;
+                return Ok(None);
+            }
+            Request::EndSession => return Ok(Some(stream)),
+            Request::Status => {
+                protocol::reply_text(&mut stream, &self.status())?;
+                return Ok(None);
+            }
+            Request::RemovePlayer(id) => self.band.remove_player(id),
             Request::Song(name, schedule) => self.queue_song(&name, schedule),
             Request::Transport(action, schedule) => self.handle_action(action, schedule),
         };
         stream.set_deadline(Instant::now() + crate::config::CONTROL_TIMEOUT);
         protocol::reply(&mut stream, result)?;
-        Ok(())
+        Ok(None)
     }
 
     fn welcome_bandmate(

@@ -15,7 +15,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -76,6 +76,7 @@ pub(crate) struct Figurine {
     connector: Box<dyn FigurineConnector>,
     input: Box<dyn InputSource>,
     input_started: bool,
+    recovery_timeout: Duration,
     shutdown: Arc<Shutdown>,
 }
 
@@ -92,8 +93,14 @@ impl Figurine {
             connector,
             input,
             input_started: false,
+            recovery_timeout: Duration::from_secs(crate::config::RECOVERY_TIMEOUT_SECS),
             shutdown: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_recovery_timeout(mut self, timeout: Duration) -> Self {
+        self.recovery_timeout = timeout;
+        self
     }
 
     pub(crate) fn run(mut self, role: Role) -> Result<()> {
@@ -121,7 +128,7 @@ impl Figurine {
             return Ok(());
         }
         let endpoint = self.connector.listen_for_connections()?;
-        let conductor = Conductor::new(endpoint.listener, song)?;
+        let conductor = Conductor::new(endpoint.listener, song, self.network_provider.name())?;
         self.start_input(endpoint.controller)?;
 
         // Establish player 1 before accepting bandmates on the public listener.
@@ -136,7 +143,7 @@ impl Figurine {
                     protocol::Schedule::DEFAULT_MEMBERSHIP,
                 )
                 .map_err(|e| e.to_string())?;
-                player.run(|| false).map_err(|e| e.to_string())
+                player.run(|| false, || {}).map_err(|e| e.to_string())
             })?;
 
         let result = conductor.host(conductor_stream, || self.shutdown.requested());
@@ -147,17 +154,31 @@ impl Figurine {
     }
 
     fn join(&mut self, schedule: protocol::Schedule) -> Result<()> {
+        let mut recovering_since = Instant::now();
         while !self.shutdown.requested() {
-            let result = self.join_once(schedule);
+            let result = self.join_once(schedule, &mut recovering_since);
             let Err(error) = self.shutdown.finish_attempt(result) else {
                 return Ok(());
             };
             let Some(delay) = self.retry_delay(error.as_ref()) else {
                 return Err(error);
             };
+            if self.shutdown.requested() {
+                break;
+            }
+            let remaining = self
+                .recovery_timeout
+                .saturating_sub(recovering_since.elapsed());
+            let wait = delay.min(remaining);
+            if wait < remaining {
+                log::warn!("{error}. Retrying in {wait:?}.");
+            } else {
+                log::warn!("{error}. Recovery window closes in {wait:?}.");
+            }
+            self.shutdown.wait_for_retry(wait);
             if !self.shutdown.requested() {
-                log::warn!("{error}. Retrying in {delay:?}.");
-                self.shutdown.wait_for_retry(delay);
+                self.check_recovery_window(recovering_since)
+                    .map_err(|timeout| format!("{timeout}. Last error: {error}"))?;
             }
         }
         Ok(())
@@ -169,20 +190,45 @@ impl Figurine {
         transient(error).then_some(delay)
     }
 
-    fn join_once(&mut self, schedule: protocol::Schedule) -> Result<()> {
+    // An in-flight operation can outlast the window. Don't start another one.
+    fn check_recovery_window(&self, started: Instant) -> Result<()> {
+        if self.network_provider.retry_delay().is_some()
+            && started.elapsed() >= self.recovery_timeout
+        {
+            return Err(format!(
+                "Bandmate recovery timed out after {:?}",
+                self.recovery_timeout
+            )
+            .into());
+        }
+        Ok(())
+    }
+
+    fn join_once(
+        &mut self,
+        schedule: protocol::Schedule,
+        recovering_since: &mut Instant,
+    ) -> Result<()> {
         self.network_provider.join_network()?;
         if self.shutdown.requested() {
             return Ok(());
         }
+        self.check_recovery_window(*recovering_since)?;
         let connection = self.connector.connect_to_conductor()?;
         *self.shutdown.disconnect.lock().unwrap() = Some(connection.disconnect);
         if self.shutdown.requested() {
             return Ok(());
         }
+        self.check_recovery_window(*recovering_since)?;
         let player = PlayerSession::join(connection.stream, self.character, schedule)?;
         let name = player.name;
         self.start_input(connection.controller)?;
-        let result = player.run(|| self.shutdown.requested());
+        // A handshake followed by a truncated song is still a failed attempt.
+        let mut ready = false;
+        let result = player.run(|| self.shutdown.requested(), || ready = true);
+        if ready {
+            *recovering_since = Instant::now();
+        }
         if self.shutdown.requested() {
             log::info!("{name} left the session.");
         }

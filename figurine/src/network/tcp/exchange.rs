@@ -35,6 +35,10 @@ impl Exchange {
 }
 
 impl ConductorIo for Exchange {
+    fn peer_ip(&self) -> Option<std::net::IpAddr> {
+        self.stream.peer_addr().ok().map(|addr| addr.ip())
+    }
+
     fn set_deadline(&mut self, deadline: Instant) {
         self.deadline = deadline;
     }

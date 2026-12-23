@@ -90,7 +90,7 @@ fn bandmate_uses_injected_connector_and_reports_bad_welcome() {
         })
         .unwrap_err();
     assert_eq!(error.to_string(), "Invalid player identity");
-    assert_eq!(*sent.lock().unwrap(), b"HELOC\n\x02N");
+    assert_eq!(*sent.lock().unwrap(), b"HELOD\n\x02N");
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn player_and_buttons_work_over_fragmented_non_tcp_streams() {
     link.controller.change_song("dammit").unwrap();
     assert_eq!(
         *connector.sent.lock().unwrap(),
-        b"HELOC\n\x02BPLAY1\nTSONG1\n\x06dammit"
+        b"HELOD\n\x02BPLAY1\nTSONG1\n\x06dammit"
     );
 }
 
@@ -155,36 +155,60 @@ fn injected_buttons_can_play_and_repeated_exit_disconnects_only_once() {
             disconnects.load(Ordering::Relaxed),
             usize::from(presses > 1)
         );
-        assert_eq!(*sent.lock().unwrap(), b"HELOC\n\x02NPLAY1\nP");
+        assert_eq!(*sent.lock().unwrap(), b"HELOD\n\x02NPLAY1\nP");
     }
+}
+
+fn controller_with_reply(reply: &'static [u8]) -> Controller {
+    Controller::with_connector(move || {
+        Ok(Box::new(MemoryStream {
+            reply,
+            sent: Default::default(),
+        }))
+    })
+}
+
+#[test]
+fn lost_reply_is_distinct_from_a_rejected_request() {
+    let error = controller_with_reply(b"\0")
+        .end_session()
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("outcome unknown"), "{error}");
+    let error = controller_with_reply(b"\0\x04oops")
+        .end_session()
+        .unwrap_err()
+        .to_string();
+    assert_eq!(error, "oops");
 }
 
 #[test]
 fn listing_handles_fragmentation_empty_results_and_conductor_errors() {
     use controller::Category;
-    fn client(reply: &'static [u8]) -> Controller {
-        Controller::with_connector(move || {
-            Ok(Box::new(MemoryStream {
-                reply,
-                sent: Default::default(),
-            }))
-        })
-    }
     assert_eq!(
-        client(b"\0\0\0\x09Wren\nLark")
+        controller_with_reply(b"\0\0\0\x09Wren\nLark")
             .list(Category::Characters)
             .unwrap(),
         ["Wren", "Lark"]
     );
-    assert!(client(&[0; 4]).list(Category::Bands).unwrap().is_empty());
+    assert!(
+        controller_with_reply(&[0; 4])
+            .list(Category::Bands)
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
-        client(b"\0\x04oops")
+        controller_with_reply(b"\0\x04oops")
             .list(Category::Songs)
             .unwrap_err()
             .to_string(),
         "oops"
     );
-    assert!(client(b"\0\0\0\x04abc").list(Category::Songs).is_err());
+    assert!(
+        controller_with_reply(b"\0\0\0\x04abc")
+            .list(Category::Songs)
+            .is_err()
+    );
 }
 
 #[test]
@@ -367,4 +391,40 @@ fn shutdown_during_reconnection_cancels_the_wait_and_restores_wifi_once() {
     cancel.join().unwrap();
     assert!(start.elapsed() < Duration::from_secs(3));
     assert_eq!(cleanup.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn expired_wifi_recovery_does_not_start_a_new_handshake() {
+    struct SlowWifi;
+    impl NetworkProvider for SlowWifi {
+        fn retry_delay(&self) -> Option<std::time::Duration> {
+            Some(std::time::Duration::from_secs(3))
+        }
+        fn init_network(&mut self) -> io::Result<()> {
+            unreachable!()
+        }
+        fn join_network(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+        fn disconnect(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let connector = MockConnector::default();
+    let sent = connector.sent.clone();
+    // Simulate the retry window having elapsed by the time Wi-Fi comes up.
+    let figurine = Figurine::new(
+        "Wren".parse().unwrap(),
+        Box::new(SlowWifi),
+        Box::new(connector),
+        Box::new(crate::input::RemoteOnly),
+    )
+    .with_recovery_timeout(std::time::Duration::ZERO);
+    let error = figurine
+        .run(Role::Bandmate {
+            schedule: protocol::Schedule::NextNote,
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("recovery timed out"));
+    assert!(sent.lock().unwrap().is_empty());
 }

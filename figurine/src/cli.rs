@@ -59,6 +59,10 @@ pub(crate) struct Args {
     #[arg(long, value_enum, default_value = "existing")]
     network: NetworkMode,
 
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..),
+          help = format!("Hotspot bandmate retry window in seconds (default {})", crate::config::RECOVERY_TIMEOUT_SECS))]
+    recovery_timeout_secs: Option<u64>,
+
     #[arg(long, help = format!(
         "Bandmate join and exit timing. Choose from {}. Defaults to {}.",
         Schedule::names(), Schedule::DEFAULT_MEMBERSHIP
@@ -96,6 +100,17 @@ impl Args {
                 schedule: self.schedule.unwrap_or(Schedule::DEFAULT_MEMBERSHIP),
             },
         };
+        if self.recovery_timeout_secs.is_some()
+            && !matches!(
+                (self.network, self.role),
+                (NetworkMode::Hotspot, CliRole::Bandmate)
+            )
+        {
+            return Err(Self::command().error(
+                ErrorKind::ArgumentConflict,
+                "--recovery-timeout-secs requires --role bandmate --network hotspot",
+            ));
+        }
         let address = self.network.address(self.address)?;
         let network_provider: Box<dyn NetworkProvider> = match self.network {
             NetworkMode::Existing => Box::new(ExistingNetwork),
@@ -111,10 +126,11 @@ impl Args {
         } else {
             Box::new(RemoteOnly)
         };
-        Ok((
-            Figurine::new(self.character, network_provider, connector, input),
-            role,
-        ))
+        let mut figurine = Figurine::new(self.character, network_provider, connector, input);
+        if let Some(seconds) = self.recovery_timeout_secs {
+            figurine = figurine.with_recovery_timeout(std::time::Duration::from_secs(seconds));
+        }
+        Ok((figurine, role))
     }
 }
 
