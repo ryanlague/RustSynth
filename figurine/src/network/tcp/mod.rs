@@ -58,6 +58,13 @@ impl FigurineConnector for TcpConnector {
     }
 }
 
+fn poll_again(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
+}
+
 fn open_player_stream(address: SocketAddr) -> io::Result<TcpStream> {
     let stream = TcpStream::connect_timeout(&address, CONNECTION_TIMEOUT)?;
     stream.set_nodelay(true)?;

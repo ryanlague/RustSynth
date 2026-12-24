@@ -14,23 +14,24 @@ pub fn format_table(
         .iter()
         .map(|part| {
             let name = player_info(part.player_id);
-            (name.to_string(), name.character.instruments())
+            let set = name.character.instruments();
+            (name.to_string(), set, set.drums.name())
         })
         .collect();
     let width = players
         .iter()
-        .map(|(name, _)| name.len())
+        .map(|(name, ..)| name.len())
         .max()
         .unwrap_or(0)
         .max("Player".len());
     let preset_width = players
         .iter()
-        .flat_map(|(_, set)| {
+        .flat_map(|(_, set, drums)| {
             [
                 set.lead.name().len(),
                 set.chordal.name().len(),
                 set.bass.name().len(),
-                set.drums.name().len(),
+                drums.len(),
             ]
         })
         .max()
@@ -43,7 +44,7 @@ pub fn format_table(
         "-".repeat(width),
         "-".repeat(preset_width)
     );
-    for (part, (name, set)) in parts.iter().zip(players) {
+    for (part, (name, set, drums)) in parts.iter().zip(players) {
         let mut ids = part.track_ids.clone();
         ids.sort_unstable();
         for id in ids {
@@ -53,12 +54,12 @@ pub fn format_table(
                 .find(|track| track.id == id)
                 .expect("assigned track belongs to the validated song");
             let slot = song
-                .track_instrument(id)
+                .instrument(track.instrument_id)
                 .expect("assigned instrument belongs to the validated song");
             let family = slot.instrument_type().family.name();
             let preset = set
                 .pitched_voice(track.resolved_role(slot.kind))
-                .map_or_else(|| set.drums.name(), |voice| voice.name().to_owned());
+                .map_or(drums.as_str(), |voice| voice.name());
             let label = slot.label().replace(char::is_control, " ");
             write!(
                 output,

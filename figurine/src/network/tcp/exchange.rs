@@ -45,19 +45,12 @@ impl ConductorIo for Exchange {
 
     fn has_reply(&mut self, bytes: usize) -> io::Result<bool> {
         match self.nonblocking(|socket| socket.peek(&mut [0; protocol::CLOCK_BYTES])) {
-            Ok(0) => Err(io::ErrorKind::UnexpectedEof.into()),
-            Ok(n) if n >= bytes => Ok(true),
-            Ok(_) => self.remaining().map(|_| false),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                ) =>
-            {
-                self.remaining().map(|_| false)
-            }
-            Err(e) => Err(e),
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) if n >= bytes => return Ok(true),
+            Err(e) if !super::poll_again(&e) => return Err(e),
+            _ => {}
         }
+        self.remaining().map(|_| false)
     }
 }
 

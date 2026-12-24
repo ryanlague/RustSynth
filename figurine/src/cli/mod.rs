@@ -24,15 +24,13 @@ impl CliRole {
         schedule: Option<Schedule>,
     ) -> clap::error::Result<Role> {
         match self {
-            Self::Conductor if schedule.is_some() => Err(Args::command().error(
-                ErrorKind::ArgumentConflict,
+            Self::Conductor if schedule.is_some() => Err(Args::conflict(
                 "--schedule is only available with --role bandmate",
             )),
             Self::Conductor => Ok(Role::Conductor {
                 song: song.expect("--song is required for conductors"),
             }),
-            Self::Bandmate if song.is_some() => Err(Args::command().error(
-                ErrorKind::ArgumentConflict,
+            Self::Bandmate if song.is_some() => Err(Args::conflict(
                 "--song is only available with --role conductor",
             )),
             Self::Bandmate => Ok(Role::Bandmate {
@@ -66,8 +64,7 @@ impl NetworkMode {
             (Self::Hotspot, None) => {
                 Ok(SocketAddr::new(HOTSPOT_IP.into(), DEFAULT_CONDUCTOR.port()))
             }
-            (Self::Hotspot, Some(_)) => Err(Args::command().error(
-                ErrorKind::ArgumentConflict,
+            (Self::Hotspot, Some(_)) => Err(Args::conflict(
                 "--address is only available with --network existing",
             )),
         }
@@ -115,6 +112,10 @@ pub(crate) struct Args {
 }
 
 impl Args {
+    fn conflict(message: &str) -> clap::Error {
+        Self::command().error(ErrorKind::ArgumentConflict, message)
+    }
+
     pub(crate) fn into_startup(self) -> clap::error::Result<(Figurine, Role)> {
         let role = self.role.resolve(self.song, self.schedule)?;
         if self.recovery_timeout_secs.is_some()
@@ -123,8 +124,7 @@ impl Args {
                 (NetworkMode::Hotspot, CliRole::Bandmate)
             )
         {
-            return Err(Self::command().error(
-                ErrorKind::ArgumentConflict,
+            return Err(Self::conflict(
                 "--recovery-timeout-secs requires --role bandmate --network hotspot",
             ));
         }

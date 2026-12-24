@@ -1,22 +1,20 @@
 //! A listing is a one-shot query and never changes playback or membership.
 use crate::network::ConductorStream;
 use engine::storage::{bands, characters, drum_kits, mixers, songs, sounds};
+use protocol::catalog::Category;
 
-fn names(category: protocol::catalog::Category) -> Result<Vec<String>, String> {
+fn names(category: Category) -> Result<Vec<String>, String> {
     match category {
-        protocol::catalog::Category::Songs => songs::names(),
-        protocol::catalog::Category::Mixers => mixers::names(),
-        protocol::catalog::Category::Characters => characters::names(),
-        protocol::catalog::Category::Sounds => sounds::names(),
-        protocol::catalog::Category::DrumKits => drum_kits::names(),
-        protocol::catalog::Category::Bands => bands::names(),
+        Category::Songs => songs::names(),
+        Category::Mixers => mixers::names(),
+        Category::Characters => characters::names(),
+        Category::Sounds => sounds::names(),
+        Category::DrumKits => drum_kits::names(),
+        Category::Bands => bands::names(),
     }
 }
 
-pub(super) fn respond(
-    mut stream: ConductorStream,
-    category: protocol::catalog::Category,
-) -> super::Result<()> {
+pub(super) fn respond(mut stream: ConductorStream, category: Category) -> super::Result<()> {
     protocol::catalog::reply(&mut stream, names(category))?;
     Ok(())
 }
@@ -42,12 +40,12 @@ mod tests {
             Ok(Box::new(client))
         });
         for (category, expected) in [
-            (protocol::catalog::Category::Songs, "hey_jude"),
-            (protocol::catalog::Category::Characters, "Wren"),
-            (protocol::catalog::Category::Sounds, "Marimba"),
-            (protocol::catalog::Category::DrumKits, "acoustic"),
-            (protocol::catalog::Category::Bands, "default"),
-            (protocol::catalog::Category::Mixers, "hey_jude"),
+            (Category::Songs, "hey_jude"),
+            (Category::Characters, "Wren"),
+            (Category::Sounds, "Marimba"),
+            (Category::DrumKits, "acoustic"),
+            (Category::Bands, "default"),
+            (Category::Mixers, "hey_jude"),
         ] {
             let names = controller.list(category).unwrap();
             assert!(names.is_sorted());

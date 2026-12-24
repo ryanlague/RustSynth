@@ -309,7 +309,7 @@ impl Mixer {
             sums: [[0.0; 2]; config::MAX_MIXER_BUSES],
             peaks: [0.0; config::MAX_MIXER_BUSES],
             levels: [0.0; config::MAX_MIXER_BUSES],
-            meter_decay: (-1.0 / (f64::from(rate) * config::METER_RELEASE_SEC)).exp() as f32,
+            meter_decay: Self::meter_decay(rate),
             clipped: false,
         }))
     }
@@ -354,9 +354,13 @@ impl Mixer {
             }
         }
     }
+    fn meter_decay(rate: u32) -> f32 {
+        (-1.0 / (f64::from(rate) * config::METER_RELEASE_SEC)).exp() as f32
+    }
+
     /// Adjust meter decay only; delay buffers use the rate supplied during preparation.
     pub fn set_meter_sample_rate(&mut self, rate: u32) {
-        self.meter_decay = (-1.0 / (f64::from(rate) * config::METER_RELEASE_SEC)).exp() as f32;
+        self.meter_decay = Self::meter_decay(rate);
     }
     pub fn follow_level(&self, previous: f32, sample: f64) -> f32 {
         let level = (previous * self.meter_decay).max(sample.abs() as f32);

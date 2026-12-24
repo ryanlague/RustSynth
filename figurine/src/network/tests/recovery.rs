@@ -8,36 +8,33 @@ use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
+use std::time::Duration;
+
+struct TestWifi<F> {
+    retry: Duration,
+    join: F,
+    cleanup: Arc<AtomicUsize>,
+}
+
+impl<F: FnMut() -> io::Result<()>> NetworkProvider for TestWifi<F> {
+    fn retry_delay(&self) -> Option<Duration> {
+        Some(self.retry)
+    }
+    fn init_network(&mut self) -> io::Result<()> {
+        unreachable!()
+    }
+    fn join_network(&mut self) -> io::Result<()> {
+        (self.join)()
+    }
+    fn disconnect(&mut self) -> io::Result<()> {
+        self.cleanup.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+}
 
 #[test]
 fn managed_bandmate_retries_wifi_and_tcp_then_stops_on_invalid_protocol() {
     use crate::input::{ExitCallback, InputSource};
-    use std::time::Duration;
-    struct DelayedWifi {
-        attempts: usize,
-        cleanup: Arc<AtomicUsize>,
-    }
-    impl NetworkProvider for DelayedWifi {
-        fn retry_delay(&self) -> Option<Duration> {
-            Some(Duration::ZERO)
-        }
-        fn init_network(&mut self) -> io::Result<()> {
-            unreachable!()
-        }
-        fn join_network(&mut self) -> io::Result<()> {
-            self.attempts += 1;
-            assert!(self.attempts <= 5);
-            if self.attempts == 1 {
-                Err(io::ErrorKind::NotConnected.into())
-            } else {
-                Ok(())
-            }
-        }
-        fn disconnect(&mut self) -> io::Result<()> {
-            self.cleanup.fetch_add(1, Ordering::Relaxed);
-            Ok(())
-        }
-    }
     struct FlakyConnector(Arc<AtomicUsize>);
     impl FigurineConnector for FlakyConnector {
         fn connect_to_conductor(&self) -> io::Result<BandmateConnection> {
@@ -69,11 +66,21 @@ fn managed_bandmate_retries_wifi_and_tcp_then_stops_on_invalid_protocol() {
     }
     let cleanup = Arc::new(AtomicUsize::new(0));
     let attempts = Arc::new(AtomicUsize::new(0));
+    let mut joins = 0;
     let starts = Arc::new(AtomicUsize::new(0));
     let figurine = Figurine::new(
         "Wren".parse().unwrap(),
-        Box::new(DelayedWifi {
-            attempts: 0,
+        Box::new(TestWifi {
+            retry: Duration::ZERO,
+            join: move || {
+                joins += 1;
+                assert!(joins <= 5);
+                if joins == 1 {
+                    Err(io::ErrorKind::NotConnected.into())
+                } else {
+                    Ok(())
+                }
+            },
             cleanup: cleanup.clone(),
         }),
         Box::new(FlakyConnector(attempts.clone())),
@@ -93,35 +100,17 @@ fn managed_bandmate_retries_wifi_and_tcp_then_stops_on_invalid_protocol() {
 #[test]
 fn shutdown_during_reconnection_cancels_the_wait_and_restores_wifi_once() {
     use std::sync::mpsc;
-    use std::time::Duration;
-
-    struct WaitingWifi {
-        attempts: mpsc::Sender<()>,
-        cleanup: Arc<AtomicUsize>,
-    }
-    impl NetworkProvider for WaitingWifi {
-        fn retry_delay(&self) -> Option<Duration> {
-            Some(Duration::from_secs(30))
-        }
-        fn init_network(&mut self) -> io::Result<()> {
-            unreachable!()
-        }
-        fn join_network(&mut self) -> io::Result<()> {
-            self.attempts.send(()).unwrap();
-            Err(io::ErrorKind::NotConnected.into())
-        }
-        fn disconnect(&mut self) -> io::Result<()> {
-            self.cleanup.fetch_add(1, Ordering::Relaxed);
-            Ok(())
-        }
-    }
 
     let (tx, rx) = mpsc::channel();
     let cleanup = Arc::new(AtomicUsize::new(0));
     let figurine = Figurine::new(
         "Wren".parse().unwrap(),
-        Box::new(WaitingWifi {
-            attempts: tx,
+        Box::new(TestWifi {
+            retry: Duration::from_secs(30),
+            join: move || {
+                tx.send(()).unwrap();
+                Err(io::ErrorKind::NotConnected.into())
+            },
             cleanup: cleanup.clone(),
         }),
         Box::new(MockConnector::default()),
@@ -146,31 +135,20 @@ fn shutdown_during_reconnection_cancels_the_wait_and_restores_wifi_once() {
 
 #[test]
 fn expired_wifi_recovery_does_not_start_a_new_handshake() {
-    struct SlowWifi;
-    impl NetworkProvider for SlowWifi {
-        fn retry_delay(&self) -> Option<std::time::Duration> {
-            Some(std::time::Duration::from_secs(3))
-        }
-        fn init_network(&mut self) -> io::Result<()> {
-            unreachable!()
-        }
-        fn join_network(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-        fn disconnect(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
     let connector = MockConnector::default();
     let sent = connector.sent.clone();
     // Simulate the retry window having elapsed by the time Wi-Fi comes up.
     let figurine = Figurine::new(
         "Wren".parse().unwrap(),
-        Box::new(SlowWifi),
+        Box::new(TestWifi {
+            retry: Duration::from_secs(3),
+            join: || Ok(()),
+            cleanup: Default::default(),
+        }),
         Box::new(connector),
         Box::new(crate::input::RemoteOnly),
     )
-    .with_recovery_timeout(std::time::Duration::ZERO);
+    .with_recovery_timeout(Duration::ZERO);
     let error = figurine
         .run(Role::Bandmate {
             schedule: protocol::Schedule::NextNote,

@@ -71,14 +71,7 @@ impl Pending {
                 ));
             }
             Ok(n) => self.len += n,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                ) =>
-            {
-                return Ok(None);
-            }
+            Err(e) if super::poll_again(&e) => return Ok(None),
             Err(e) => return Err(e),
         }
         match Request::read(&mut &self.bytes[..self.len]) {
@@ -101,13 +94,7 @@ impl Listener for TcpSessionListener {
                 }
             }
             Ok((_, peer)) => log::warn!("Too many incomplete requests, dropping {peer}"),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock
-                        | io::ErrorKind::Interrupted
-                        | io::ErrorKind::ConnectionAborted
-                ) => {}
+            Err(e) if super::poll_again(&e) || e.kind() == io::ErrorKind::ConnectionAborted => {}
             Err(e) => return Err(e),
         }
         for _ in 0..self.pending.len() {

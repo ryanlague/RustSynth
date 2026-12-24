@@ -65,6 +65,7 @@ impl SynthSettings {
     }
 
     fn configure_tone(&self, synth: &mut Synth) {
+        synth.set_envelope(self.env);
         if self.phrase.is_some() {
             synth.set_phrase_tone(self.filter, self.body_resonance);
         } else {
@@ -184,7 +185,6 @@ impl Instrument {
     pub fn new(id: u8, settings: SynthSettings) -> Box<Self> {
         let mut instrument = Self::playback(id, settings);
         let mut keyboard = Synth::new(config::LIVE_VOICES, settings.oscillators, settings.mode);
-        keyboard.set_envelope(settings.env);
         settings.configure_tone(&mut keyboard);
         instrument.keyboard = Some(Box::new(keyboard));
         instrument
@@ -512,7 +512,6 @@ impl LoopTrack {
         self.synth_amplitude = settings.amplitude;
         self.octave_shift = settings.octave_shift;
         self.playback.set_oscillators(settings.oscillators);
-        self.playback.set_envelope(settings.env);
         settings.configure_tone(&mut self.playback);
         self.phrase = settings.phrase.zip(settings.formants);
     }
@@ -807,6 +806,9 @@ impl LiveEngine {
             monitor,
             Transport::new(sample_rate),
         );
+        let input = DEFAULT_INPUT_ID.index().expect("valid default input");
+        engine.inputs[input] = Some(InputKind::UpperKeys);
+        engine.note_routes[input][usize::from(engine.selected_synth)] = true;
         engine.tracks = Some(LoopTrack::new(1, bank, mode, Adsr::default(), sample_rate));
         engine.publish_status();
         engine
@@ -819,7 +821,7 @@ impl LiveEngine {
         monitor: LoopMonitor,
         transport: Transport,
     ) -> Self {
-        let mut engine = Self {
+        Self {
             external_solo: false,
             scope_signals: monitor
                 .scopes
@@ -837,24 +839,12 @@ impl LiveEngine {
             output_channels: 2,
             keys_held: [[None; config::NOTE_ID_COUNT]; config::MAX_INPUTS],
             input_note_limit_reached: false,
-            inputs: std::array::from_fn(|index| {
-                if index == 0 {
-                    Some(InputKind::UpperKeys)
-                } else {
-                    None
-                }
-            }),
+            inputs: [None; config::MAX_INPUTS],
             routing_error: None,
-            note_routes: std::array::from_fn(|index| {
-                let mut routes = [false; config::NOTE_ID_COUNT];
-                routes[1] = index == 0;
-                routes
-            }),
+            note_routes: [[false; config::NOTE_ID_COUNT]; config::MAX_INPUTS],
             sample_rate,
             monitor,
-        };
-        engine.mixer.set_meter_sample_rate(sample_rate);
-        engine
+        }
     }
 
     pub(crate) fn from_project_tracks(
@@ -914,16 +904,12 @@ impl LiveEngine {
             engine
                 .configure_note_routes(&project.resolved_note_routes())
                 .expect("validated note routes");
-        } else {
-            if engine.instrument(engine.selected_synth).is_none() {
-                engine.selected_synth = engine
-                    .tracks
-                    .as_ref()
-                    .expect("nonempty assignment")
-                    .synth_id;
-            }
-            engine.inputs.fill(None);
-            engine.note_routes.fill([false; config::NOTE_ID_COUNT]);
+        } else if engine.instrument(engine.selected_synth).is_none() {
+            engine.selected_synth = engine
+                .tracks
+                .as_ref()
+                .expect("nonempty assignment")
+                .synth_id;
         }
         engine
     }
@@ -933,10 +919,8 @@ impl LiveEngine {
         channels: usize,
         config: MixerConfig,
     ) -> Result<(), String> {
-        self.set_output_mixer(
-            channels,
-            Mixer::prepare_at_rate(config, channels, self.sample_rate)?,
-        );
+        self.mixer = Mixer::prepare_at_rate(config, channels, self.sample_rate)?;
+        self.output_channels = channels;
         Ok(())
     }
 
@@ -1587,7 +1571,6 @@ impl LiveEngine {
         if let Some(synth) = self.live_synth_mut(id) {
             let mode_changed = synth.voice_mode() != settings.mode;
             synth.set_oscillators(settings.oscillators);
-            synth.set_envelope(settings.env);
             settings.configure_tone(synth);
             synth.set_voice_mode(settings.mode, rate);
             if mode_changed {
