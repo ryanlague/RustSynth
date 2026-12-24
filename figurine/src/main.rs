@@ -1,11 +1,11 @@
+//! Start one figurine with the requested role and controls.
 mod cli;
 mod conductor;
 mod config;
-mod figurine;
 mod input;
 mod network;
 mod player;
-mod role;
+mod runtime;
 
 use clap::Parser;
 use cli::Args;

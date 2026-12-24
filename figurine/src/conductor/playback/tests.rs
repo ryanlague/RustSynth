@@ -1,6 +1,8 @@
+//! Exercise transport commands and handoffs on the conductor clock.
 use super::*;
 #[cfg(unix)]
-use crate::conductor::Membership;
+use crate::conductor::band::Membership;
+use std::io;
 
 struct NoListener;
 

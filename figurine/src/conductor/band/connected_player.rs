@@ -20,13 +20,13 @@ enum AssignmentState {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Membership {
+pub(in crate::conductor) enum Membership {
     Waiting,
     Playing,
     Leaving,
 }
 
-pub(super) struct ConnectedPlayer {
+pub(in crate::conductor) struct ConnectedPlayer {
     pub id: u8,
     pub name: CharacterName,
     pub membership: Membership,

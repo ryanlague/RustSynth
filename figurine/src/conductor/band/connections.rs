@@ -1,3 +1,4 @@
+//! Manage player connections, failures and session teardown.
 use super::{Band, ConnectedPlayer, Membership, Result};
 use crate::network::ConductorStream;
 use std::io;

@@ -4,18 +4,19 @@ mod nmcli;
 mod profile;
 #[cfg(test)]
 mod tests;
+mod watchdog;
 
 use super::{NetworkProvider, pairing::PairingMechanism};
 
 pub(crate) use config::HOTSPOT_IP;
-use config::{CHECK_INTERVAL, MAX_ACTIVATION_FAILURES, RETRY};
+use config::{MAX_ACTIVATION_FAILURES, RETRY};
 use profile::{Mode, Profile};
 use std::{
     io::{Error, ErrorKind, Result},
-    sync::{Arc, mpsc},
-    thread,
+    sync::Arc,
     time::Duration,
 };
+use watchdog::Watchdog;
 
 // Created only after NetworkManager accepts the temporary profile.
 struct RegisteredProfile {
@@ -51,7 +52,7 @@ pub(crate) struct LinuxWifi {
     pairing: Box<dyn PairingMechanism>,
     profile: Option<Arc<Profile>>,
     registered: Option<RegisteredProfile>,
-    watchdog: Option<(mpsc::Sender<()>, thread::JoinHandle<()>)>,
+    watchdog: Option<Watchdog>,
 }
 
 impl LinuxWifi {
@@ -135,23 +136,6 @@ impl LinuxWifi {
         registered.activate(&profile)?;
         Ok(profile)
     }
-
-    // Wi-Fi checks must never block the conductor's timing loop.
-    fn watch_hotspot(&mut self, profile: Arc<Profile>) -> Result<()> {
-        let (stop, rx) = mpsc::channel();
-
-        let worker = thread::Builder::new()
-            .name("hotspot".into())
-            .spawn(move || {
-                while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(CHECK_INTERVAL) {
-                    if let Err(error) = profile.recover_hotspot() {
-                        log::warn!("Cannot restore hotspot: {error}");
-                    }
-                }
-            })?;
-        self.watchdog = Some((stop, worker));
-        Ok(())
-    }
 }
 
 impl NetworkProvider for LinuxWifi {
@@ -161,7 +145,8 @@ impl NetworkProvider for LinuxWifi {
 
     fn init_network(&mut self) -> Result<()> {
         let profile = self.activate(Mode::AccessPoint)?;
-        self.watch_hotspot(profile)
+        self.watchdog = Some(Watchdog::start(profile)?);
+        Ok(())
     }
 
     fn join_network(&mut self) -> Result<()> {
@@ -174,11 +159,8 @@ impl NetworkProvider for LinuxWifi {
     }
 
     fn disconnect(&mut self) -> Result<()> {
-        if let Some((stop, worker)) = self.watchdog.take() {
-            drop(stop);
-            if worker.join().is_err() {
-                log::warn!("Hotspot monitor exited unexpectedly");
-            }
+        if let Some(watchdog) = self.watchdog.take() {
+            watchdog.stop();
         }
         if let (Some(registered), Some(profile)) = (self.registered.take(), self.profile.take()) {
             profile.remove_and_restore(registered.previous.as_deref())?;

@@ -8,10 +8,10 @@ mod tcp;
 pub(crate) use linux_wifi::{HOTSPOT_IP, LinuxWifi};
 pub(crate) use pairing::StoredPairing;
 pub(crate) use provider::{ExistingNetwork, NetworkProvider};
+pub(crate) use tcp::TcpConnector;
 
 #[cfg(test)]
 mod tests;
-pub(crate) use tcp::TcpConnector;
 
 use controller::Controller;
 use std::{io, time::Instant};
@@ -51,20 +51,4 @@ pub(crate) trait ConductorIo: protocol::Connection {
     fn set_deadline(&mut self, deadline: Instant);
     /// Check for a complete reply without consuming any of its bytes.
     fn has_reply(&mut self, bytes: usize) -> io::Result<bool>;
-}
-
-#[cfg(test)]
-impl ConductorIo for io::Cursor<Vec<u8>> {
-    fn set_deadline(&mut self, _: Instant) {}
-    fn has_reply(&mut self, _: usize) -> io::Result<bool> {
-        Ok(true)
-    }
-}
-
-#[cfg(all(test, unix))]
-impl ConductorIo for std::os::unix::net::UnixStream {
-    fn set_deadline(&mut self, _: Instant) {}
-    fn has_reply(&mut self, _: usize) -> io::Result<bool> {
-        Ok(true)
-    }
 }

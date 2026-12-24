@@ -1,6 +1,9 @@
+//! Verify the temporary profile lifecycle without changing the system network.
+mod radio;
+
 use super::super::pairing::WifiCredentials;
 use super::*;
-use std::sync::Mutex;
+use radio::simulated;
 
 #[test]
 fn each_temporary_profile_gets_its_own_random_uuid() {
@@ -13,124 +16,6 @@ fn each_temporary_profile_gets_its_own_random_uuid() {
     let first = create().uuid;
     assert_eq!(uuid::Uuid::parse_str(&first).unwrap().get_version_num(), 4);
     assert_ne!(first, create().uuid);
-}
-
-#[derive(Default)]
-struct Radio {
-    active: String,
-    device_state: Option<&'static str>,
-    commands: Vec<Vec<String>>,
-    fail_activation: bool,
-    fail_add: bool,
-    fail_delete: bool,
-    fail_restore: bool,
-    missing: bool,
-    switch_during_scan: Option<String>,
-}
-
-fn simulated(active: &str) -> (LinuxWifi, Arc<Mutex<Radio>>) {
-    let state = Arc::new(Mutex::new(Radio {
-        active: active.into(),
-        ..Default::default()
-    }));
-    let radio = state.clone();
-    let profile = Profile {
-        interface: "wlan1".into(),
-        credentials: WifiCredentials::new("My Band".into(), "test secret").unwrap(),
-        uuid: "ours".into(),
-        run: Box::new(move |args, password| {
-            assert!(!args.iter().any(|arg| arg.contains("test secret")));
-            assert_eq!(
-                password,
-                args.contains(&"passwd-file").then_some("test secret")
-            );
-            let mut radio = radio.lock().unwrap();
-            radio
-                .commands
-                .push(args.iter().map(|s| s.to_string()).collect());
-            match args {
-                [
-                    "--escape",
-                    "no",
-                    "-g",
-                    "SSID",
-                    "device",
-                    "wifi",
-                    "list",
-                    "ifname",
-                    "wlan1",
-                    "--rescan",
-                    "yes",
-                ] => {
-                    if let Some(active) = radio.switch_during_scan.take() {
-                        radio.active = active;
-                    }
-                    return Ok(if radio.missing {
-                        "My Band 2"
-                    } else {
-                        "Home\nMy Band"
-                    }
-                    .into());
-                }
-                ["-g", "GENERAL.STATE", "device", "show", "wlan1"] => {
-                    return Ok(radio.device_state.unwrap_or("100 (connected)").into());
-                }
-                ["-g", "GENERAL.CON-UUID", "device", "show", "wlan1"] => {
-                    return Ok(radio.active.clone());
-                }
-                ["connection", "add", "save", "no", ..] => {
-                    if radio.fail_add {
-                        return Err(ErrorKind::PermissionDenied.into());
-                    }
-                    for pair in [
-                        ["ifname", "wlan1"],
-                        ["ssid", "My Band"],
-                        ["connection.uuid", "ours"],
-                        ["autoconnect", "no"],
-                        ["wifi-sec.key-mgmt", "wpa-psk"],
-                        ["wifi-sec.psk-flags", "2"],
-                    ] {
-                        assert!(args.windows(2).any(|w| w == pair));
-                    }
-                }
-                [
-                    "connection",
-                    "up",
-                    "uuid",
-                    "ours",
-                    "ifname",
-                    "wlan1",
-                    "passwd-file",
-                    "/dev/stdin",
-                ] => {
-                    if radio.fail_activation {
-                        radio.active.clear();
-                        return Err(ErrorKind::NotConnected.into());
-                    }
-                    radio.active = "ours".into();
-                }
-                ["connection", "delete", "uuid", "ours"] => {
-                    if radio.fail_delete {
-                        return Err(Error::other("deletion denied"));
-                    }
-                    if radio.active == "ours" {
-                        radio.active.clear();
-                    }
-                }
-                ["connection", "up", "uuid", "previous", "ifname", "wlan1"] => {
-                    if radio.fail_restore {
-                        return Err(Error::other("restore denied"));
-                    }
-                    radio.active = "previous".into()
-                }
-                _ => panic!("Unexpected command {args:?}"),
-            }
-            Ok(String::new())
-        }),
-    };
-    let mut wifi = LinuxWifi::on_interface("wlan1".into(), Box::<TestPairing>::default());
-    wifi.profile = Some(Arc::new(profile));
-    (wifi, state)
 }
 
 #[test]
@@ -348,7 +233,11 @@ fn reconnect_waits_while_an_unrelated_network_is_active() {
 
 #[test]
 fn cancelled_conductor_leaves_the_radio_untouched() {
-    use crate::{figurine::Figurine, input::RemoteOnly, network::TcpConnector, role::Role};
+    use crate::{
+        input::RemoteOnly,
+        network::TcpConnector,
+        runtime::{Figurine, Role},
+    };
     let (wifi, state) = simulated("previous");
     let figurine = Figurine::new(
         "Wren".parse().unwrap(),
@@ -420,7 +309,11 @@ fn a_malformed_device_state_reports_an_error_instead_of_retrying_forever() {
 
 #[test]
 fn stranded_bandmate_exits_and_restores_the_previous_connection() {
-    use crate::{figurine::Figurine, input::RemoteOnly, network::TcpConnector, role::Role};
+    use crate::{
+        input::RemoteOnly,
+        network::TcpConnector,
+        runtime::{Figurine, Role},
+    };
     let (wifi, radio) = simulated("previous");
     radio.lock().unwrap().fail_activation = true;
     let figurine = Figurine::new(

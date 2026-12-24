@@ -1,0 +1,163 @@
+//! Verify launch options and role-specific constraints.
+use super::*;
+
+#[test]
+fn starting_a_conductor_requires_a_song_and_defaults_the_address() {
+    let error = Args::try_parse_from(["figurine", "--role", "conductor", "--character", "Wren"])
+        .err()
+        .expect("missing song");
+    assert_eq!(
+        error.kind(),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+
+    let args = Args::try_parse_from([
+        "figurine",
+        "--role",
+        "conductor",
+        "--song",
+        "dammit",
+        "--character",
+        "Wren",
+    ])
+    .unwrap();
+    assert_eq!(
+        args.network.address(args.address).unwrap(),
+        DEFAULT_CONDUCTOR
+    );
+    let (_, role) = args.into_startup().unwrap();
+    assert!(matches!(role, Role::Conductor { song }
+        if song == "dammit"));
+}
+
+#[test]
+fn rejects_positional_song_and_controller_commands() {
+    assert!(
+        Args::try_parse_from([
+            "figurine",
+            "--role",
+            "conductor",
+            "--character",
+            "Wren",
+            "hey_jude"
+        ])
+        .is_err()
+    );
+    assert!(Args::try_parse_from(["figurine", "--character", "Wren"]).is_err());
+    for command in ["play", "pause", "stop", "change-song"] {
+        assert!(Args::try_parse_from(["figurine", command]).is_err());
+    }
+}
+
+#[test]
+fn hotspot_never_falls_back_to_the_existing_network() {
+    for role in ["bandmate", "conductor"] {
+        let mut args = vec!["figurine", "--role", role, "--character", "Wren"];
+        if role == "conductor" {
+            args.extend(["--song", "hey_jude"]);
+        }
+        args.extend(["--network", "hotspot"]);
+        let parsed = Args::try_parse_from(&args).unwrap();
+        assert_eq!(
+            parsed.network.address(parsed.address).unwrap(),
+            "192.168.50.1:9000".parse().unwrap()
+        );
+        #[cfg(not(target_os = "linux"))]
+        assert!(
+            parsed
+                .into_startup()
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("requires Linux")
+        );
+        args.extend(["--address", "127.0.0.1:9000"]);
+        let error = Args::try_parse_from(args)
+            .unwrap()
+            .into_startup()
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+    }
+}
+
+#[test]
+fn bandmate_can_join_a_remote_conductor() {
+    let remote: SocketAddr = "192.168.1.8:9500".parse().unwrap();
+    let args = Args::try_parse_from([
+        "figurine",
+        "--address",
+        "192.168.1.8:9500",
+        "--network",
+        "existing",
+        "--role",
+        "bandmate",
+        "--character",
+        "Oriole",
+    ])
+    .unwrap();
+    assert_eq!(args.network.address(args.address).unwrap(), remote);
+    let (_, role) = args.into_startup().unwrap();
+    assert!(matches!(
+        role,
+        Role::Bandmate {
+            schedule: Schedule::NextNote
+        }
+    ));
+}
+
+#[test]
+fn song_and_schedule_are_role_specific() {
+    let args = Args::try_parse_from([
+        "figurine",
+        "--role",
+        "bandmate",
+        "--character",
+        "Wren",
+        "--song",
+        "dammit",
+    ])
+    .unwrap();
+    assert_eq!(
+        args.into_startup().err().unwrap().kind(),
+        ErrorKind::ArgumentConflict
+    );
+    let parse = |role| {
+        let mut args = vec![
+            "figurine",
+            "--role",
+            role,
+            "--character",
+            "Wren",
+            "--schedule",
+            "next-beat",
+        ];
+        if role == "conductor" {
+            args.extend(["--song", "dammit"]);
+        }
+        Args::try_parse_from(args).unwrap().into_startup()
+    };
+    assert_eq!(
+        parse("conductor").err().unwrap().kind(),
+        ErrorKind::ArgumentConflict
+    );
+    assert!(matches!(
+        parse("bandmate").unwrap().1,
+        Role::Bandmate {
+            schedule: Schedule::NextBeat
+        }
+    ));
+}
+
+#[test]
+fn dev_is_optional_for_both_roles() {
+    for role in ["bandmate", "conductor"] {
+        let mut args = vec!["figurine", "--role", role, "--character", "Robin"];
+        if role == "conductor" {
+            args.extend(["--song", "hey_jude"]);
+        }
+        assert!(!Args::try_parse_from(&args).unwrap().dev);
+        args.push("--dev");
+        assert!(Args::try_parse_from(&args).unwrap().dev);
+    }
+}

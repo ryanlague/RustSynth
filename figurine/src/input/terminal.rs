@@ -1,3 +1,4 @@
+//! Translate development terminal keys into controller commands.
 use super::{ExitCallback, InputSource};
 use controller::Controller;
 use nix::sys::termios::{self, LocalFlags, SetArg, SpecialCharacterIndices, Termios};

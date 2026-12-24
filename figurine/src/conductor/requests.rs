@@ -1,3 +1,4 @@
+//! Accept player handshakes and dispatch incoming controller requests.
 use super::{Conductor, Result};
 use crate::network::ConductorStream;
 use std::time::Instant;

@@ -1,3 +1,4 @@
+//! Prepare and release the network used by a figurine session.
 use std::{io, time::Duration};
 
 pub(crate) trait NetworkProvider {

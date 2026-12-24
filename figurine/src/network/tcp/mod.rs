@@ -1,3 +1,4 @@
+//! Connect local and remote players and controllers over TCP.
 mod exchange;
 mod listener;
 use super::{BandmateConnection, ConductorEndpoint, ConductorStream, FigurineConnector, Stream};

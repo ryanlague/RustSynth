@@ -1,3 +1,4 @@
+//! Load song data and coordinate changes between songs.
 use super::{
     Conductor, Result,
     playback::{Change, Playback},

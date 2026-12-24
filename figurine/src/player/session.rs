@@ -1,13 +1,17 @@
-use super::AudioPlayer;
+//! Translate conductor commands into local playback changes and replies.
+use super::audio::AudioPlayer;
 use crate::network::Stream;
 use engine::{
     assignment::{self, Assignment},
     character::{Character, CharacterName},
     config,
+    live_engine::LiveEngine,
     song::Song,
 };
-use protocol::{Command, LOCAL_PLAYER_ID};
+use protocol::{Command, LOCAL_PLAYER_ID, transport::TempoPercent};
 use std::{error::Error, io};
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// The renderer accepts one change at a time. Acknowledgements can be polled repeatedly.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -20,10 +24,7 @@ enum Playback {
 }
 
 impl Playback {
-    fn confirm(
-        &mut self,
-        take: impl FnOnce() -> Result<bool, Box<dyn Error>>,
-    ) -> Result<bool, Box<dyn Error>> {
+    fn confirm(&mut self, take: impl FnOnce() -> Result<bool>) -> Result<bool> {
         let next = match self {
             Self::Idle => return Ok(false),
             Self::Playing | Self::Paused => return Ok(true),
@@ -50,14 +51,6 @@ fn connection_error(error: io::Error) -> io::Error {
     }
 }
 
-fn receive_song(stream: &mut Stream, local: bool) -> Result<Song, Box<dyn Error>> {
-    let bytes = protocol::receive_song(stream, config::MAX_PROJECT_FILE_BYTES)?;
-    let mut song = Song::from_bytes(&bytes)?;
-    // Only the conductor's local player renders the metronome.
-    song.click_enabled &= local;
-    Ok(song)
-}
-
 /// A player with an identity assigned by the conductor.
 pub(crate) struct PlayerSession {
     stream: Stream,
@@ -80,87 +73,144 @@ impl PlayerSession {
         Ok(Self { stream, id, name })
     }
 
-    pub(crate) fn run(
-        self,
-        leaving: impl Fn() -> bool,
-        on_ready: impl FnOnce(),
-    ) -> Result<(), Box<dyn Error>> {
-        let Self {
-            mut stream,
-            id,
-            name,
-        } = self;
-        let is_local_player = id == LOCAL_PLAYER_ID;
-        let mut song = receive_song(&mut stream, is_local_player)?;
-        let player = AudioPlayer::new(name.character.instruments())?;
+    fn is_local(&self) -> bool {
+        self.id == LOCAL_PLAYER_ID
+    }
+
+    fn receive_song(&mut self) -> Result<Song> {
+        let bytes = protocol::receive_song(&mut self.stream, config::MAX_PROJECT_FILE_BYTES)?;
+        let mut song = Song::from_bytes(&bytes)?;
+        // Only the conductor's local player renders the metronome.
+        song.click_enabled &= self.is_local();
+        Ok(song)
+    }
+
+    pub(crate) fn run(self, leaving: impl Fn() -> bool, on_ready: impl FnOnce()) -> Result<()> {
+        let mut session = ActiveSession::new(self)?;
         on_ready();
-        let mut playback = Playback::Idle;
-        let mut pending = None;
         loop {
-            match Command::read(&mut stream).map_err(connection_error)? {
-                Command::Schedule { .. } | Command::Hold { .. } | Command::ReplaceSong
-                    if matches!(playback, Playback::Starting | Playback::Pausing) =>
-                {
-                    return Err("Previous audio change has not been confirmed".into());
-                }
-                Command::ReplaceSong => {
-                    song = receive_song(&mut stream, is_local_player)?;
-                    pending = None;
-                    playback = Playback::Idle;
-                    protocol::send_ready(&mut stream)?;
-                }
-                Command::AssignTracks(tracks) => {
-                    // Release a superseded part before allocating its replacement.
-                    drop(pending.take());
-                    pending = Some(player.prepare_part(&song, &tracks)?);
-                    if !is_local_player {
-                        let part = Assignment {
-                            player_id: id,
-                            track_ids: tracks,
-                        };
-                        log::info!("\n{}", assignment::format_table(&song, &[part], |_| name));
-                    }
-                    protocol::send_ready(&mut stream)?;
-                }
+            match Command::read(&mut session.player.stream).map_err(connection_error)? {
+                Command::ReplaceSong => session.replace_song()?,
+                Command::AssignTracks(tracks) => session.assign_tracks(tracks)?,
                 Command::ReadClock => {
-                    protocol::send_clock(&mut stream, player.now_us(), leaving())?
+                    protocol::send_clock(
+                        &mut session.player.stream,
+                        session.audio.now_us(),
+                        leaving(),
+                    )?;
                 }
                 Command::Schedule {
                     time_us,
                     beat,
                     tempo,
-                } => {
-                    let mut engine = pending.take().ok_or("Missing assignment")?;
-                    engine.set_tempo_percent(tempo.value());
-                    engine.start_at_beat(beat);
-                    player.switch_at(time_us, Some(engine), playback == Playback::Playing)?;
-                    playback = Playback::Starting;
-                    if !is_local_player {
-                        log::info!("Assignment scheduled at beat {beat:.3} (zero-based)");
-                    }
-                }
-                Command::Hold { time_us } => {
-                    player.switch_at(time_us, None, false)?;
-                    playback = Playback::Pausing;
-                }
-                Command::ConfirmAssignment => {
-                    let starting = playback == Playback::Starting;
-                    let applied = playback.confirm(|| player.take_confirmation())?;
-                    if applied && starting && !is_local_player {
-                        log::info!("{name} applied its track assignment in the audio callback.");
-                    }
-                    protocol::send_applied(&mut stream, applied)?;
-                }
+                } => session.schedule(time_us, beat, tempo)?,
+                Command::Hold { time_us } => session.hold(time_us)?,
+                Command::ConfirmAssignment => session.confirm_assignment()?,
                 Command::EndSession => {
-                    // Once told to leave, never reconnect just because the reply was lost.
-                    if let Err(error) = protocol::session::acknowledge_end(&mut stream) {
-                        log::warn!("Could not acknowledge session end: {error}");
-                    }
-                    log::info!("{name} received the end of the session.");
+                    session.acknowledge_end();
                     return Ok(());
                 }
             }
         }
+    }
+}
+
+/// Created once the initial song and audio device are ready.
+struct ActiveSession {
+    pending: Option<Box<LiveEngine>>,
+    playback: Playback,
+    audio: AudioPlayer,
+    song: Song,
+    player: PlayerSession,
+}
+
+impl ActiveSession {
+    fn new(mut player: PlayerSession) -> Result<Self> {
+        let song = player.receive_song()?;
+        let audio = AudioPlayer::new(player.name.character.instruments())?;
+        Ok(Self {
+            pending: None,
+            playback: Playback::Idle,
+            audio,
+            song,
+            player,
+        })
+    }
+
+    fn require_confirmed(&self) -> Result<()> {
+        if matches!(self.playback, Playback::Starting | Playback::Pausing) {
+            return Err("Previous audio change has not been confirmed".into());
+        }
+        Ok(())
+    }
+
+    fn replace_song(&mut self) -> Result<()> {
+        self.require_confirmed()?;
+        self.song = self.player.receive_song()?;
+        self.pending = None;
+        self.playback = Playback::Idle;
+        protocol::send_ready(&mut self.player.stream)?;
+        Ok(())
+    }
+
+    fn assign_tracks(&mut self, tracks: Vec<u8>) -> Result<()> {
+        // Release a superseded part before allocating its replacement.
+        drop(self.pending.take());
+        self.pending = Some(self.audio.prepare_part(&self.song, &tracks)?);
+        if !self.player.is_local() {
+            let part = Assignment {
+                player_id: self.player.id,
+                track_ids: tracks,
+            };
+            log::info!(
+                "\n{}",
+                assignment::format_table(&self.song, &[part], |_| self.player.name)
+            );
+        }
+        protocol::send_ready(&mut self.player.stream)?;
+        Ok(())
+    }
+
+    fn schedule(&mut self, time_us: u64, beat: f64, tempo: TempoPercent) -> Result<()> {
+        self.require_confirmed()?;
+        let mut engine = self.pending.take().ok_or("Missing assignment")?;
+        engine.set_tempo_percent(tempo.value());
+        engine.start_at_beat(beat);
+        self.audio
+            .switch_at(time_us, Some(engine), self.playback == Playback::Playing)?;
+        self.playback = Playback::Starting;
+        if !self.player.is_local() {
+            log::info!("Assignment scheduled at beat {beat:.3} (zero-based)");
+        }
+        Ok(())
+    }
+
+    fn hold(&mut self, time_us: u64) -> Result<()> {
+        self.require_confirmed()?;
+        self.audio.switch_at(time_us, None, false)?;
+        self.playback = Playback::Pausing;
+        Ok(())
+    }
+
+    fn confirm_assignment(&mut self) -> Result<()> {
+        let starting = self.playback == Playback::Starting;
+        let applied = self.playback.confirm(|| self.audio.take_confirmation())?;
+        if applied && starting && !self.player.is_local() {
+            log::info!(
+                "{} applied its track assignment in the audio callback.",
+                self.player.name
+            );
+        }
+        protocol::send_applied(&mut self.player.stream, applied)?;
+        Ok(())
+    }
+
+    fn acknowledge_end(&mut self) {
+        // Once told to leave, never reconnect just because the reply was lost.
+        if let Err(error) = protocol::session::acknowledge_end(&mut self.player.stream) {
+            log::warn!("Could not acknowledge session end: {error}");
+        }
+        log::info!("{} received the end of the session.", self.player.name);
     }
 }
 

@@ -1,15 +1,14 @@
+//! Coordinate players, controller requests and scheduled playback in one session.
 mod band;
 mod catalog;
-mod connected_player;
-mod connections;
 mod playback;
+mod requests;
 mod session_song;
 mod status;
 mod timing;
 
 use self::{
     band::Band,
-    connected_player::Membership,
     playback::{Handoff, Playback},
     session_song::SessionSong,
 };

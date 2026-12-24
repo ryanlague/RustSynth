@@ -1,5 +1,5 @@
 //! Read-only snapshot of the conductor's session and connected players.
-use super::{Conductor, Membership, playback::Playback};
+use super::{Conductor, band::Membership, playback::Playback};
 use std::fmt::Write;
 
 impl Conductor {
