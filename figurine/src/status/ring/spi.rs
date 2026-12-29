@@ -1,0 +1,115 @@
+//! One continuous GRB transfer per frame. See the Raspberry Pi SPI bench notes.
+use super::{COUNT, Frame};
+
+const HZ: u32 = 2_400_000;
+const RESET_BYTES: usize = 120; // 400 µs low at 2.4 MHz, before and after the data.
+const FRAME_BYTES: usize = RESET_BYTES * 2 + COUNT * 9;
+
+fn encode(frame: &Frame) -> [u8; FRAME_BYTES] {
+    let mut bytes = [0; FRAME_BYTES];
+    let mut offset = RESET_BYTES;
+    for &[r, g, b] in frame {
+        for channel in [g, r, b] {
+            // Cap each channel below 10% on the bench, even on the brightest frame.
+            let value = (u16::from(channel) * 25 + 127) / 255;
+            let mut encoded = 0u32;
+            for bit in (0..8).rev() {
+                // Three SPI bits per 800 kHz pixel bit: short or long high pulse.
+                encoded = (encoded << 3)
+                    | if value & (1 << bit) == 0 {
+                        0b100
+                    } else {
+                        0b110
+                    };
+            }
+            bytes[offset..offset + 3].copy_from_slice(&encoded.to_be_bytes()[1..]);
+            offset += 3;
+        }
+    }
+    bytes
+}
+
+#[cfg(target_os = "linux")]
+pub(super) use driver::NeoPixelRing;
+
+#[cfg(target_os = "linux")]
+mod driver {
+    use super::{HZ, encode};
+    use crate::status::ring::{DARK, Frame, LightRing};
+    use spidev::{SpiModeFlags, Spidev, SpidevOptions};
+    use std::io::{self, Write};
+
+    pub(crate) struct NeoPixelRing(Spidev);
+
+    impl NeoPixelRing {
+        pub(crate) fn open() -> io::Result<Self> {
+            let mut spi = Spidev::open("/dev/spidev0.0")?;
+            spi.configure(
+                &SpidevOptions::new()
+                    .bits_per_word(8)
+                    .max_speed_hz(HZ)
+                    .mode(SpiModeFlags::SPI_MODE_0)
+                    .build(),
+            )?;
+            let mut ring = Self(spi);
+            ring.set_pixels(&DARK)?;
+            Ok(ring)
+        }
+
+        fn set_pixels(&mut self, frame: &Frame) -> io::Result<()> {
+            let bytes = encode(frame);
+            if self.0.write(&bytes)? != bytes.len() {
+                return Err(io::Error::other("Partial NeoPixel SPI frame"));
+            }
+            Ok(())
+        }
+    }
+
+    impl LightRing for NeoPixelRing {
+        fn display(&mut self, frame: &Frame, _: &crate::status::FigurineStatus) -> io::Result<()> {
+            self.set_pixels(frame)
+        }
+    }
+
+    impl Drop for NeoPixelRing {
+        fn drop(&mut self) {
+            if let Err(error) = self.set_pixels(&DARK) {
+                log::warn!("Could not turn off ring: {error}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encodes_grb_with_reset_gaps_and_brightness_limit() {
+        let mut pixels = [[0; 3]; COUNT];
+        pixels[0] = [255, 0, 10];
+        let bytes = encode(&pixels);
+        assert!(bytes[..RESET_BYTES].iter().all(|b| *b == 0));
+        assert!(bytes[FRAME_BYTES - RESET_BYTES..].iter().all(|b| *b == 0));
+        assert_eq!(HZ / 3, 800_000);
+        let data = &bytes[RESET_BYTES..FRAME_BYTES - RESET_BYTES];
+        let decoded: Vec<u8> = data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|b| {
+                let bits = u32::from_be_bytes([0, b[0], b[1], b[2]]);
+                (0..8).rev().fold(0, |v, i| {
+                    (v << 1)
+                        | match (bits >> (i * 3)) & 7 {
+                            4 => 0,
+                            6 => 1,
+                            _ => panic!("bad SPI symbol"),
+                        }
+                })
+            })
+            .collect();
+        assert_eq!(&decoded[..3], &[0, 25, 1]);
+        assert!(decoded[3..].iter().all(|v| *v == 0));
+    }
+}

@@ -471,6 +471,36 @@ re-press. Linux filters contact bounce for 25 ms. Presses queued for more
 than 500 ms are discarded to avoid delayed toggles after a network stall.
 The switch controls the whole band. Use Ctrl+C or SIGTERM to exit.
 
+**Local status feedback** works with either role and any input mode. Try the
+24-pixel ring on a laptop with
+
+```sh
+cargo run --release -p figurine -- --role conductor --character Robin --song hey_jude --dev --status simulated
+```
+
+Open the printed loopback URL on the same computer. Click the center button
+to play or pause the whole band from either role. It works without `--dev`
+and follows playback changes from other controls. With `--dev`, Space in
+the terminal works too. Each figurine has its own preview URL.
+
+| Ring | Meaning |
+| --- | --- |
+| Blue sweep | Connecting or reconnecting |
+| Steady blue | Local player ready |
+| Mint pulse | Playing. The beat stays visible through rests and local audio makes the ring brighter. |
+| Dim amber | Playback held after pause or stop |
+| Red pulse | Audio stream error within the last second |
+
+`--status terminal` logs state changes at info level. The default
+`--status off` skips the reporting thread and audio level scan.
+
+On Linux, `--status neopixel` uses the same animation on a 24-pixel RGB
+ring. Complete the bench wiring and single-pixel check first. Reserve
+SPI0 for the ring, enable access to `/dev/spidev0.0` and use GPIO10
+(MOSI) through the level shifter. The driver requests 2.4 MHz and caps
+each channel at 25/255. The preview illustrates the patterns and does
+not predict physical brightness. Normal shutdown clears the ring.
+
 The conductor checks heartbeats and playback confirmations on successive loop
 iterations. Clock sync, playback commands and song preparation still run in
 sequence with deadlines in [config.rs](figurine/src/config.rs). If clock sync

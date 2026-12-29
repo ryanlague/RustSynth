@@ -14,6 +14,7 @@ impl Figurine {
             let Err(error) = self.shutdown.finish_attempt(result) else {
                 return Ok(());
             };
+            self.status.reconnecting();
             let Some(delay) = self.retry_delay(error.as_ref()) else {
                 return Err(error);
             };
@@ -79,7 +80,11 @@ impl Figurine {
         self.start_input(connection.controller)?;
         // A handshake followed by a truncated song is still a failed attempt.
         let mut ready = false;
-        let result = player.run(|| self.shutdown.requested(), || ready = true);
+        let result = player.run(
+            self.status.clone(),
+            || self.shutdown.requested(),
+            || ready = true,
+        );
         if ready {
             *recovering_since = Instant::now();
         }

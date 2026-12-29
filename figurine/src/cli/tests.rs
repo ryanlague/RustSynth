@@ -186,3 +186,37 @@ fn input_modes_work_for_both_roles_and_conflict_with_dev() {
         }
     }
 }
+
+#[test]
+fn status_is_optional_and_independent_of_local_controls() {
+    let base = ["figurine", "--role", "bandmate", "--character", "Wren"];
+    let args = Args::try_parse_from(base).unwrap();
+    assert!(
+        args.status
+            .outputs(Box::new(RemoteOnly))
+            .unwrap()
+            .1
+            .is_none()
+    );
+    let parse = |extra: &[&str]| {
+        Args::try_parse_from(base.into_iter().chain(extra.iter().copied())).unwrap()
+    };
+    let args = parse(&["--dev", "--status", "terminal"]);
+    assert!(matches!(args.input, InputMode::Terminal));
+    assert!(
+        args.status
+            .outputs(Box::new(RemoteOnly))
+            .unwrap()
+            .1
+            .is_some()
+    );
+    let args = parse(&["--input", "button", "--status", "simulated"]);
+    assert!(matches!(args.status, StatusMode::Simulated));
+    #[cfg(not(target_os = "linux"))]
+    assert!(
+        parse(&["--status", "neopixel"])
+            .status
+            .outputs(Box::new(RemoteOnly))
+            .is_err()
+    );
+}

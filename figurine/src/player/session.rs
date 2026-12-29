@@ -1,6 +1,6 @@
 //! Translate conductor commands into local playback changes and replies.
 use super::audio::AudioPlayer;
-use crate::network::Stream;
+use crate::{network::Stream, status::StatusFeed};
 use engine::{
     assignment::{self, Assignment},
     character::{Character, CharacterName},
@@ -85,8 +85,14 @@ impl PlayerSession {
         Ok(song)
     }
 
-    pub(crate) fn run(self, leaving: impl Fn() -> bool, on_ready: impl FnOnce()) -> Result<()> {
-        let mut session = ActiveSession::new(self)?;
+    pub(crate) fn run(
+        self,
+        status: StatusFeed,
+        leaving: impl Fn() -> bool,
+        on_ready: impl FnOnce(),
+    ) -> Result<()> {
+        let mut session = ActiveSession::new(self, status.clone())?;
+        status.connected();
         on_ready();
         loop {
             match Command::read(&mut session.player.stream).map_err(connection_error)? {
@@ -125,9 +131,9 @@ struct ActiveSession {
 }
 
 impl ActiveSession {
-    fn new(mut player: PlayerSession) -> Result<Self> {
+    fn new(mut player: PlayerSession, status: StatusFeed) -> Result<Self> {
         let song = player.receive_song()?;
-        let audio = AudioPlayer::new(player.name.character.instruments())?;
+        let audio = AudioPlayer::new(player.name.character.instruments(), status)?;
         Ok(Self {
             pending: None,
             playback: Playback::Idle,

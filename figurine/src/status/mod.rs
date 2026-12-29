@@ -1,0 +1,257 @@
+//! Local device feedback. Only the reporting thread calls output drivers.
+mod ring;
+#[cfg(target_os = "linux")]
+pub(crate) use ring::neopixel;
+pub(crate) use ring::simulated;
+
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+        mpsc,
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConnectionState {
+    Connecting,
+    Connected,
+    Error,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlaybackState {
+    Ready,
+    Playing,
+    Held,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FigurineStatus {
+    pub connection: ConnectionState,
+    pub playback: PlaybackState,
+    pub amplitude: f32,
+    pub beat_position: f64,
+}
+
+pub(crate) trait StatusReporter: Send {
+    fn update(&mut self, status: &FigurineStatus) -> io::Result<()>;
+}
+
+#[derive(Default)]
+pub(crate) struct TerminalReporter(Option<(ConnectionState, PlaybackState)>);
+
+impl StatusReporter for TerminalReporter {
+    fn update(&mut self, status: &FigurineStatus) -> io::Result<()> {
+        let state = (status.connection, status.playback);
+        if self.0 != Some(state) {
+            log::info!("Status: {:?} / {:?}", state.0, state.1);
+            self.0 = Some(state);
+        }
+        Ok(())
+    }
+}
+
+// Each value is independent telemetry, never used to synchronize audio.
+#[derive(Default)]
+struct Signals {
+    connected: AtomicBool,
+    audio_error: AtomicBool,
+    playing: AtomicBool,
+    held: AtomicBool,
+    peak: AtomicU32,
+    beat: AtomicU64,
+}
+
+impl Signals {
+    fn sample(&self) -> FigurineStatus {
+        let connection = if self.audio_error.swap(false, Relaxed) {
+            ConnectionState::Error
+        } else if self.connected.load(Relaxed) {
+            ConnectionState::Connected
+        } else {
+            ConnectionState::Connecting
+        };
+        let playback = if self.playing.load(Relaxed) {
+            PlaybackState::Playing
+        } else if self.held.load(Relaxed) {
+            PlaybackState::Held
+        } else {
+            PlaybackState::Ready
+        };
+        FigurineStatus {
+            connection,
+            playback,
+            amplitude: f32::from_bits(self.peak.swap(0, Relaxed)),
+            beat_position: f64::from_bits(self.beat.load(Relaxed)),
+        }
+    }
+}
+
+/// Disabled by default. No worker, sample scan or heap allocation in that case.
+#[derive(Clone, Default)]
+pub(crate) struct StatusFeed(Option<Arc<Signals>>);
+
+impl StatusFeed {
+    #[cfg(test)]
+    pub(crate) fn monitor() -> (Self, impl Fn() -> FigurineStatus) {
+        let signals = Arc::new(Signals::default());
+        (Self(Some(signals.clone())), move || signals.sample())
+    }
+
+    pub fn connected(&self) {
+        if let Some(s) = &self.0 {
+            s.connected.store(true, Relaxed);
+        }
+    }
+
+    pub fn reconnecting(&self) {
+        if let Some(s) = &self.0 {
+            s.connected.store(false, Relaxed);
+            s.playing.store(false, Relaxed);
+            s.held.store(false, Relaxed);
+            s.peak.store(0, Relaxed);
+            s.beat.store(0, Relaxed);
+        }
+    }
+
+    pub fn audio_error(&self) {
+        if let Some(s) = &self.0 {
+            s.audio_error.store(true, Relaxed);
+        }
+    }
+
+    pub fn hold(&self) {
+        if let Some(s) = &self.0 {
+            s.held.store(true, Relaxed);
+            s.playing.store(false, Relaxed);
+            s.peak.store(0, Relaxed);
+        }
+    }
+
+    pub fn rendered(&self, samples: &[f32], beat: impl FnOnce() -> f64) {
+        if let Some(s) = &self.0 {
+            let peak = samples
+                .iter()
+                .fold(0.0_f32, |max, v| max.max(v.abs()))
+                .min(1.);
+            // Positive IEEE floats have the same bit ordering as unsigned integers.
+            s.peak.fetch_max(peak.to_bits(), Relaxed);
+            s.beat.store(beat().to_bits(), Relaxed);
+            s.playing.store(true, Relaxed);
+        }
+    }
+}
+
+pub(crate) struct Reporting {
+    pub feed: StatusFeed,
+    stop: mpsc::Sender<()>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Reporting {
+    pub fn start(mut reporter: Box<dyn StatusReporter>) -> io::Result<Self> {
+        let signals = Arc::new(Signals::default());
+        let feed = StatusFeed(Some(signals.clone()));
+        let (stop, rx) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("status".into())
+            .spawn(move || {
+                loop {
+                    if let Err(error) = reporter.update(&signals.sample()) {
+                        log::error!("Status output stopped: {error}");
+                        break;
+                    }
+                    if !matches!(
+                        rx.recv_timeout(Duration::from_millis(33)),
+                        Err(mpsc::RecvTimeoutError::Timeout)
+                    ) {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self {
+            feed,
+            stop,
+            worker: Some(worker),
+        })
+    }
+}
+
+impl Drop for Reporting {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+        {
+            log::error!("Status worker panicked");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disabled_feed_skips_tempo_lookup() {
+        StatusFeed::default().rendered(&[], || panic!("unused beat"));
+    }
+
+    #[test]
+    fn peaks_survive_quiet_blocks_but_do_not_leak_into_reconnections() {
+        let (feed, sample) = StatusFeed::monitor();
+        assert_eq!(sample().connection, ConnectionState::Connecting);
+        feed.connected();
+        assert_eq!(sample().playback, PlaybackState::Ready);
+        feed.rendered(&[-0.8, 0.25], || 1.5);
+        feed.rendered(&[0.1, 0.], || 1.6);
+        let snapshot = sample();
+        assert_eq!(snapshot.amplitude, 0.8);
+        assert_eq!(snapshot.beat_position, 1.6);
+        assert_eq!(sample().amplitude, 0.);
+        feed.audio_error();
+        assert_eq!(sample().connection, ConnectionState::Error);
+        assert_eq!(sample().connection, ConnectionState::Connected);
+        feed.hold();
+        feed.rendered(&[0.9], || 2.);
+        feed.reconnecting();
+        let snapshot = sample();
+        assert_eq!(snapshot.connection, ConnectionState::Connecting);
+        assert_eq!(snapshot.playback, PlaybackState::Ready);
+        assert_eq!(snapshot.beat_position, 0.);
+        assert_eq!(snapshot.amplitude, 0.);
+    }
+
+    #[test]
+    fn injected_reporter_receives_status_and_is_released_on_shutdown() {
+        struct Capture(mpsc::Sender<FigurineStatus>);
+        impl StatusReporter for Capture {
+            fn update(&mut self, status: &FigurineStatus) -> io::Result<()> {
+                self.0.send(*status).unwrap();
+                Ok(())
+            }
+        }
+        let (tx, rx) = mpsc::channel();
+        let worker = Reporting::start(Box::new(Capture(tx))).unwrap();
+        let first = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(first.connection, ConnectionState::Connecting);
+        worker.feed.connected();
+        worker.feed.rendered(&[0.5], || 4.);
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            let next = rx
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                .unwrap();
+            if next.playback == PlaybackState::Playing {
+                assert_eq!(next.beat_position, 4.);
+                break;
+            }
+        }
+        drop(worker);
+        assert!(rx.into_iter().all(|s| s.playback == PlaybackState::Playing));
+    }
+}

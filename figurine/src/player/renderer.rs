@@ -1,4 +1,5 @@
 //! Apply an assignment at the first audio frame on or after its deadline.
+use crate::status::StatusFeed;
 use engine::live_engine::LiveEngine;
 use std::sync::mpsc::{Receiver, SyncSender};
 
@@ -15,6 +16,7 @@ pub(super) struct Renderer {
     completed: SyncSender<Option<Box<LiveEngine>>>,
     current: Option<Box<LiveEngine>>,
     pending: Option<EngineChange>,
+    status: StatusFeed,
 }
 
 impl Renderer {
@@ -23,6 +25,7 @@ impl Renderer {
         sample_rate: u32,
         incoming: Receiver<EngineChange>,
         completed: SyncSender<Option<Box<LiveEngine>>>,
+        status: StatusFeed,
     ) -> Self {
         Self {
             channels,
@@ -31,6 +34,7 @@ impl Renderer {
             completed,
             current: None,
             pending: None,
+            status,
         }
     }
 
@@ -60,6 +64,9 @@ impl Renderer {
             next.inherit_playing_voices(previous);
         }
         let previous = std::mem::replace(&mut self.current, change.engine);
+        if self.current.is_none() {
+            self.status.hold();
+        }
         // Only one handoff can be outstanding. Even the first start acknowledges
         // with a message (None). The session thread drops the old engine.
         let _ = self.completed.try_send(previous);
@@ -70,6 +77,7 @@ impl Renderer {
             for frame in output.chunks_exact_mut(self.channels) {
                 engine.next_frame(frame);
             }
+            self.status.rendered(output, || engine.playback_beat());
         } else {
             output.fill(0.);
         }
@@ -86,7 +94,9 @@ mod tests {
     fn start_and_hold_split_stereo_buffers_at_the_first_due_frame() {
         let (changes, incoming) = sync_channel(1);
         let (completed, confirmations) = sync_channel(1);
-        let mut renderer = Renderer::new(2, 48_000, incoming, completed);
+        use crate::status::PlaybackState;
+        let (feed, sample) = StatusFeed::monitor();
+        let mut renderer = Renderer::new(2, 48_000, incoming, completed, feed);
         let song = songs::get("fur_elise").unwrap();
         let set = characters::get("Linnet").unwrap().instruments;
         let mut engine = song.prepare_playback(&[1], 48000, set).unwrap();
@@ -103,7 +113,18 @@ mod tests {
             .unwrap();
         renderer.render(&mut output, 0);
         assert!(confirmations.try_recv().is_err());
+        assert_eq!(sample().playback, PlaybackState::Ready);
         renderer.render(&mut output, 1_000_000);
+        let status = sample();
+        assert_eq!(status.playback, PlaybackState::Playing);
+        assert_eq!(
+            status.beat_position,
+            renderer.current.as_ref().unwrap().playback_beat()
+        );
+        assert_eq!(
+            status.amplitude,
+            output.iter().fold(0f32, |a, v| a.max(v.abs()))
+        );
         // 501 microseconds at 48 kHz falls just after frame 24.
         assert!(confirmations.try_recv().unwrap().is_none());
         assert_eq!(renderer.current.as_ref().unwrap().preview_position(), 23);
@@ -117,7 +138,10 @@ mod tests {
             .unwrap();
         renderer.render(&mut output, 2_000_000);
         assert!(confirmations.try_recv().is_err());
+        assert_eq!(sample().playback, PlaybackState::Playing);
         renderer.render(&mut output, 3_000_000);
+        assert_eq!(sample().playback, PlaybackState::Held);
+        assert_eq!(sample().amplitude, 0.);
         assert_eq!(output, [0.; 96]);
         assert_eq!(
             confirmations

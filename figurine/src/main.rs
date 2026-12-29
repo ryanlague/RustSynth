@@ -6,6 +6,7 @@ mod input;
 mod network;
 mod player;
 mod runtime;
+mod status;
 
 use clap::Parser;
 use cli::Args;

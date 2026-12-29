@@ -6,6 +6,7 @@ mod shutdown;
 use crate::{
     input::{ExitCallback, InputSource},
     network::{FigurineConnector, NetworkProvider},
+    status::{Reporting, StatusFeed, StatusReporter},
 };
 use controller::Controller;
 use engine::character::Character;
@@ -26,6 +27,8 @@ pub(crate) struct Figurine {
     connector: Box<dyn FigurineConnector>,
     input: Box<dyn InputSource>,
     input_started: bool,
+    reporter: Option<Box<dyn StatusReporter>>,
+    status: StatusFeed,
     recovery_timeout: Duration,
     shutdown: Arc<Shutdown>,
 }
@@ -43,9 +46,16 @@ impl Figurine {
             connector,
             input,
             input_started: false,
+            reporter: None,
+            status: StatusFeed::default(),
             recovery_timeout: Duration::from_secs(crate::config::RECOVERY_TIMEOUT_SECS),
             shutdown: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_reporter(mut self, reporter: Box<dyn StatusReporter>) -> Self {
+        self.reporter = Some(reporter);
+        self
     }
 
     pub(crate) fn with_recovery_timeout(mut self, timeout: Duration) -> Self {
@@ -54,12 +64,17 @@ impl Figurine {
     }
 
     pub(crate) fn run(mut self, role: Role) -> Result<()> {
+        let reporting = self.reporter.take().map(Reporting::start).transpose()?;
+        if let Some(output) = &reporting {
+            self.status = output.feed.clone();
+        }
         let result = match role {
             Role::Conductor { song } => self.host(&song),
             Role::Bandmate { schedule } => self.join(schedule),
         };
         // Release GPIO and finish any in-flight button command before restoring Wi-Fi.
         drop(self.input);
+        drop(reporting);
         let disconnect = self.network_provider.disconnect();
         if let Err(error) = result {
             if let Err(cleanup_error) = disconnect {

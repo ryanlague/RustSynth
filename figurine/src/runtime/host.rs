@@ -19,6 +19,7 @@ impl Figurine {
         // Establish player 1 before accepting bandmates on the public listener.
         let (player_stream, conductor_stream) = self.connector.connect_local_player()?;
         let character = self.character;
+        let status = self.status.clone();
         let player = thread::Builder::new()
             .name("local-player".into())
             .spawn(move || {
@@ -28,7 +29,9 @@ impl Figurine {
                     protocol::Schedule::DEFAULT_MEMBERSHIP,
                 )
                 .map_err(|e| e.to_string())?;
-                player.run(|| false, || {}).map_err(|e| e.to_string())
+                player
+                    .run(status, || false, || {})
+                    .map_err(|e| e.to_string())
             })?;
 
         let result = conductor.host(conductor_stream, || self.shutdown.requested());

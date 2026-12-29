@@ -5,6 +5,7 @@ use crate::{
         ExistingNetwork, HOTSPOT_IP, LinuxWifi, NetworkProvider, StoredPairing, TcpConnector,
     },
     runtime::{Figurine, Role},
+    status::{self, StatusReporter},
 };
 use clap::{CommandFactory, Parser, ValueEnum, builder::ArgPredicate, error::ErrorKind};
 use controller::{DEFAULT_CONDUCTOR, Schedule};
@@ -94,6 +95,38 @@ impl InputMode {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum StatusMode {
+    Off,
+    Terminal,
+    Simulated,
+    Neopixel,
+}
+
+type DeviceIo = (Box<dyn InputSource>, Option<Box<dyn StatusReporter>>);
+
+impl StatusMode {
+    fn outputs(self, input: Box<dyn InputSource>) -> std::io::Result<DeviceIo> {
+        let reporter: Box<dyn StatusReporter> = match self {
+            Self::Off => return Ok((input, None)),
+            Self::Terminal => Box::new(status::TerminalReporter::default()),
+            Self::Simulated => {
+                let (input, reporter) = status::simulated(input)?;
+                return Ok((input, Some(reporter)));
+            }
+            #[cfg(target_os = "linux")]
+            Self::Neopixel => status::neopixel()?,
+            #[cfg(not(target_os = "linux"))]
+            Self::Neopixel => {
+                return Err(std::io::Error::other(
+                    "--status neopixel requires Linux SPI",
+                ));
+            }
+        };
+        Ok((input, Some(reporter)))
+    }
+}
+
 #[derive(Parser)]
 #[command(about = "Run a figurine")]
 pub(crate) struct Args {
@@ -139,6 +172,10 @@ pub(crate) struct Args {
     #[arg(long)]
     dev: bool,
 
+    /// Report local status. Simulated opens a local ring and button server.
+    #[arg(long, value_enum, default_value = "off")]
+    status: StatusMode,
+
     /// Minimum log level: off, error, warn, info, debug, or trace.
     #[arg(long, default_value_t = log::LevelFilter::Info)]
     pub(crate) log_level: log::LevelFilter,
@@ -165,7 +202,13 @@ impl Args {
         let network_provider = self.network.provider()?;
         let connector = Box::new(TcpConnector::new(address));
         let input = self.input.source()?;
+        let (input, reporter) = self.status.outputs(input).map_err(|e| {
+            Self::command().error(ErrorKind::Io, format!("Cannot open status output: {e}"))
+        })?;
         let mut figurine = Figurine::new(self.character, network_provider, connector, input);
+        if let Some(reporter) = reporter {
+            figurine = figurine.with_reporter(reporter);
+        }
         if let Some(seconds) = self.recovery_timeout_secs {
             figurine = figurine.with_recovery_timeout(std::time::Duration::from_secs(seconds));
         }

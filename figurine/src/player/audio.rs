@@ -1,5 +1,6 @@
 //! Own the output stream and exchange scheduled changes with the audio callback.
 use super::renderer::{EngineChange, Renderer};
+use crate::status::StatusFeed;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use engine::{
     instrument_set::InstrumentSet, live_engine::LiveEngine, mixer::MixerConfig, song::Song,
@@ -20,7 +21,10 @@ pub(super) struct AudioPlayer {
 }
 
 impl AudioPlayer {
-    pub(super) fn new(instruments: InstrumentSet) -> Result<Self, Box<dyn Error>> {
+    pub(super) fn new(
+        instruments: InstrumentSet,
+        status: StatusFeed,
+    ) -> Result<Self, Box<dyn Error>> {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
@@ -30,7 +34,8 @@ impl AudioPlayer {
         let channels = usize::from(supported.channels());
         let (changes, incoming) = sync_channel(1);
         let (completed, confirmations) = sync_channel(1);
-        let mut renderer = Renderer::new(channels, sample_rate, incoming, completed);
+        let mut renderer =
+            Renderer::new(channels, sample_rate, incoming, completed, status.clone());
         if supported.sample_format() != cpal::SampleFormat::F32 {
             return Err(format!(
                 "Unsupported output sample format: {}",
@@ -51,6 +56,7 @@ impl AudioPlayer {
                 renderer.render(output, info.timestamp().playback.as_nanos());
             },
             move |error| {
+                status.audio_error();
                 errors_since_report += 1;
                 let now = Instant::now();
                 if last_error_report.is_none_or(|last| now.duration_since(last) >= crate::config::AUDIO_ERROR_INTERVAL) {
