@@ -58,6 +58,8 @@ impl Figurine {
             Role::Conductor { song } => self.host(&song),
             Role::Bandmate { schedule } => self.join(schedule),
         };
+        // Release GPIO and finish any in-flight button command before restoring Wi-Fi.
+        drop(self.input);
         let disconnect = self.network_provider.disconnect();
         if let Err(error) = result {
             if let Err(cleanup_error) = disconnect {

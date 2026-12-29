@@ -451,9 +451,25 @@ cargo run -p figurine -- --role bandmate --character Wren
 Add `--address HOST:PORT` to the bandmate command to connect to a conductor on
 another machine.
 
-The CLI selects an `InputSource` for each figurine. `RemoteOnly` uses network
-commands and `TerminalInput` adds keyboard buttons. Future physical controls
-can implement the same trait and send commands through the supplied `Controller`.
+Choose one local input for either role. Remote commands work in every mode.
+`--input remote` is the default. `--input terminal` is equivalent to `--dev`.
+
+On a Raspberry Pi 4 running recent Raspberry Pi OS, use `--input button` for
+a single play/pause switch. With power disconnected, wire BCM GPIO17
+(physical pin 11) through 10 kΩ to 3.3 V (pin 1), and through a normally
+open momentary switch to ground (pin 6). Never connect GPIO17 to 5 V.
+
+```sh
+cargo run --release -p figurine -- --role conductor --song hey_jude --character Robin --input button --address 0.0.0.0:9000
+```
+
+On a trusted LAN, bandmates can also use `--input button` with the conductor's
+address. The account needs access to line 17 on `/dev/gpiochip0` with Linux
+GPIO v2 debounce support. Wait for the ready log. Verify one toggle per
+press, none on release or hold, and a second toggle after release and
+re-press. Linux filters contact bounce for 25 ms. Presses queued for more
+than 500 ms are discarded to avoid delayed toggles after a network stall.
+The switch controls the whole band. Use Ctrl+C or SIGTERM to exit.
 
 The conductor checks heartbeats and playback confirmations on successive loop
 iterations. Clock sync, playback commands and song preparation still run in

@@ -6,7 +6,7 @@ use crate::{
     },
     runtime::{Figurine, Role},
 };
-use clap::{CommandFactory, Parser, ValueEnum, error::ErrorKind};
+use clap::{CommandFactory, Parser, ValueEnum, builder::ArgPredicate, error::ErrorKind};
 use controller::{DEFAULT_CONDUCTOR, Schedule};
 use engine::character::Character;
 use std::net::SocketAddr;
@@ -71,6 +71,29 @@ impl NetworkMode {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum InputMode {
+    Remote,
+    Button,
+    Terminal,
+}
+
+impl InputMode {
+    fn source(self) -> clap::error::Result<Box<dyn InputSource>> {
+        match self {
+            Self::Remote => Ok(Box::new(RemoteOnly)),
+            Self::Terminal => Ok(Box::new(TerminalInput::default())),
+            #[cfg(target_os = "linux")]
+            Self::Button => Ok(Box::new(crate::input::ButtonInput::default())),
+            #[cfg(not(target_os = "linux"))]
+            Self::Button => Err(Args::command().error(
+                ErrorKind::InvalidValue,
+                "--input button requires Linux GPIO on a Raspberry Pi",
+            )),
+        }
+    }
+}
+
 #[derive(Parser)]
 #[command(about = "Run a figurine")]
 pub(crate) struct Args {
@@ -102,7 +125,17 @@ pub(crate) struct Args {
     ))]
     schedule: Option<Schedule>,
 
-    /// Simulate device buttons with terminal keys.
+    /// Local controls. Remote commands remain available in every mode.
+    #[arg(
+        long,
+        value_enum,
+        default_value = "remote",
+        default_value_if("dev", ArgPredicate::IsPresent, "terminal"),
+        conflicts_with = "dev"
+    )]
+    input: InputMode,
+
+    /// Shortcut for --input terminal.
     #[arg(long)]
     dev: bool,
 
@@ -131,11 +164,7 @@ impl Args {
         let address = self.network.address(self.address)?;
         let network_provider = self.network.provider()?;
         let connector = Box::new(TcpConnector::new(address));
-        let input: Box<dyn InputSource> = if self.dev {
-            Box::new(TerminalInput::default())
-        } else {
-            Box::new(RemoteOnly)
-        };
+        let input = self.input.source()?;
         let mut figurine = Figurine::new(self.character, network_provider, connector, input);
         if let Some(seconds) = self.recovery_timeout_secs {
             figurine = figurine.with_recovery_timeout(std::time::Duration::from_secs(seconds));

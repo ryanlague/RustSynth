@@ -150,14 +150,39 @@ fn song_and_schedule_are_role_specific() {
 }
 
 #[test]
-fn dev_is_optional_for_both_roles() {
+fn input_modes_work_for_both_roles_and_conflict_with_dev() {
     for role in ["bandmate", "conductor"] {
         let mut args = vec!["figurine", "--role", role, "--character", "Robin"];
         if role == "conductor" {
             args.extend(["--song", "hey_jude"]);
         }
-        assert!(!Args::try_parse_from(&args).unwrap().dev);
-        args.push("--dev");
-        assert!(Args::try_parse_from(&args).unwrap().dev);
+        assert!(matches!(
+            Args::try_parse_from(&args).unwrap().input,
+            InputMode::Remote
+        ));
+        let mut dev = args.clone();
+        dev.push("--dev");
+        assert!(matches!(
+            Args::try_parse_from(dev).unwrap().input,
+            InputMode::Terminal
+        ));
+        for mode in ["remote", "terminal", "button"] {
+            let mut flags = args.clone();
+            flags.extend(["--input", mode]);
+            let parsed = Args::try_parse_from(&flags).unwrap();
+            if mode == "button" && !cfg!(target_os = "linux") {
+                assert_eq!(
+                    parsed.into_startup().err().unwrap().kind(),
+                    ErrorKind::InvalidValue
+                );
+            } else {
+                parsed.into_startup().unwrap();
+            }
+            flags.push("--dev");
+            assert_eq!(
+                Args::try_parse_from(flags).err().unwrap().kind(),
+                ErrorKind::ArgumentConflict
+            );
+        }
     }
 }

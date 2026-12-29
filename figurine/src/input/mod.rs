@@ -1,4 +1,9 @@
 //! Local controls send commands through the same controller as the remote CLI.
+#[cfg(any(target_os = "linux", test))]
+mod button;
+#[cfg(target_os = "linux")]
+pub(crate) use button::ButtonInput;
+
 #[cfg(unix)]
 mod terminal;
 #[cfg(unix)]
@@ -31,6 +36,6 @@ pub(crate) struct TerminalInput;
 #[cfg(not(unix))]
 impl InputSource for TerminalInput {
     fn start(&mut self, _controller: Controller, _exit: ExitCallback) -> io::Result<()> {
-        Err(io::Error::other("--dev requires a Unix terminal"))
+        Err(io::Error::other("Terminal input requires Unix"))
     }
 }

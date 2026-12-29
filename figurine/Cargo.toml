@@ -15,7 +15,10 @@ controller.workspace = true
 uuid = { version = "1.29.3", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", features = ["term"] }
+nix = { version = "0.32", features = ["term", "time"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { version = "0.32", features = ["resource"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpiocdev = { version = "0.7", default-features = false, features = ["uapi_v2"] }

@@ -57,10 +57,22 @@ fn managed_bandmate_retries_wifi_and_tcp_then_stops_on_invalid_protocol() {
             unreachable!()
         }
     }
-    struct Buttons(Arc<AtomicUsize>);
+    struct Buttons {
+        starts: Arc<AtomicUsize>,
+        wifi_cleanups: Arc<AtomicUsize>,
+    }
+    impl Drop for Buttons {
+        fn drop(&mut self) {
+            assert_eq!(
+                self.wifi_cleanups.load(Ordering::Relaxed),
+                0,
+                "input outlived Wi-Fi"
+            );
+        }
+    }
     impl InputSource for Buttons {
         fn start(&mut self, _: Controller, _: ExitCallback) -> io::Result<()> {
-            self.0.fetch_add(1, Ordering::Relaxed);
+            self.starts.fetch_add(1, Ordering::Relaxed);
             Ok(())
         }
     }
@@ -84,7 +96,10 @@ fn managed_bandmate_retries_wifi_and_tcp_then_stops_on_invalid_protocol() {
             cleanup: cleanup.clone(),
         }),
         Box::new(FlakyConnector(attempts.clone())),
-        Box::new(Buttons(starts.clone())),
+        Box::new(Buttons {
+            starts: starts.clone(),
+            wifi_cleanups: cleanup.clone(),
+        }),
     );
     let error = figurine
         .run(Role::Bandmate {

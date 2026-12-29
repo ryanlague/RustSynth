@@ -16,7 +16,9 @@ impl InputSource for TerminalInput {
     fn start(&mut self, controller: Controller, exit: ExitCallback) -> io::Result<()> {
         let stdin = io::stdin();
         if !stdin.is_terminal() {
-            return Err(io::Error::other("--dev requires a terminal on stdin"));
+            return Err(io::Error::other(
+                "Terminal input requires a terminal on stdin",
+            ));
         }
 
         let original = termios::tcgetattr(&stdin)?;
