@@ -13,13 +13,14 @@ impl Figurine {
             return Ok(());
         }
         let endpoint = self.connector.listen_for_connections()?;
-        let conductor = Conductor::new(endpoint.listener, song, self.network_provider.name())?;
+        let mut conductor = Conductor::new(endpoint.listener, song, self.network_provider.name())?;
+        conductor.observer = self.devices.observer.clone();
         self.start_input(endpoint.controller)?;
 
         // Establish player 1 before accepting bandmates on the public listener.
         let (player_stream, conductor_stream) = self.connector.connect_local_player()?;
         let character = self.character;
-        let status = self.status.clone();
+        let devices = self.devices.clone();
         let player = thread::Builder::new()
             .name("local-player".into())
             .spawn(move || {
@@ -30,7 +31,7 @@ impl Figurine {
                 )
                 .map_err(|e| e.to_string())?;
                 player
-                    .run(status, || false, || {})
+                    .run(devices, || false, || {})
                     .map_err(|e| e.to_string())
             })?;
 

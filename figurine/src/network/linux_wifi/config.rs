@@ -8,7 +8,7 @@ use std::{
 };
 
 /// The AP's IPv4 address is also the TCP destination for every bandmate.
-pub(crate) const HOTSPOT_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 50, 1);
+pub const HOTSPOT_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 50, 1);
 pub(super) const RETRY: Duration = Duration::from_secs(3);
 pub(super) const CHECK_INTERVAL: Duration = Duration::from_secs(5);
 

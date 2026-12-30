@@ -1,13 +1,4 @@
-//! Start one figurine with the requested role and controls.
 mod cli;
-mod conductor;
-mod config;
-mod input;
-mod network;
-mod player;
-mod runtime;
-mod status;
-
 use clap::Parser;
 use cli::Args;
 use std::error::Error;
@@ -18,7 +9,6 @@ fn main() {
         std::process::exit(1);
     }
 }
-
 fn run() -> Result<(), Box<dyn Error>> {
     engine::storage::characters::install()?;
     let args = Args::parse();

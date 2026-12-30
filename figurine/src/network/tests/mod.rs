@@ -159,7 +159,8 @@ fn timing_overrides_leave_subsequent_requests_unchanged() {
     let connector = MockConnector::default();
     let c = connector.connect_to_conductor().unwrap().controller;
     c.at(Schedule::NextBeat).change_song("dammit").unwrap();
-    c.at(Schedule::Immediate).next_song().unwrap();
+    c.at(Schedule::LoopBoundary).next_song().unwrap();
+    c.next_song().unwrap();
     c.at(Schedule::LoopBoundary).tempo(80).unwrap();
     c.pause().unwrap();
     c.previous_song().unwrap();
@@ -174,13 +175,14 @@ fn timing_overrides_leave_subsequent_requests_unchanged() {
         ("dammit".into(), Schedule::NextBeat)
     );
     for expected in [
+        (Action::NextSong, Schedule::LoopBoundary),
         (Action::NextSong, Schedule::Immediate),
         (
             Action::Tempo(TempoPercent::new(80).unwrap()),
             Schedule::LoopBoundary,
         ),
         (Action::Pause, Schedule::Immediate),
-        (Action::PreviousSong, Schedule::LoopBoundary),
+        (Action::PreviousSong, Schedule::Immediate),
     ] {
         bytes.read_exact(&mut greeting).unwrap();
         assert_eq!(
@@ -192,7 +194,7 @@ fn timing_overrides_leave_subsequent_requests_unchanged() {
     assert_eq!(&greeting, song_change::GREETING);
     assert_eq!(
         song_change::read_request(&mut bytes, &greeting).unwrap(),
-        ("hey_jude".into(), Schedule::LoopBoundary)
+        ("hey_jude".into(), Schedule::Immediate)
     );
     assert!(bytes.is_empty());
 }

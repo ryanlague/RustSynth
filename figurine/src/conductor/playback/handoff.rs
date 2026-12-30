@@ -26,9 +26,13 @@ impl Conductor {
             }
             self.band.reassign_tracks(&self.song)?;
         };
-        let clock = match change {
-            Change::Song { outgoing } => outgoing,
-            _ => &self.song,
+        // Preparation overlaps the button feedback. Slow players still get the full sync lead.
+        let (clock, earliest) = match change {
+            Change::Song {
+                outgoing,
+                not_before_us,
+            } => (outgoing, earliest.max(not_before_us)),
+            _ => (&self.song, earliest),
         };
         let (time, boundary) = self.playback.deadline(clock, earliest, schedule);
         let beat = if matches!(change, Change::Song { .. }) {
@@ -42,8 +46,10 @@ impl Conductor {
         };
         let player_ids = self.band.schedule(time, Some((beat, percent)))?;
 
+        let outgoing = matches!(change, Change::Song { .. }).then(|| clock.name.clone());
         let notice = self.advance_clock(change, time, beat);
         self.scheduled_handoff = Some(Handoff {
+            outgoing,
             notice,
             time_us: time,
             player_ids,

@@ -6,6 +6,12 @@ use super::{
 use engine::{assignment::AssignmentTrack, song::Song};
 use protocol::Schedule;
 
+pub(super) struct QueuedSong {
+    pub song: SessionSong,
+    pub schedule: Schedule,
+    not_before_us: u64,
+}
+
 pub(super) struct SessionSong {
     pub(super) name: String,
     pub(super) score: Song,
@@ -51,13 +57,23 @@ impl SessionSong {
 }
 
 impl Conductor {
-    pub(super) fn queue_song(&mut self, name: &str, schedule: Schedule) -> Result<()> {
+    pub(super) fn queue_song(
+        &mut self,
+        name: &str,
+        schedule: Schedule,
+        lead: std::time::Duration,
+    ) -> Result<()> {
         if self.next_song.is_some() {
             return Err("A song change is already queued".into());
         }
         let mut next = SessionSong::load(name)?;
         next.tempo.set_percent(self.song.tempo.percent());
-        self.next_song = Some((next, schedule));
+        let not_before_us = (self.epoch.elapsed() + lead).as_micros() as u64;
+        self.next_song = Some(QueuedSong {
+            song: next,
+            schedule,
+            not_before_us,
+        });
         log::info!("Song change queued: {name} ({schedule}).");
         Ok(())
     }
@@ -66,7 +82,12 @@ impl Conductor {
         if self.scheduled_handoff.is_some() {
             return Ok(());
         }
-        let Some((next, schedule)) = self.next_song.take() else {
+        let Some(QueuedSong {
+            song: next,
+            schedule,
+            not_before_us,
+        }) = self.next_song.take()
+        else {
             return Ok(());
         };
         self.band
@@ -78,6 +99,7 @@ impl Conductor {
                 schedule,
                 Change::Song {
                     outgoing: &previous,
+                    not_before_us,
                 },
             )?;
         } else {

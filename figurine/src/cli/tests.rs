@@ -210,8 +210,11 @@ fn status_is_optional_and_independent_of_local_controls() {
             .1
             .is_some()
     );
-    let args = parse(&["--input", "button", "--status", "simulated"]);
-    assert!(matches!(args.status, StatusMode::Simulated));
+    #[cfg(feature = "preview")]
+    {
+        let args = parse(&["--input", "button", "--status", "simulated"]);
+        assert!(matches!(args.status, StatusMode::Simulated));
+    }
     #[cfg(not(target_os = "linux"))]
     assert!(
         parse(&["--status", "neopixel"])

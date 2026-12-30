@@ -22,8 +22,8 @@ impl Conductor {
             self.network,
             self.listener
         );
-        if let Some((next, schedule)) = &self.next_song {
-            writeln!(text, "Queued: {} ({schedule})", next.name).unwrap();
+        if let Some(next) = &self.next_song {
+            writeln!(text, "Queued: {} ({})", next.song.name, next.schedule).unwrap();
         }
         writeln!(
             text,

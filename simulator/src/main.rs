@@ -1,0 +1,59 @@
+//! Local hardware simulator. All control traffic stays on loopback.
+mod band;
+mod device;
+mod web;
+use band::Band;
+use clap::Parser;
+use engine::character::Character;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+#[derive(Parser)]
+#[command(about = "Run a local band with simulated hardware")]
+struct Args {
+    #[arg(long, default_value = "clockwork_march")]
+    song: String,
+    #[arg(long, default_value = "Robin")]
+    character: Character,
+    /// Repeat for each bandmate to power on at startup.
+    #[arg(long)]
+    bandmate: Vec<Character>,
+    /// Render on a software clock without opening speakers.
+    #[arg(long)]
+    silent: bool,
+    /// Browser port. Zero selects an available port.
+    #[arg(long, default_value_t = 8787)]
+    port: u16,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    engine::storage::characters::install()?;
+    let args = Args::parse();
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("warn,figurine::runtime::bandmate=error"),
+    )
+    .init();
+    let server = tiny_http::Server::http(("127.0.0.1", args.port)).map_err(|error| {
+        format!("Cannot start simulator on 127.0.0.1:{} ({error}). Use --port 0 to choose an available port.", args.port)
+    })?;
+    let origin = format!("http://{}", server.server_addr());
+    let stop = Arc::new(AtomicBool::new(false));
+    let exit = stop.clone();
+    ctrlc::set_handler(move || exit.store(true, Ordering::Relaxed))?;
+    let mut band = Band::new(args.song, args.character, args.silent)?;
+    for character in args.bandmate {
+        band.add_bandmate(character, true)?;
+    }
+    eprintln!("Bandmates simulator · {origin}/  (Ctrl+C to exit)");
+    while !stop.load(Ordering::Relaxed) {
+        band.tick();
+        if let Some(request) = server.recv_timeout(Duration::from_millis(25))? {
+            web::serve(request, &origin, &mut band);
+        }
+    }
+    Ok(())
+}

@@ -54,7 +54,7 @@ fn queued_song_preserves_pending_pause() {
     c.handle_action(Action::NextSong, Schedule::NextNote)
         .unwrap();
     assert_eq!(c.scheduled_handoff.as_ref().unwrap().time_us, deadline);
-    assert_eq!(c.next_song.unwrap().1, Schedule::NextNote);
+    assert_eq!(c.next_song.unwrap().schedule, Schedule::NextNote);
 }
 
 #[test]
@@ -103,7 +103,8 @@ fn song_switch_uses_outgoing_beat_and_sends_zero_to_player() {
     c.accept_connection(Box::new(server)).unwrap();
     c.band.players[0].membership = Membership::Playing;
     let old = SessionSong::load("hey_jude").unwrap();
-    c.queue_song("dammit", Schedule::NextBeat).unwrap();
+    c.queue_song("dammit", Schedule::NextBeat, std::time::Duration::ZERO)
+        .unwrap();
     c.apply_song_change().unwrap();
     assert_eq!(player.join().unwrap(), 0.0);
     let deadline = c.scheduled_handoff.unwrap().time_us;

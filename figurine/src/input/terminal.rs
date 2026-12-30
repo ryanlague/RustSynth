@@ -8,7 +8,7 @@ use std::{
 };
 
 #[derive(Default)]
-pub(crate) struct TerminalInput {
+pub struct TerminalInput {
     original_mode: Option<Termios>,
 }
 

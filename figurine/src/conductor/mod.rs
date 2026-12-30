@@ -14,15 +14,18 @@ use self::{
 };
 use crate::network::{ConductorStream, Listener};
 use protocol::Schedule;
+
 use std::{error::Error, thread, time::Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 pub(crate) struct Conductor {
     listener: Box<dyn Listener>,
     network: &'static str,
+
+    pub(crate) observer: Option<std::sync::Arc<dyn crate::status::SessionObserver>>,
     band: Band,
     song: SessionSong,
-    next_song: Option<(SessionSong, Schedule)>,
+    next_song: Option<session_song::QueuedSong>,
     epoch: Instant,
     playback: Playback,
     scheduled_handoff: Option<Handoff>,
@@ -38,6 +41,8 @@ impl Conductor {
         Ok(Self {
             listener,
             network,
+
+            observer: None,
             song: SessionSong::load(song)?,
             next_song: None,
             epoch: Instant::now(),
@@ -88,6 +93,20 @@ impl Conductor {
             self.report_loop_restart();
             self.apply_song_change()?;
             self.update_assignments()?;
+
+            if let Some(observer) = &self.observer {
+                let outgoing = self
+                    .scheduled_handoff
+                    .as_ref()
+                    .and_then(|handoff| handoff.outgoing.as_deref());
+                observer.transport(
+                    outgoing.unwrap_or(&self.song.name),
+                    outgoing
+                        .map(|_| self.song.name.as_str())
+                        .or_else(|| self.next_song.as_ref().map(|next| next.song.name.as_str())),
+                    self.scheduled_handoff.is_some(),
+                );
+            }
             thread::sleep(crate::config::POLL_INTERVAL);
         }
         Ok(None)

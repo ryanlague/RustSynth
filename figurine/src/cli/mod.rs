@@ -1,15 +1,15 @@
 //! Parse launch options and assemble the dependencies for one figurine.
-use crate::{
-    input::{InputSource, RemoteOnly, TerminalInput},
-    network::{
-        ExistingNetwork, HOTSPOT_IP, LinuxWifi, NetworkProvider, StoredPairing, TcpConnector,
-    },
-    runtime::{Figurine, Role},
-    status::{self, StatusReporter},
-};
+#[cfg(feature = "preview")]
+mod preview;
 use clap::{CommandFactory, Parser, ValueEnum, builder::ArgPredicate, error::ErrorKind};
 use controller::{DEFAULT_CONDUCTOR, Schedule};
 use engine::character::Character;
+use figurine::{
+    Figurine, Role,
+    input::{InputSource, RemoteOnly, TerminalInput},
+    network::{ExistingNetwork, HOTSPOT_IP, NetworkProvider, TcpConnector, hotspot},
+    status::{self, StatusReporter},
+};
 use std::net::SocketAddr;
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -51,11 +51,9 @@ impl NetworkMode {
     fn provider(self) -> clap::error::Result<Box<dyn NetworkProvider>> {
         Ok(match self {
             NetworkMode::Existing => Box::new(ExistingNetwork),
-            NetworkMode::Hotspot => {
-                Box::new(LinuxWifi::new(Box::new(StoredPairing)).map_err(|error| {
-                    Args::command().error(ErrorKind::InvalidValue, error.to_string())
-                })?)
-            }
+            NetworkMode::Hotspot => hotspot().map_err(|error| {
+                Args::command().error(ErrorKind::InvalidValue, error.to_string())
+            })?,
         })
     }
 
@@ -85,7 +83,7 @@ impl InputMode {
             Self::Remote => Ok(Box::new(RemoteOnly)),
             Self::Terminal => Ok(Box::new(TerminalInput::default())),
             #[cfg(target_os = "linux")]
-            Self::Button => Ok(Box::new(crate::input::ButtonInput::default())),
+            Self::Button => Ok(Box::new(figurine::input::ButtonInput::gpio())),
             #[cfg(not(target_os = "linux"))]
             Self::Button => Err(Args::command().error(
                 ErrorKind::InvalidValue,
@@ -99,6 +97,7 @@ impl InputMode {
 enum StatusMode {
     Off,
     Terminal,
+    #[cfg(feature = "preview")]
     Simulated,
     Neopixel,
 }
@@ -110,8 +109,9 @@ impl StatusMode {
         let reporter: Box<dyn StatusReporter> = match self {
             Self::Off => return Ok((input, None)),
             Self::Terminal => Box::new(status::TerminalReporter::default()),
+            #[cfg(feature = "preview")]
             Self::Simulated => {
-                let (input, reporter) = status::simulated(input)?;
+                let (input, reporter) = preview::simulated(input)?;
                 return Ok((input, Some(reporter)));
             }
             #[cfg(target_os = "linux")]
@@ -149,7 +149,7 @@ pub(crate) struct Args {
     network: NetworkMode,
 
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..),
-          help = format!("Hotspot bandmate retry window in seconds (default {})", crate::config::RECOVERY_TIMEOUT_SECS))]
+          help = format!("Hotspot bandmate retry window in seconds (default {})", figurine::RECOVERY_TIMEOUT_SECS))]
     recovery_timeout_secs: Option<u64>,
 
     #[arg(long, help = format!(
@@ -172,7 +172,7 @@ pub(crate) struct Args {
     #[arg(long)]
     dev: bool,
 
-    /// Report local status. Simulated opens a local ring and button server.
+    /// Report local status.
     #[arg(long, value_enum, default_value = "off")]
     status: StatusMode,
 

@@ -1,19 +1,19 @@
 //! Own the output stream and exchange scheduled changes with the audio callback.
 use super::renderer::{EngineChange, Renderer};
+use crate::output::{AudioOutput, PlaybackClock};
 use crate::status::StatusFeed;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use engine::{
     instrument_set::InstrumentSet, live_engine::LiveEngine, mixer::MixerConfig, song::Song,
 };
 use std::{
     error::Error,
+    sync::Arc,
     sync::mpsc::{Receiver, SyncSender, sync_channel},
-    time::Instant,
 };
 
 pub(super) struct AudioPlayer {
     instruments: InstrumentSet,
-    stream: cpal::Stream,
+    stream: Box<dyn PlaybackClock>,
     changes: SyncSender<EngineChange>,
     confirmations: Receiver<Option<Box<LiveEngine>>>,
     channels: usize,
@@ -24,53 +24,21 @@ impl AudioPlayer {
     pub(super) fn new(
         instruments: InstrumentSet,
         status: StatusFeed,
+        output: Box<dyn AudioOutput>,
     ) -> Result<Self, Box<dyn Error>> {
-        let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or("No default audio output device is available")?;
-        let supported = device.default_output_config()?;
-        let sample_rate = supported.sample_rate();
-        let channels = usize::from(supported.channels());
         let (changes, incoming) = sync_channel(1);
         let (completed, confirmations) = sync_channel(1);
+        let channels = output.channels();
+        let sample_rate = output.sample_rate();
+        if channels == 0 || sample_rate == 0 {
+            return Err("Invalid audio output configuration".into());
+        }
         let mut renderer =
             Renderer::new(channels, sample_rate, incoming, completed, status.clone());
-        if supported.sample_format() != cpal::SampleFormat::F32 {
-            return Err(format!(
-                "Unsupported output sample format: {}",
-                supported.sample_format()
-            )
-            .into());
-        }
-        let output_name = device
-            .description()
-            .map(|description| description.name().to_owned())
-            .unwrap_or_else(|_| "default device".into());
-        let backend = host.id().name();
-        let mut last_error_report = None;
-        let mut errors_since_report = 0_u64;
-        let stream = device.build_output_stream(
-            supported.into(),
-            move |output: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                renderer.render(output, info.timestamp().playback.as_nanos());
-            },
-            move |error| {
-                status.audio_error();
-                errors_since_report += 1;
-                let now = Instant::now();
-                if last_error_report.is_none_or(|last| now.duration_since(last) >= crate::config::AUDIO_ERROR_INTERVAL) {
-                    log::warn!("Audio stream errors since last report: {errors_since_report}. Latest: {error}");
-                    last_error_report = Some(now);
-                    errors_since_report = 0;
-                }
-            },
-            None,
+        let stream = output.start(
+            Box::new(move |output, start_ns| renderer.render(output, start_ns)),
+            Arc::new(move || status.audio_error()),
         )?;
-        stream.play()?;
-        log::info!(
-            "Audio stream started on {output_name} ({backend}, {sample_rate} Hz, {channels} channels)."
-        );
         Ok(Self {
             instruments,
             stream,
@@ -116,6 +84,6 @@ impl AudioPlayer {
     }
 
     pub(super) fn now_us(&self) -> u64 {
-        (self.stream.now().as_nanos() / 1000) as u64
+        self.stream.now_us()
     }
 }

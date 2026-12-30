@@ -56,7 +56,9 @@ impl Conductor {
                 return Ok(None);
             }
             Request::RemovePlayer(id) => self.band.remove_player(id),
-            Request::Song(name, schedule) => self.queue_song(&name, schedule),
+            Request::Song(name, schedule) => {
+                self.queue_song(&name, schedule, std::time::Duration::ZERO)
+            }
             Request::Transport(action, schedule) => self.handle_action(action, schedule),
         };
         stream.set_deadline(Instant::now() + crate::config::CONTROL_TIMEOUT);

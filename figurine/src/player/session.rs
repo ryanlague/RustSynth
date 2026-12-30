@@ -1,6 +1,6 @@
 //! Translate conductor commands into local playback changes and replies.
 use super::audio::AudioPlayer;
-use crate::{network::Stream, status::StatusFeed};
+use crate::{network::Stream, player::Devices};
 use engine::{
     assignment::{self, Assignment},
     character::{Character, CharacterName},
@@ -87,17 +87,26 @@ impl PlayerSession {
 
     pub(crate) fn run(
         self,
-        status: StatusFeed,
+        devices: Devices,
         leaving: impl Fn() -> bool,
         on_ready: impl FnOnce(),
     ) -> Result<()> {
-        let mut session = ActiveSession::new(self, status.clone())?;
-        status.connected();
+        let mut session = ActiveSession::new(self, &devices)?;
+        let mut replacing = false;
+        devices.status.connected();
         on_ready();
         loop {
             match Command::read(&mut session.player.stream).map_err(connection_error)? {
-                Command::ReplaceSong => session.replace_song()?,
-                Command::AssignTracks(tracks) => session.assign_tracks(tracks)?,
+                Command::ReplaceSong => {
+                    replacing = session.playback == Playback::Playing;
+                    session.replace_song()?;
+                }
+                Command::AssignTracks(tracks) => {
+                    if let Some(observer) = &devices.observer {
+                        observer.assignment(&session.song, &tracks);
+                    }
+                    session.assign_tracks(tracks)?;
+                }
                 Command::ReadClock => {
                     protocol::send_clock(
                         &mut session.player.stream,
@@ -109,7 +118,16 @@ impl PlayerSession {
                     time_us,
                     beat,
                     tempo,
-                } => session.schedule(time_us, beat, tempo)?,
+                } => {
+                    session.schedule(time_us, beat, tempo)?;
+                    if replacing {
+                        let remaining = time_us.saturating_sub(session.audio.now_us());
+                        devices
+                            .status
+                            .song_scheduled(std::time::Duration::from_micros(remaining));
+                        replacing = false;
+                    }
+                }
                 Command::Hold { time_us } => session.hold(time_us)?,
                 Command::ConfirmAssignment => session.confirm_assignment()?,
                 Command::EndSession => {
@@ -131,9 +149,13 @@ struct ActiveSession {
 }
 
 impl ActiveSession {
-    fn new(mut player: PlayerSession, status: StatusFeed) -> Result<Self> {
+    fn new(mut player: PlayerSession, devices: &Devices) -> Result<Self> {
         let song = player.receive_song()?;
-        let audio = AudioPlayer::new(player.name.character.instruments(), status)?;
+        let audio = AudioPlayer::new(
+            player.name.character.instruments(),
+            devices.status.clone(),
+            (devices.audio)()?,
+        )?;
         Ok(Self {
             pending: None,
             playback: Playback::Idle,

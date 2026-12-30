@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Bandmates · Figurine simulator</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/button.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <path d="M4 16v5m7-13v21m7-25v28m7-22v16m7-11v6" /></svg
+          >Bandmates
+        </div>
+        <span class="divider"></span>Figurine simulator
+        <span id="connection" class="pill right">Starting</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="transport panel">
+        <div class="controls">
+          <button id="play" class="accent" disabled>Play</button>
+          <button id="stop" aria-label="Stop and rewind" title="Stop and rewind" disabled></button>
+        </div>
+        <label class="song"
+          ><span>Song</span
+          ><select id="song"></select
+        ></label>
+        <div class="readout"><span>Playback</span><b id="playback">Waiting</b></div>
+        <div class="readout"><span>Beat</span><b id="beat">—</b></div>
+        <div class="readout"><span>Output</span><b id="output">—</b></div>
+      </div>
+      <div class="heading">
+        <h1>Your band</h1>
+        <span id="count"></span>
+        <button class="right" id="add">＋ Add figurine</button>
+      </div>
+      <div class="layout">
+        <div>
+          <div class="cards" id="cards">
+            <button id="invite">
+              <b>＋</b>Add a bandmate<small>Play together and see how parts are shared.</small>
+            </button>
+          </div>
+          <div class="guide" aria-label="Button gestures">
+            <span><b>Tap</b> Play / pause</span><span><b>Double ↻</b> Next song</span>
+            <span><b>Triple ↺</b> Previous song</span><span><b>Hold 0.8 s and release</b> Stop</span>
+            <span><b>Hold 3 s</b> Power off</span>
+          </div>
+        </div>
+        <aside>
+          <section class="panel tools">
+            <div class="line">
+              <h2>Test controls</h2>
+              <button class="text right" id="reset" title="Clear faults for all figurines">
+                Reset faults
+              </button>
+            </div>
+            <select id="target" aria-label="Target figurine"></select>
+            <button class="switch" id="network" role="switch" aria-checked="false">
+              Network loss<i></i>
+            </button>
+            <div id="networkHint" class="hint"></div>
+            <button class="switch" id="fault" role="switch" aria-checked="false">
+              Audio failure<i></i>
+            </button>
+            <label class="line" for="battery">Battery <b class="right" id="percent"></b></label>
+            <input id="battery" type="range" min="0" max="100" />
+            <div class="line presets">
+              <button data-charge="0">Empty</button><button data-charge="10">Low</button
+              ><button data-charge="100">Full</button>
+            </div>
+            <div class="hint">At 15% the ring shows amber. At 0% the figurine powers off.</div>
+            <button id="cut">Force power loss</button>
+            <button id="remove">Remove figurine</button>
+          </section>
+          <section class="panel events">
+            <h2>Activity</h2>
+            <ol id="events"></ol>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <dialog id="chooser">
+      <div class="line">
+        <h2>Add a figurine</h2>
+        <button class="right" id="close" aria-label="Close">×</button>
+      </div>
+      <p>Choose a character, then tap its bird to join. Duplicates can play together.</p>
+      <div id="characters"></div>
+    </dialog>
+    <div id="toast" role="alert" hidden></div>
+    <template id="card">
+      <article class="panel">
+        <div class="line">
+          <button class="name" title="Select for testing"><span></span><strong></strong></button>
+        </div>
+        <div class="ring"><button class="bird"></button></div>
+        <div class="line status"><span class="pill"></span><span class="charge right"></span></div>
+        <div class="meter"><i></i></div>
+        <div class="tracks"></div>
+        <div class="error"></div>
+        <div class="line actions">
+          <button class="link"></button><button class="test right">Test</button>
+        </div>
+      </article>
+    </template>
+  </body>
+</html>

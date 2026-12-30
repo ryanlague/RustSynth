@@ -11,12 +11,23 @@ use std::{
 
 use crate::config::{BANDMATE_IDLE_TIMEOUT, CONNECTION_TIMEOUT};
 
-pub(crate) struct TcpConnector {
+pub struct TcpConnector {
     address: SocketAddr,
 }
 
 impl TcpConnector {
-    pub(crate) fn new(address: SocketAddr) -> Self {
+    pub fn bind(address: SocketAddr) -> io::Result<(SocketAddr, ConductorEndpoint)> {
+        let listener = TcpSessionListener::bind(address)?;
+        Ok((
+            listener.address,
+            ConductorEndpoint {
+                controller: Controller::new(local_destination(listener.address)),
+                listener: Box::new(listener),
+            },
+        ))
+    }
+
+    pub fn new(address: SocketAddr) -> Self {
         Self { address }
     }
 }
@@ -40,11 +51,7 @@ impl FigurineConnector for TcpConnector {
     }
 
     fn listen_for_connections(&self) -> io::Result<ConductorEndpoint> {
-        let listener = TcpSessionListener::bind(self.address)?;
-        Ok(ConductorEndpoint {
-            controller: Controller::new(local_destination(listener.address)),
-            listener: Box::new(listener),
-        })
+        Ok(Self::bind(self.address)?.1)
     }
 
     fn connect_local_player(&self) -> io::Result<(Stream, ConductorStream)> {

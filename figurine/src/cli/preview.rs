@@ -1,57 +1,56 @@
 //! Loopback-only simulator. A click uses the same controller as a GPIO press.
-use super::{ConnectionState, FigurineStatus, Frame, LightRing, LightRingReporter, StatusReporter};
-use crate::input::{ExitCallback, InputSource};
 use controller::Controller;
+use figurine::input::{ButtonInput, ButtonSender, Edge, ExitCallback, InputSource};
+use figurine::status::{
+    ConnectionState, FigurineStatus, StatusReporter,
+    ring::{Frame, LightRing, LightRingReporter},
+};
 use std::{
     io::{self, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
-    sync::{Arc, OnceLock},
-    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
 struct WithBrowserButton {
     primary: Box<dyn InputSource>,
-    controller: Arc<OnceLock<Controller>>,
+    button: ButtonInput,
 }
 
 impl InputSource for WithBrowserButton {
+    fn set_button_feedback(&mut self, feedback: figurine::input::ButtonFeedback) {
+        self.primary.set_button_feedback(feedback.clone());
+        self.button.set_button_feedback(feedback);
+    }
     fn start(&mut self, controller: Controller, exit: ExitCallback) -> io::Result<()> {
-        self.primary.start(controller.clone(), exit)?;
-        self.controller
-            .set(controller)
-            .map_err(|_| io::Error::other("Browser button already started"))
+        self.primary.start(controller.clone(), exit.clone())?;
+        self.button.start(controller, exit)
     }
 }
 
 pub(crate) fn simulated(
     primary: Box<dyn InputSource>,
 ) -> io::Result<(Box<dyn InputSource>, Box<dyn StatusReporter>)> {
-    let ring = SimulatedRing::open()?;
-    let input = WithBrowserButton {
-        primary,
-        controller: ring.controller.clone(),
-    };
+    let (sender, button) = ButtonInput::channel();
+    let ring = SimulatedRing::open(sender)?;
+    let input = WithBrowserButton { primary, button };
     Ok((Box::new(input), LightRingReporter::new(ring)))
 }
 
 struct SimulatedRing {
-    controller: Arc<OnceLock<Controller>>,
-    command: Option<JoinHandle<()>>,
+    sender: ButtonSender,
     origin: String,
     listener: TcpListener,
     viewers: Vec<TcpStream>,
 }
 
 impl SimulatedRing {
-    fn open() -> io::Result<Self> {
+    fn open(sender: ButtonSender) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let origin = format!("http://{}", listener.local_addr()?);
         eprintln!("Ring preview: {origin}/");
         Ok(Self {
-            controller: Arc::default(),
-            command: None,
+            sender,
             origin,
             listener,
             viewers: Vec::new(),
@@ -67,35 +66,16 @@ impl SimulatedRing {
         if origins.next() != Some(self.origin.as_str()) || origins.next().is_some() {
             return reply(&mut client, "403 Forbidden");
         }
-        let Some(controller) = self.controller.get().filter(|_| connected).cloned() else {
-            return reply(&mut client, "503 Service Unavailable");
+        let edge = match headers.split_whitespace().nth(1) {
+            Some("/button/down") => Edge::Down,
+            Some("/button/up") => Edge::Up,
+            Some("/button/cancel") => Edge::Cancel,
+            _ => return reply(&mut client, "404 Not Found"),
         };
-        if self.command.as_ref().is_some_and(|c| !c.is_finished()) {
-            return reply(&mut client, "409 Conflict");
+        if !connected && edge == Edge::Down || self.sender.send(edge).is_err() {
+            return reply(&mut client, "503 Service Unavailable");
         }
-        self.finish_command();
-        // Never block frame delivery on the conductor or retry a missed reply.
-        self.command = Some(thread::Builder::new().name("browser-button".into()).spawn(
-            move || {
-                let result = match controller.toggle() {
-                    Ok(()) => "204 No Content",
-                    Err(error) => {
-                        log::warn!("Browser button command failed: {error}");
-                        "502 Bad Gateway"
-                    }
-                };
-                let _ = reply(&mut client, result);
-            },
-        )?);
-        Ok(())
-    }
-
-    fn finish_command(&mut self) {
-        if let Some(command) = self.command.take()
-            && command.join().is_err()
-        {
-            log::error!("Browser button worker panicked");
-        }
+        reply(&mut client, "204 No Content")
     }
 
     fn connect(&mut self, mut client: TcpStream, connected: bool) -> io::Result<()> {
@@ -122,13 +102,16 @@ impl SimulatedRing {
                 break &request[..end];
             }
         };
-        if headers.starts_with(b"POST /toggle HTTP/") {
+        if headers.starts_with(b"POST /button/") {
             let headers = std::str::from_utf8(headers).unwrap_or_default();
             return self.press(client, headers, connected);
         }
         if headers.starts_with(b"GET / HTTP/") {
             client.write_all(b"HTTP/1.1 200 OK\r\nX-Frame-Options: DENY\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
             client.write_all(include_bytes!("preview.html"))?;
+        } else if headers.starts_with(b"GET /button.js HTTP/") {
+            client.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
+            client.write_all(include_bytes!("../../../shared/web/button.js"))?;
         } else if headers.starts_with(b"GET /frames HTTP/") {
             // Leave room for a reload while the old stream closes.
             if self.viewers.len() >= 4 {
@@ -147,12 +130,6 @@ impl SimulatedRing {
 
 fn reply(client: &mut TcpStream, status: &str) -> io::Result<()> {
     write!(client, "HTTP/1.1 {status}\r\nConnection: close\r\n\r\n")
-}
-
-impl Drop for SimulatedRing {
-    fn drop(&mut self) {
-        self.finish_command();
-    }
 }
 
 impl LightRing for SimulatedRing {
@@ -182,33 +159,60 @@ impl LightRing for SimulatedRing {
 
 #[cfg(test)]
 mod tests {
+    fn sample(connected: bool) -> FigurineStatus {
+        FigurineStatus {
+            connection: if connected {
+                ConnectionState::Connected
+            } else {
+                ConnectionState::Connecting
+            },
+            playback: figurine::status::PlaybackState::Ready,
+            amplitude: 0.,
+            beat_position: 0.,
+            accepted_taps: 0,
+            song_at: None,
+            presses: 0,
+            button_down: false,
+            hold_percent: 0,
+        }
+    }
     use super::*;
 
     #[test]
     fn browser_press_requires_a_ready_local_page_and_sends_one_toggle() {
-        let mut ring = SimulatedRing::open().unwrap();
-        let (feed, sample) = crate::status::StatusFeed::monitor();
+        let (sender, button) = ButtonInput::channel();
+        let mut ring = SimulatedRing::open(sender).unwrap();
+        // Each display call in this test has exactly one client already connecting.
+        ring.listener.set_nonblocking(false).unwrap();
+        let connected = std::cell::Cell::new(false);
         let conductor = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let mut input = WithBrowserButton {
-            primary: Box::new(crate::input::RemoteOnly),
-            controller: ring.controller.clone(),
+            primary: Box::new(figurine::input::RemoteOnly),
+            button,
         };
         input
             .start(
                 Controller::new(conductor.local_addr().unwrap()),
-                Arc::new(|| {}),
+                std::sync::Arc::new(|| {}),
             )
             .unwrap();
         let origin = ring.origin.clone();
         let address = ring.listener.local_addr().unwrap();
-        let mut press = |site: &str| {
+        let mut press = |site: &str, edge: &str| {
             let mut client = TcpStream::connect(address).unwrap();
             client
                 .set_read_timeout(Some(Duration::from_secs(2)))
                 .unwrap();
-            write!(client, "POST /toggle HTTP/1.1\r\nOrigin: {site}\r\n\r\n").unwrap();
-            ring.display(&[[0; 3]; super::super::COUNT], &sample())
-                .unwrap();
+            write!(
+                client,
+                "POST /button/{edge} HTTP/1.1\r\nOrigin: {site}\r\n\r\n"
+            )
+            .unwrap();
+            ring.display(
+                &[[0; 3]; figurine::status::ring::COUNT],
+                &sample(connected.get()),
+            )
+            .unwrap();
             client
         };
         let check = |mut client: TcpStream, code| {
@@ -219,11 +223,11 @@ mod tests {
                 "{response}"
             );
         };
-        check(press(&origin), 503);
-        feed.connected();
-        check(press("https://example.org"), 403);
-        let first = press(&origin);
-        check(press(&origin), 409);
+        check(press(&origin, "down"), 503);
+        connected.set(true);
+        check(press("https://example.org", "down"), 403);
+        check(press(&origin, "down"), 204);
+        check(press(&origin, "up"), 204);
         let (mut socket, _) = conductor.accept().unwrap();
         socket
             .set_read_timeout(Some(Duration::from_secs(2)))
@@ -233,7 +237,7 @@ mod tests {
         let (action, _) = protocol::transport::read_request(&mut socket, &greeting).unwrap();
         assert_eq!(action, protocol::transport::Action::Toggle);
         protocol::reply(&mut socket, Ok(())).unwrap();
-        check(first, 204);
+
         conductor.set_nonblocking(true).unwrap();
         assert_eq!(
             conductor.accept().unwrap_err().kind(),
@@ -243,7 +247,10 @@ mod tests {
 
     #[test]
     fn preview_serves_page_and_live_frames_across_reloads() {
-        let mut ring = SimulatedRing::open().unwrap();
+        let (sender, _button) = ButtonInput::channel();
+        let mut ring = SimulatedRing::open(sender).unwrap();
+        // Each display call in this test has exactly one client already connecting.
+        ring.listener.set_nonblocking(false).unwrap();
         let address = ring.listener.local_addr().unwrap();
         assert!(address.ip().is_loopback());
         let request = |path: &str| {
@@ -254,18 +261,18 @@ mod tests {
             write!(client, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
             client
         };
-        let (_, sample) = crate::status::StatusFeed::monitor();
-        let frame = [[12, 34, 56]; super::super::COUNT];
+        let connected = std::cell::Cell::new(false);
+        let frame = [[12, 34, 56]; figurine::status::ring::COUNT];
         let mut page = request("/");
-        ring.display(&frame, &sample()).unwrap();
+        ring.display(&frame, &sample(connected.get())).unwrap();
         let mut html = String::new();
         page.read_to_string(&mut html).unwrap();
         assert!(html.contains("EventSource('/frames')"));
 
         let first = request("/frames");
-        ring.display(&frame, &sample()).unwrap();
+        ring.display(&frame, &sample(connected.get())).unwrap();
         let second = request("/frames");
-        ring.display(&frame, &sample()).unwrap();
+        ring.display(&frame, &sample(connected.get())).unwrap();
         drop(ring);
         for mut client in [first, second] {
             let mut events = String::new();

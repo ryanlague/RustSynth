@@ -455,7 +455,7 @@ Choose one local input for either role. Remote commands work in every mode.
 `--input remote` is the default. `--input terminal` is equivalent to `--dev`.
 
 On a Raspberry Pi 4 running recent Raspberry Pi OS, use `--input button` for
-a single play/pause switch. With power disconnected, wire BCM GPIO17
+a single momentary switch. With power disconnected, wire BCM GPIO17
 (physical pin 11) through 10 kΩ to 3.3 V (pin 1), and through a normally
 open momentary switch to ground (pin 6). Never connect GPIO17 to 5 V.
 
@@ -465,23 +465,75 @@ cargo run --release -p figurine -- --role conductor --song hey_jude --character 
 
 On a trusted LAN, bandmates can also use `--input button` with the conductor's
 address. The account needs access to line 17 on `/dev/gpiochip0` with Linux
-GPIO v2 debounce support. Wait for the ready log. Verify one toggle per
-press, none on release or hold, and a second toggle after release and
-re-press. Linux filters contact bounce for 25 ms. Presses queued for more
-than 500 ms are discarded to avoid delayed toggles after a network stall.
-The switch controls the whole band. Use Ctrl+C or SIGTERM to exit.
+GPIO v2 debounce support. Wait for the ready log. Linux filters contact bounce for
+25 ms. The input worker discards events older than 500 ms. Use Ctrl+C or
+SIGTERM to exit.
 
-**Local status feedback** works with either role and any input mode. Try the
-24-pixel ring on a laptop with
+GPIO switches and browser buttons share one Rust gesture handler.
+
+| Gesture | Action |
+| --- | --- |
+| Single tap | Play or pause after the 300 ms follow-up window |
+| Double tap | Next song |
+| Triple tap | Previous song |
+| Release after 0.8 s and before 3 s | Stop and rewind the band |
+| Hold for 3 s | Shut down this figurine without sending a stop command |
+
+Each press flashes the full ring white once. Releasing the
+button and confirming playback produce no additional flash.
+Double and triple taps go straight into a sweep from twelve o’clock, clockwise
+for the next song and counterclockwise for the previous song.
+During playback the old song continues until the sweep ends, when all
+players start the new song together at beat zero.
+Holding the button produces quick white pulses until the amber ring starts
+filling at 0.8 seconds. It fades to black at shutdown. Shutting down a bandmate
+leaves the other players running. Shutting down the conductor ends the session.
+On the Pi the gesture exits the figurine process. The board stays powered.
+Restart the program manually until a hardware power controller is available.
+
+**Local band simulator**
+
+From the workspace root, start with a single Robin or add players at launch.
 
 ```sh
-cargo run --release -p figurine -- --role conductor --character Robin --song hey_jude --dev --status simulated
+cargo run --release -p simulator
+cargo run --release -p simulator -- --song clockwork_march --bandmate Wren --bandmate Linnet
 ```
 
-Open the printed loopback URL on the same computer. Click the center button
-to play or pause the whole band from either role. It works without `--dev`
-and follows playback changes from other controls. With `--dev`, Space in
-the terminal works too. Each figurine has its own preview URL.
+Open [the simulator](http://127.0.0.1:8787/). Use `--port` to override 8787
+or `--port 0` to pick an available port for a second instance.
+Use `--character` to choose the conductor or `--silent` to render without speakers. Ctrl+C ends the session. Closing a tab leaves it running.
+
+- Add up to seven bandmates, including duplicate characters. New cards
+  start off. Tap the bird to power on and join, or to rejoin after disconnecting.
+  That first press leaves playback alone. Subsequent presses use the gestures
+  above. Space and Enter work too. Players supplied with `--bandmate` start on.
+  The song picker switches at the earliest synchronized handoff. Button skips
+  switch at the end of the sweep.
+- Watch the assigned parts, activity, beat, ring and audio meter. **Disconnect**
+  leaves the band gracefully. **Network loss** cuts the actual loopback connection
+  and exercises automatic recovery. **Isolate** cuts all bandmate links.
+- Choose **Test** on a card to mute its output with a stream fault, change
+  its battery level, force power loss, or remove a bandmate. A simulated low battery turns
+  three pixels amber at 15% or below. An empty battery powers down the device.
+  **Reset faults** restores links, audio and charge. Power on or reconnect
+  manually if needed.
+
+The simulator is a separate workspace package. It runs the same conductor,
+players, TCP protocol, gesture handler and ring animations as the Pi. Battery
+levels and faults are test inputs. It cannot measure power, wireless range,
+GPIO bounce or physical LED brightness.
+
+**Local status feedback** works with either role and any input mode. For a
+single-device browser preview in a distributed session, enable the optional
+`preview` feature. Normal figurine builds omit the browser adapter.
+
+```sh
+cargo run --release -p figurine --features preview -- --role conductor --character Robin --song clockwork_march --dev --status simulated
+```
+
+Each preview prints its own loopback URL. Browser gestures work with or
+without `--dev`. With `--dev`, Space in the terminal works too.
 
 | Ring | Meaning |
 | --- | --- |
@@ -525,8 +577,8 @@ cargo run -p figurine -- --role bandmate --character Wren --dev
 
 Playback keys on either device use the same TCP controller as the CLI.
 The conductor cycles alphabetically through song IDs in its own project
-directory, wrapping at either end. Song changes during playback follow the
-same loop-boundary rules as `change-song`.
+directory, wrapping at either end. The N and P keys use the same timing as
+next and previous on the physical button.
 
 A song track can specify `"role": "lead"`, `"chordal"`, `"bass"`, or
 `"percussion"` alongside its instrument ID. Older files infer the role from
@@ -666,12 +718,16 @@ cargo run -p figurine -- --role bandmate --character Wren --schedule next-beat
 
 | Commands | Default timing |
 | --- | --- |
-| `change-song`, `next-song`, `previous-song` | `loop-boundary` |
+| `change-song`, `next-song`, `previous-song` | `immediate` |
 | `play`, `pause`, `stop`, `toggle`, `tempo` | `immediate` |
 | Player joins and leaves | `next-note` |
 
-`immediate` means the earliest synchronized time after preparation and a
-500 ms lead. The other options wait for the first note onset (`next-note`),
+`immediate` means the earliest synchronized time after preparation with a
+minimum 500 ms lead. Next and previous reserve 600 ms from acceptance for
+the sweep, including when sent from the CLI. Preparation overlaps that window.
+Selecting a song by name skips that extra wait.
+
+The other options wait for the first note onset (`next-note`),
 whole beat (`next-beat`) or loop restart (`loop-boundary`) at or after that
 time. Song changes use the outgoing song's clock and start the new song at
 beat zero. While playback is held, the clock is stationary, so play resumes

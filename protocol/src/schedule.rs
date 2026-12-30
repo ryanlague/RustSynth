@@ -12,7 +12,7 @@ pub enum Schedule {
 
 impl Schedule {
     pub const DEFAULT_TRANSPORT: Self = Self::Immediate;
-    pub const DEFAULT_SONG_CHANGE: Self = Self::LoopBoundary;
+    pub const DEFAULT_SONG_CHANGE: Self = Self::Immediate;
     pub const DEFAULT_MEMBERSHIP: Self = Self::NextNote;
 
     const ALL: [Self; 4] = [

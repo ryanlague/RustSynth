@@ -61,11 +61,15 @@ impl Playback {
 pub(super) enum Change<'a> {
     Resume,
     Membership,
-    Song { outgoing: &'a SessionSong },
+    Song {
+        outgoing: &'a SessionSong,
+        not_before_us: u64,
+    },
     Tempo(TempoPercent),
 }
 
 pub(super) struct Handoff {
+    pub(super) outgoing: Option<String>,
     notice: Option<String>,
     time_us: u64,
     pub(super) player_ids: Vec<u8>,
@@ -77,7 +81,12 @@ impl Conductor {
             (Action::NextSong | Action::PreviousSong, _) => {
                 let name =
                     engine::storage::songs::adjacent(&self.song.name, action == Action::NextSong)?;
-                self.queue_song(&name, schedule)
+                let lead = if schedule == Schedule::Immediate {
+                    crate::config::SKIP_SWEEP
+                } else {
+                    std::time::Duration::ZERO
+                };
+                self.queue_song(&name, schedule, lead)
             }
             _ if self.scheduled_handoff.is_some() || self.next_song.is_some() => {
                 Err("A playback handoff is pending. Try again after it completes.".into())
@@ -121,6 +130,7 @@ impl Conductor {
         };
         self.playback = playback;
         self.scheduled_handoff = Some(Handoff {
+            outgoing: None,
             notice: Some(notice),
             time_us: time,
             player_ids,

@@ -1,27 +1,40 @@
 //! Local controls send commands through the same controller as the remote CLI.
-#[cfg(any(target_os = "linux", test))]
 mod button;
-#[cfg(target_os = "linux")]
-pub(crate) use button::ButtonInput;
+pub use button::Edge;
+
+pub use button::{Button, ButtonInput, ButtonSender};
 
 #[cfg(unix)]
 mod terminal;
 #[cfg(unix)]
-pub(crate) use terminal::TerminalInput;
+pub use terminal::TerminalInput;
 
 use controller::Controller;
 use std::{io, sync::Arc};
 
-pub(crate) type ExitCallback = Arc<dyn Fn() + Send + Sync>;
+pub enum ButtonEvent {
+    Pressed,
+    /// Number of taps in a command accepted by the conductor.
+    AcceptedTaps(u8),
+    Released,
+    Hold(u8),
+    PowerOff,
+}
+
+pub type ButtonFeedback = Arc<dyn Fn(ButtonEvent) + Send + Sync>;
+pub type ExitCallback = Arc<dyn Fn() + Send + Sync>;
 
 /// A device owns its input source for the session. Implementations keep any
 /// resources they need and release them on drop.
-pub(crate) trait InputSource {
+pub trait InputSource {
+    /// Local feedback is independent of the result of a band command.
+    fn set_button_feedback(&mut self, _feedback: ButtonFeedback) {}
+
     fn start(&mut self, controller: Controller, exit: ExitCallback) -> io::Result<()>;
 }
 
 /// Network commands arrive through the conductor's listener in every mode.
-pub(crate) struct RemoteOnly;
+pub struct RemoteOnly;
 
 impl InputSource for RemoteOnly {
     fn start(&mut self, _controller: Controller, _exit: ExitCallback) -> io::Result<()> {
@@ -31,7 +44,7 @@ impl InputSource for RemoteOnly {
 
 #[cfg(not(unix))]
 #[derive(Default)]
-pub(crate) struct TerminalInput;
+pub struct TerminalInput;
 
 #[cfg(not(unix))]
 impl InputSource for TerminalInput {

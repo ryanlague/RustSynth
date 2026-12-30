@@ -6,7 +6,7 @@ mod shutdown;
 use crate::{
     input::{ExitCallback, InputSource},
     network::{FigurineConnector, NetworkProvider},
-    status::{Reporting, StatusFeed, StatusReporter},
+    status::{Reporting, StatusReporter},
 };
 use controller::Controller;
 use engine::character::Character;
@@ -16,25 +16,25 @@ use std::{error::Error, sync::Arc, time::Duration};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// The session role is separate from the figurine's character and controls.
-pub(crate) enum Role {
+pub enum Role {
     Conductor { song: String },
     Bandmate { schedule: protocol::Schedule },
 }
 
-pub(crate) struct Figurine {
+pub struct Figurine {
     character: Character,
     network_provider: Box<dyn NetworkProvider>,
     connector: Box<dyn FigurineConnector>,
     input: Box<dyn InputSource>,
     input_started: bool,
     reporter: Option<Box<dyn StatusReporter>>,
-    status: StatusFeed,
+    devices: crate::player::Devices,
     recovery_timeout: Duration,
     shutdown: Arc<Shutdown>,
 }
 
 impl Figurine {
-    pub(crate) fn new(
+    pub fn new(
         character: Character,
         network_provider: Box<dyn NetworkProvider>,
         connector: Box<dyn FigurineConnector>,
@@ -47,26 +47,38 @@ impl Figurine {
             input,
             input_started: false,
             reporter: None,
-            status: StatusFeed::default(),
+            devices: crate::player::Devices::default(),
             recovery_timeout: Duration::from_secs(crate::config::RECOVERY_TIMEOUT_SECS),
             shutdown: Arc::default(),
         }
     }
 
-    pub(crate) fn with_reporter(mut self, reporter: Box<dyn StatusReporter>) -> Self {
+    pub fn with_audio(mut self, open: crate::output::OpenOutput) -> Self {
+        self.devices.audio = open;
+        self
+    }
+
+    pub fn with_observer(mut self, observer: Arc<dyn crate::status::SessionObserver>) -> Self {
+        self.devices.observer = Some(observer);
+        self
+    }
+
+    pub fn with_reporter(mut self, reporter: Box<dyn StatusReporter>) -> Self {
         self.reporter = Some(reporter);
         self
     }
 
-    pub(crate) fn with_recovery_timeout(mut self, timeout: Duration) -> Self {
+    pub fn with_recovery_timeout(mut self, timeout: Duration) -> Self {
         self.recovery_timeout = timeout;
         self
     }
 
-    pub(crate) fn run(mut self, role: Role) -> Result<()> {
+    pub fn run(mut self, role: Role) -> Result<()> {
         let reporting = self.reporter.take().map(Reporting::start).transpose()?;
         if let Some(output) = &reporting {
-            self.status = output.feed.clone();
+            self.devices.status = output.feed.clone();
+            self.input
+                .set_button_feedback(output.feed.button_feedback());
         }
         let result = match role {
             Role::Conductor { song } => self.host(&song),
@@ -86,7 +98,7 @@ impl Figurine {
         Ok(())
     }
 
-    pub(crate) fn exit_callback(&self) -> ExitCallback {
+    pub fn exit_callback(&self) -> ExitCallback {
         self.shutdown.exit_callback()
     }
 

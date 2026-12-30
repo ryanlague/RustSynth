@@ -1,14 +1,14 @@
 //! Local device feedback. Only the reporting thread calls output drivers.
-mod ring;
+pub mod ring;
 #[cfg(target_os = "linux")]
-pub(crate) use ring::neopixel;
-pub(crate) use ring::simulated;
+pub use ring::neopixel;
 
+use crate::input::ButtonEvent;
 use std::{
     io,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -16,33 +16,51 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ConnectionState {
+pub enum ConnectionState {
     Connecting,
     Connected,
     Error,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PlaybackState {
+pub enum PlaybackState {
     Ready,
     Playing,
     Held,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FigurineStatus {
+pub struct FigurineStatus {
     pub connection: ConnectionState,
     pub playback: PlaybackState,
     pub amplitude: f32,
     pub beat_position: f64,
+    /// A newly accepted tap sequence, zero between commands.
+    pub accepted_taps: u8,
+    /// Local playback deadline for a scheduled song replacement.
+    pub song_at: Option<std::time::Instant>,
+    pub presses: u8,
+    pub button_down: bool,
+    pub hold_percent: u8,
 }
 
-pub(crate) trait StatusReporter: Send {
+pub trait StatusReporter: Send {
+    /// Called once on a local long-press shutdown, before releasing the output.
+    fn power_off(&mut self, _status: &FigurineStatus) -> io::Result<()> {
+        Ok(())
+    }
+
     fn update(&mut self, status: &FigurineStatus) -> io::Result<()>;
 }
 
+/// Optional display metadata delivered outside the real-time audio callback.
+pub trait SessionObserver: Send + Sync {
+    fn assignment(&self, song: &engine::song::Song, tracks: &[u8]);
+    fn transport(&self, song: &str, queued: Option<&str>, pending: bool);
+}
+
 #[derive(Default)]
-pub(crate) struct TerminalReporter(Option<(ConnectionState, PlaybackState)>);
+pub struct TerminalReporter(Option<(ConnectionState, PlaybackState)>);
 
 impl StatusReporter for TerminalReporter {
     fn update(&mut self, status: &FigurineStatus) -> io::Result<()> {
@@ -64,6 +82,12 @@ struct Signals {
     held: AtomicBool,
     peak: AtomicU32,
     beat: AtomicU64,
+    accepted_taps: AtomicU8,
+    song_at: std::sync::Mutex<Option<std::time::Instant>>,
+    presses: AtomicU8,
+    button_down: AtomicBool,
+    hold_percent: AtomicU8,
+    powering_off: AtomicBool,
 }
 
 impl Signals {
@@ -83,6 +107,11 @@ impl Signals {
             PlaybackState::Ready
         };
         FigurineStatus {
+            song_at: *self.song_at.lock().unwrap(),
+            accepted_taps: self.accepted_taps.swap(0, Relaxed),
+            presses: self.presses.swap(0, Relaxed),
+            button_down: self.button_down.load(Relaxed),
+            hold_percent: self.hold_percent.load(Relaxed),
             connection,
             playback,
             amplitude: f32::from_bits(self.peak.swap(0, Relaxed)),
@@ -102,6 +131,33 @@ impl StatusFeed {
         (Self(Some(signals.clone())), move || signals.sample())
     }
 
+    pub fn button_feedback(&self) -> crate::input::ButtonFeedback {
+        let signals = self.0.clone();
+        Arc::new(move |event| {
+            let Some(s) = &signals else { return };
+            match event {
+                ButtonEvent::Pressed => {
+                    s.button_down.store(true, Relaxed);
+                    // Count taps even when several arrive between ring updates.
+                    s.presses.fetch_add(1, Relaxed);
+                }
+                ButtonEvent::AcceptedTaps(taps) => s.accepted_taps.store(taps, Relaxed),
+                ButtonEvent::Released => s.button_down.store(false, Relaxed),
+                ButtonEvent::Hold(percent) => s.hold_percent.store(percent, Relaxed),
+                ButtonEvent::PowerOff => {
+                    s.hold_percent.store(100, Relaxed);
+                    s.powering_off.store(true, Relaxed);
+                }
+            }
+        })
+    }
+    // Called on the session thread, never from the audio callback.
+    pub fn song_scheduled(&self, delay: Duration) {
+        if let Some(s) = &self.0 {
+            *s.song_at.lock().unwrap() = std::time::Instant::now().checked_add(delay);
+        }
+    }
+
     pub fn connected(&self) {
         if let Some(s) = &self.0 {
             s.connected.store(true, Relaxed);
@@ -110,6 +166,7 @@ impl StatusFeed {
 
     pub fn reconnecting(&self) {
         if let Some(s) = &self.0 {
+            *s.song_at.lock().unwrap() = None;
             s.connected.store(false, Relaxed);
             s.playing.store(false, Relaxed);
             s.held.store(false, Relaxed);
@@ -169,6 +226,11 @@ impl Reporting {
                         rx.recv_timeout(Duration::from_millis(33)),
                         Err(mpsc::RecvTimeoutError::Timeout)
                     ) {
+                        if signals.powering_off.load(Relaxed)
+                            && let Err(error) = reporter.power_off(&signals.sample())
+                        {
+                            log::error!("Status shutdown failed: {error}");
+                        }
                         break;
                     }
                 }

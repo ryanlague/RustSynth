@@ -1,101 +1,193 @@
-//! Linux debounces both transitions. Only a stable press generates an event.
+//! All buttons report edges. Gesture timing and commands live here.
+use super::{ButtonEvent, ButtonFeedback, ExitCallback, InputSource};
+use controller::Controller;
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 #[cfg(target_os = "linux")]
 mod gpio;
-#[cfg(target_os = "linux")]
-pub(crate) use gpio::ButtonInput;
 
-// A stalled network command can leave old presses in the kernel queue.
-const MAX_PRESS_AGE: Duration = Duration::from_millis(500);
+mod gesture;
+use gesture::{Gesture, Gestures};
 
-fn listen<E>(
-    stop: &AtomicBool,
-    mut wait_for_press: impl FnMut() -> Result<Option<Duration>, E>,
-    mut toggle: impl FnMut() -> controller::Result<()>,
-) -> Result<(), E> {
-    while !stop.load(Ordering::Relaxed) {
-        let Some(age) = wait_for_press()? else {
-            continue;
-        };
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        if age > MAX_PRESS_AGE {
-            log::warn!("Ignoring stale button press ({age:?} old)");
-            continue;
-        }
-        // Retrying could undo an accepted toggle if only its reply was lost.
-        if let Err(error) = toggle() {
-            log::warn!("Button command failed: {error}");
-        }
-    }
-    Ok(())
+const STALE: Duration = Duration::from_millis(500);
+const POLL: Duration = Duration::from_millis(20);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Down,
+    Up,
+    Cancel,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub trait Button: Send {
+    fn wait(&mut self, timeout: Duration) -> io::Result<Option<(Edge, Instant)>>;
+}
 
-    #[test]
-    fn toggles_once_per_debounced_press_even_after_command_failure() {
-        let mut events = [
-            Ok(None),
-            Ok(Some(Duration::ZERO)),
-            Ok(None),
-            Ok(None),
-            Ok(Some(Duration::ZERO)),
-            Err("GPIO lost"),
-        ]
-        .into_iter();
-        let mut calls = 0;
-        let result = listen(
-            &AtomicBool::new(false),
-            || events.next().unwrap(),
-            || {
-                calls += 1;
-                if calls == 1 {
-                    Err("reply lost".into())
-                } else {
-                    Ok(())
+type Events = mpsc::Receiver<(Edge, Instant)>;
+
+impl Button for Events {
+    fn wait(&mut self, timeout: Duration) -> io::Result<Option<(Edge, Instant)>> {
+        match self.recv_timeout(timeout) {
+            Ok(event) => Ok(Some(event)),
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            Err(_) => Err(io::Error::other("Button disconnected")),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ButtonSender(mpsc::SyncSender<(Edge, Instant)>);
+
+impl ButtonSender {
+    pub fn send(&self, edge: Edge) -> io::Result<()> {
+        self.0
+            .try_send((edge, Instant::now()))
+            .map_err(io::Error::other)
+    }
+}
+
+type ButtonFactory = Box<dyn FnOnce() -> io::Result<Box<dyn Button>> + Send>;
+
+pub struct ButtonInput {
+    open: Option<ButtonFactory>,
+    feedback: Option<ButtonFeedback>,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl ButtonInput {
+    pub fn new(button: impl Button + 'static) -> Self {
+        Self::open(move || Ok(button))
+    }
+    #[cfg(target_os = "linux")]
+    pub fn gpio() -> Self {
+        Self::open(gpio::GpioButton::open)
+    }
+    fn open<B: Button + 'static>(open: impl FnOnce() -> io::Result<B> + Send + 'static) -> Self {
+        Self {
+            open: Some(Box::new(move || Ok(Box::new(open()?)))),
+            stop: Arc::default(),
+            feedback: None,
+            worker: None,
+        }
+    }
+
+    pub fn channel() -> (ButtonSender, Self) {
+        let (tx, rx) = mpsc::sync_channel(32);
+        (ButtonSender(tx), Self::new(rx))
+    }
+}
+
+impl InputSource for ButtonInput {
+    fn set_button_feedback(&mut self, feedback: ButtonFeedback) {
+        self.feedback = Some(feedback);
+    }
+    fn start(&mut self, controller: Controller, exit: ExitCallback) -> io::Result<()> {
+        let open = self
+            .open
+            .take()
+            .ok_or_else(|| io::Error::other("Button already started"))?;
+        let button = open()?;
+        let stop = self.stop.clone();
+        let feedback = self.feedback.take();
+        self.worker = Some(
+            thread::Builder::new()
+                .name("figurine-button".into())
+                .spawn(move || listen(button, controller, stop, exit, feedback))?,
+        );
+        Ok(())
+    }
+}
+
+impl Drop for ButtonInput {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+        {
+            log::error!("Button worker panicked");
+        }
+    }
+}
+
+fn listen(
+    mut button: Box<dyn Button>,
+    controller: Controller,
+    stop: Arc<AtomicBool>,
+    exit: ExitCallback,
+    feedback: Option<ButtonFeedback>,
+) {
+    let mut gestures = Gestures::default();
+    let mut progress = 0;
+    while !stop.load(Ordering::Relaxed) {
+        let previous = gestures.is_down();
+        let gesture = match button.wait(POLL) {
+            Ok(Some((_, time))) if time.elapsed() > STALE => {
+                gestures = Gestures::default();
+                None
+            }
+            Ok(Some((edge, time))) => gestures.edge(edge, time),
+            Ok(None) => gestures.tick(Instant::now()),
+            Err(error) => {
+                if !stop.load(Ordering::Relaxed) {
+                    log::warn!("Button input stopped: {error}");
                 }
-            },
-        );
-        assert_eq!(result, Err("GPIO lost"));
-        assert_eq!(calls, 2);
+                break;
+            }
+        };
+        if let Some(report) = &feedback {
+            let current = gestures.is_down();
+            if previous != current {
+                report(if current {
+                    ButtonEvent::Pressed
+                } else {
+                    ButtonEvent::Released
+                });
+            }
+            if gesture == Some(Gesture::PowerOff) {
+                report(ButtonEvent::PowerOff);
+                progress = 0;
+            }
+            let next = gestures.countdown(Instant::now());
+            if next != progress {
+                report(ButtonEvent::Hold(next));
+                progress = next;
+            }
+        }
+        if let Some(gesture) = gesture
+            && !stop.load(Ordering::Relaxed)
+        {
+            if let Err(error) = gesture.send(&controller, &exit) {
+                log::warn!("Button {gesture:?} failed: {error}");
+            } else {
+                log::info!("Button: {gesture:?}");
+                let taps = match gesture {
+                    Gesture::Tap | Gesture::Stop => continue,
+                    Gesture::Double => 2,
+                    Gesture::Triple => 3,
+                    Gesture::PowerOff => break,
+                };
+                if let Some(report) = &feedback {
+                    report(ButtonEvent::AcceptedTaps(taps));
+                }
+            }
+        }
     }
-
-    #[test]
-    fn ignores_backlogged_presses_but_accepts_the_next_fresh_one() {
-        let stale = MAX_PRESS_AGE + Duration::from_millis(1);
-        let mut events = [stale, stale, MAX_PRESS_AGE].into_iter();
-        let mut calls = 0;
-        let result = listen(
-            &AtomicBool::new(false),
-            || events.next().map(Some).ok_or("done"),
-            || {
-                calls += 1;
-                Ok(())
-            },
-        );
-        assert_eq!(result, Err("done"));
-        assert_eq!(calls, 1);
-    }
-
-    #[test]
-    fn shutdown_while_waiting_discards_the_last_press() {
-        let stop = AtomicBool::new(false);
-        listen(
-            &stop,
-            || {
-                stop.store(true, Ordering::Relaxed);
-                Ok::<_, ()>(Some(Duration::ZERO))
-            },
-            || panic!("unexpected toggle"),
-        )
-        .unwrap();
+    if let Some(report) = feedback {
+        if gestures.is_down() {
+            report(ButtonEvent::Released);
+        }
+        if progress != 0 {
+            report(ButtonEvent::Hold(0));
+        }
     }
 }

@@ -5,10 +5,11 @@ mod pairing;
 mod provider;
 mod tcp;
 
-pub(crate) use linux_wifi::{HOTSPOT_IP, LinuxWifi};
+pub use linux_wifi::HOTSPOT_IP;
+use linux_wifi::LinuxWifi;
 pub(crate) use pairing::StoredPairing;
-pub(crate) use provider::{ExistingNetwork, NetworkProvider};
-pub(crate) use tcp::TcpConnector;
+pub use provider::{ExistingNetwork, NetworkProvider};
+pub use tcp::TcpConnector;
 
 #[cfg(test)]
 mod tests;
@@ -16,39 +17,43 @@ mod tests;
 use controller::Controller;
 use std::{io, time::Instant};
 
-pub(crate) type Stream = Box<dyn protocol::Connection>;
-pub(crate) type DisconnectCallback = Box<dyn Fn() -> io::Result<()> + Send + Sync>;
+pub type Stream = Box<dyn protocol::Connection>;
+pub type DisconnectCallback = Box<dyn Fn() -> io::Result<()> + Send + Sync>;
 
-pub(crate) trait FigurineConnector {
+pub trait FigurineConnector {
     fn connect_to_conductor(&self) -> io::Result<BandmateConnection>;
     fn listen_for_connections(&self) -> io::Result<ConductorEndpoint>;
     fn connect_local_player(&self) -> io::Result<(Stream, ConductorStream)>;
 }
 
-pub(crate) struct BandmateConnection {
+pub struct BandmateConnection {
     pub stream: Stream,
     pub disconnect: DisconnectCallback,
     pub controller: Controller,
 }
 
-pub(crate) struct ConductorEndpoint {
+pub struct ConductorEndpoint {
     pub listener: Box<dyn Listener>,
     pub controller: Controller,
 }
 
-pub(crate) trait Listener: std::fmt::Display {
+pub trait Listener: std::fmt::Display + Send {
     /// Return immediately with None when no player or controller is waiting.
     fn try_accept(&mut self) -> io::Result<Option<(protocol::Request, ConductorStream)>>;
 }
 
-pub(crate) type ConductorStream = Box<dyn ConductorIo>;
+pub type ConductorStream = Box<dyn ConductorIo>;
 
 /// Deadlines span a whole exchange, including fragmented replies.
-pub(crate) trait ConductorIo: protocol::Connection {
+pub trait ConductorIo: protocol::Connection {
     fn peer_ip(&self) -> Option<std::net::IpAddr> {
         None
     }
     fn set_deadline(&mut self, deadline: Instant);
     /// Check for a complete reply without consuming any of its bytes.
     fn has_reply(&mut self, bytes: usize) -> io::Result<bool>;
+}
+
+pub fn hotspot() -> std::io::Result<Box<dyn NetworkProvider>> {
+    Ok(Box::new(LinuxWifi::new(Box::new(StoredPairing))?))
 }

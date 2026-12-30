@@ -15,6 +15,8 @@ pub const MAX_PENDING_REQUESTS: usize = 16;
 pub const CLOCK_PROBES: usize = 8;
 /// Minimum lead time before a synchronized change, in microseconds.
 pub const SCHEDULE_LEAD_US: u64 = 500_000;
+/// Time for one revolution of the song skip indicator.
+pub const SKIP_SWEEP: Duration = Duration::from_millis(600);
 /// Grace period for a player to confirm a change, in microseconds.
 pub const HANDOFF_TIMEOUT_US: u64 = 5_000_000;
 /// Minimum time between audio driver error summaries.

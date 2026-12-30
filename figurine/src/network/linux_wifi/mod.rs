@@ -8,7 +8,7 @@ mod watchdog;
 
 use super::{NetworkProvider, pairing::PairingMechanism};
 
-pub(crate) use config::HOTSPOT_IP;
+pub use config::HOTSPOT_IP;
 use config::{MAX_ACTIVATION_FAILURES, RETRY};
 use profile::{Mode, Profile};
 use std::{

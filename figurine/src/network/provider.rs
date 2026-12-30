@@ -1,7 +1,7 @@
 //! Prepare and release the network used by a figurine session.
 use std::{io, time::Duration};
 
-pub(crate) trait NetworkProvider {
+pub trait NetworkProvider {
     fn name(&self) -> &'static str {
         "existing"
     }
@@ -14,7 +14,7 @@ pub(crate) trait NetworkProvider {
     fn disconnect(&mut self) -> io::Result<()>;
 }
 
-pub(crate) struct ExistingNetwork;
+pub struct ExistingNetwork;
 
 impl NetworkProvider for ExistingNetwork {
     fn init_network(&mut self) -> io::Result<()> {
