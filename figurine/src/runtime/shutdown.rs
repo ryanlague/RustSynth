@@ -67,3 +67,25 @@ impl Shutdown {
         }
     }
 }
+
+#[test]
+fn repeated_exit_disconnects_only_once() {
+    use std::sync::atomic::AtomicUsize;
+    for presses in [1, 2, 3] {
+        let shutdown = Arc::new(Shutdown::default());
+        let count = Arc::new(AtomicUsize::new(0));
+        let calls = count.clone();
+        shutdown.set_disconnect(Box::new(move || {
+            calls.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }));
+        for _ in 0..presses {
+            shutdown.request();
+        }
+        assert_eq!(count.load(Ordering::Relaxed), usize::from(presses > 1));
+        assert_eq!(
+            shutdown.finish_attempt(Err("interrupted".into())).is_err(),
+            presses == 1
+        );
+    }
+}

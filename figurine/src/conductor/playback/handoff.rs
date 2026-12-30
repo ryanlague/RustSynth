@@ -15,7 +15,7 @@ impl Conductor {
     pub(in crate::conductor) fn schedule_playback(
         &mut self,
         schedule: Schedule,
-        change: Change<'_>,
+        change: Change,
     ) -> Result<()> {
         // A failed probe can remove a player whose parts were already prepared.
         // Repair the assignment before committing a deadline to any survivor.
@@ -27,11 +27,11 @@ impl Conductor {
             self.band.reassign_tracks(&self.song)?;
         };
         // Preparation overlaps the button feedback. Slow players still get the full sync lead.
-        let (clock, earliest) = match change {
+        let (clock, earliest) = match &change {
             Change::Song {
                 outgoing,
                 not_before_us,
-            } => (outgoing, earliest.max(not_before_us)),
+            } => (outgoing.as_ref(), earliest.max(*not_before_us)),
             _ => (&self.song, earliest),
         };
         let (time, boundary) = self.playback.deadline(clock, earliest, schedule);
@@ -46,8 +46,11 @@ impl Conductor {
         };
         let player_ids = self.band.schedule(time, Some((beat, percent)))?;
 
-        let outgoing = matches!(change, Change::Song { .. }).then(|| clock.name.clone());
-        let notice = self.advance_clock(change, time, beat);
+        let notice = self.advance_clock(&change, time, beat);
+        let outgoing = match change {
+            Change::Song { outgoing, .. } => Some(outgoing),
+            _ => None,
+        };
         self.scheduled_handoff = Some(Handoff {
             outgoing,
             notice,
@@ -61,7 +64,7 @@ impl Conductor {
         Ok(())
     }
 
-    fn advance_clock(&mut self, change: Change<'_>, time: u64, beat: f64) -> Option<String> {
+    fn advance_clock(&mut self, change: &Change, time: u64, beat: f64) -> Option<String> {
         // Only advance the clock after scheduling succeeded. Membership changes
         // keep the existing clock, including its loop count.
         match change {
@@ -110,8 +113,16 @@ impl Conductor {
                 Ok(())
             })?;
         if all_applied {
+            if matches!(self.playback, Playback::Stopped) {
+                self.announcement.invalidate();
+            }
             self.band
                 .confirm_membership(&handoff.player_ids, self.playback.is_running());
+            if matches!(self.playback, Playback::Stopped)
+                && let Some(original) = handoff.outgoing
+            {
+                self.install_song(*original)?;
+            }
             if let Some(notice) = handoff.notice {
                 log::info!("{notice}");
             }

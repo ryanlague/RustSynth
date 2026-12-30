@@ -1,36 +1,42 @@
-//! Drop a real TCP connection on link loss, then let the figurine retry.
+//! One private discovery domain per simulator. Audio and controls use real loopback TCP.
 use super::Panel;
 use figurine::network::{
-    BandmateConnection, ConductorEndpoint, ConductorStream, FigurineConnector, NetworkProvider,
-    Stream, TcpConnector,
+    BandmateConnection, ConductorEndpoint, ConductorStream, Discovery, FigurineConnector, Stream,
+    TcpConnector,
 };
 use std::{
     io,
-    sync::{Arc, atomic::Ordering::Relaxed},
-    time::Duration,
+    net::{Ipv4Addr, SocketAddr},
+    sync::{Arc, Mutex, Weak, atomic::Ordering::Relaxed},
 };
 
-pub(super) struct Radio(pub(super) Arc<Panel>);
-impl NetworkProvider for Radio {
-    fn retry_delay(&self) -> Option<Duration> {
-        Some(Duration::from_millis(350))
-    }
-    fn init_network(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-    fn join_network(&mut self) -> io::Result<()> {
-        self.0.check_link()
-    }
-    fn disconnect(&mut self) -> io::Result<()> {
-        Ok(())
+struct Host {
+    id: u64,
+    address: SocketAddr,
+}
+#[derive(Clone, Default)]
+pub struct Airspace(Arc<Mutex<Weak<Host>>>);
+impl Airspace {
+    pub fn current(&self) -> Option<(u64, SocketAddr)> {
+        self.0
+            .lock()
+            .unwrap()
+            .upgrade()
+            .map(|host| (host.id, host.address))
     }
 }
-impl Panel {
-    pub(super) fn check_link(&self) -> io::Result<()> {
-        if self.offline.load(Relaxed) {
+
+pub(super) struct Connector {
+    pub id: u64,
+    pub air: Airspace,
+    pub panel: Arc<Panel>,
+}
+impl Connector {
+    fn check_link(&self) -> io::Result<()> {
+        if self.panel.offline.load(Relaxed) {
             Err(io::Error::new(
                 io::ErrorKind::NotConnected,
-                "Simulated link down",
+                "Radio disabled",
             ))
         } else {
             Ok(())
@@ -38,24 +44,40 @@ impl Panel {
     }
 }
 
-pub(super) struct Connector {
-    pub(super) tcp: TcpConnector,
-    pub(super) panel: Arc<Panel>,
-    pub(super) endpoint: std::cell::RefCell<Option<ConductorEndpoint>>,
-}
 impl FigurineConnector for Connector {
+    fn discover(&self) -> io::Result<Discovery> {
+        self.check_link()?;
+        let mut current = self.air.0.lock().unwrap();
+        if current.upgrade().is_some() {
+            drop(current);
+            return self.connect_to_conductor().map(Discovery::Join);
+        }
+        let (address, endpoint) = TcpConnector::bind((Ipv4Addr::LOCALHOST, 0).into())?;
+        let host = Arc::new(Host {
+            id: self.id,
+            address,
+        });
+        *current = Arc::downgrade(&host);
+        let panel = self.panel.clone();
+        Ok(Discovery::Host(
+            endpoint,
+            Box::new(move || {
+                let _lease = &host;
+                !panel.offline.load(Relaxed)
+            }),
+        ))
+    }
     fn listen_for_connections(&self) -> io::Result<ConductorEndpoint> {
-        self.endpoint
-            .take()
-            .ok_or_else(|| io::Error::other("No conductor listener"))
+        Err(io::Error::other("Use automatic discovery"))
     }
     fn connect_local_player(&self) -> io::Result<(Stream, ConductorStream)> {
-        self.tcp.connect_local_player()
+        TcpConnector::new((Ipv4Addr::LOCALHOST, 0).into()).connect_local_player()
     }
     fn connect_to_conductor(&self) -> io::Result<BandmateConnection> {
-        let mut socket = self.tcp.connect_to_conductor()?;
+        let (_, address) = self.air.current().ok_or(io::ErrorKind::NotConnected)?;
+        let mut socket = TcpConnector::new(address).connect_to_conductor()?;
         let mut link = self.panel.disconnect.lock().unwrap();
-        self.panel.check_link()?;
+        self.check_link()?;
         let disconnect: Arc<dyn Fn() -> io::Result<()> + Send + Sync> =
             Arc::from(socket.disconnect);
         let copy = disconnect.clone();

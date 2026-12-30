@@ -27,6 +27,7 @@ fn player(mut stream: Stream, acknowledge: bool) -> Vec<Vec<u8>> {
                 }
                 return assignments;
             }
+            Command::BandState(_) | Command::Rediscover => {}
             Command::ReplaceSong => panic!("unexpected song change"),
         }
     }

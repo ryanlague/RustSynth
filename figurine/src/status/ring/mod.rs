@@ -11,6 +11,8 @@ use std::{
 pub const COUNT: usize = 24;
 type Color = [u8; 3];
 const AMBER: Color = [255, 96, 0];
+pub const CONDUCTOR_COLOR: Color = [255, 54, 2];
+const BANDMATE_COLOR: Color = [8, 78, 255];
 const WHITE: Color = [255; 3];
 const SWEEP_SEC: f32 = crate::config::SKIP_SWEEP.as_secs_f32();
 const HOLD_PULSE_DELAY: f32 = 0.25;
@@ -19,7 +21,40 @@ pub type Frame = [Color; COUNT];
 #[cfg(target_os = "linux")]
 const DARK: Frame = [[0; 3]; COUNT];
 
+#[derive(Clone, Copy, Default)]
+pub enum BatteryStatus {
+    #[default]
+    Normal,
+    Low,
+    Charging {
+        percent: u8,
+    },
+}
+
+impl BatteryStatus {
+    pub fn indicate(self, frame: &mut Frame, seconds: f32) {
+        const GREEN: Color = [6, 255, 48];
+        match self {
+            Self::Normal => {}
+            Self::Low => frame[11..14].fill(AMBER),
+            Self::Charging { percent: 100.. } => frame.fill(GREEN),
+            Self::Charging { percent } => {
+                // Show a heartbeat even at zero. Reserve the last LED for a full charge.
+                let lit = (COUNT * usize::from(percent) / 100).max(1);
+                let pulse = 0.58 - 0.42 * (seconds * std::f32::consts::PI).cos();
+                frame[..lit].fill(shade(GREEN, pulse));
+            }
+        }
+    }
+}
+
 pub trait LightRing: Send {
+    fn conductor_color(&self) -> Color {
+        CONDUCTOR_COLOR
+    }
+    fn battery_status(&self) -> BatteryStatus {
+        BatteryStatus::Normal
+    }
     fn display(&mut self, frame: &Frame, status: &FigurineStatus) -> io::Result<()>;
 }
 
@@ -58,6 +93,8 @@ impl<R: LightRing> StatusReporter for LightRingReporter<R> {
     }
 
     fn update(&mut self, status: &FigurineStatus) -> io::Result<()> {
+        self.animator.conductor_color = self.ring.conductor_color();
+        self.animator.battery = self.ring.battery_status();
         let frame = self
             .animator
             .frame(status, self.start.elapsed().as_secs_f32());
@@ -65,13 +102,32 @@ impl<R: LightRing> StatusReporter for LightRingReporter<R> {
     }
 }
 
-#[derive(Default)]
 struct LightAnimator {
+    conductor_color: Color,
     level: f32,
+    battery: BatteryStatus,
+    was_leader: bool,
+    transfer_start: Option<f32>,
     error_until: f32,
     confirmation: Option<Confirmation>,
     pressed_at: Option<f32>,
     flashes: TapFlashes,
+}
+
+impl Default for LightAnimator {
+    fn default() -> Self {
+        Self {
+            conductor_color: CONDUCTOR_COLOR,
+            level: 0.,
+            battery: BatteryStatus::Normal,
+            was_leader: false,
+            transfer_start: None,
+            error_until: 0.,
+            confirmation: None,
+            pressed_at: None,
+            flashes: TapFlashes::default(),
+        }
+    }
 }
 
 /// Keep fast taps distinct without adding a separate confirmation pulse.
@@ -139,13 +195,19 @@ impl Confirmation {
 
 impl LightAnimator {
     fn frame(&mut self, status: &FigurineStatus, seconds: f32) -> Frame {
-        let base = self.playback_frame(status, seconds);
+        let base = self.indicators(status, seconds);
+
         if status.hold_percent > 0 {
             self.pressed_at = None;
             self.flashes = TapFlashes::default();
             self.confirmation = None;
             let lit = (COUNT * usize::from(status.hold_percent)).div_ceil(100);
-            return std::array::from_fn(|i| if i < lit { AMBER } else { [15, 5, 0] });
+            let color = if status.claiming {
+                self.conductor_color
+            } else {
+                AMBER
+            };
+            return std::array::from_fn(|i| if i < lit { color } else { shade(color, 0.06) });
         }
         if status.presses > 0 {
             self.confirmation = None;
@@ -179,6 +241,10 @@ impl LightAnimator {
         if self.flashes.pending > 0 {
             return base;
         }
+        if seconds < self.error_until || status.connection != ConnectionState::Connected {
+            self.confirmation = None;
+            return base;
+        }
         if let Some(confirmation) = &mut self.confirmation {
             // Follow the actual device deadline even if clock sync or preparation took longer.
             if confirmation.deadline.is_none() {
@@ -202,6 +268,30 @@ impl LightAnimator {
         base
     }
 
+    fn indicators(&mut self, status: &FigurineStatus, seconds: f32) -> Frame {
+        let mut base = self.playback_frame(status, seconds);
+        if self.was_leader != status.leader {
+            self.was_leader = status.leader;
+            self.transfer_start = status.leader.then_some(seconds);
+        }
+        if status.connection != ConnectionState::Connected || seconds < self.error_until {
+            return base;
+        }
+        if let Some(start) = self.transfer_start {
+            let progress = (seconds - start) / SWEEP_SEC;
+            if progress < 1. {
+                let head = (progress * COUNT as f32) as usize;
+                return std::array::from_fn(|i| {
+                    let behind = (head + COUNT - i) % COUNT;
+                    shade(self.conductor_color, (1. - behind as f32 / 7.).max(0.))
+                });
+            }
+            self.transfer_start = None;
+        }
+        self.battery.indicate(&mut base, seconds);
+        base
+    }
+
     fn playback_frame(&mut self, status: &FigurineStatus, seconds: f32) -> Frame {
         if status.connection == ConnectionState::Error {
             self.error_until = seconds + 1.;
@@ -217,24 +307,46 @@ impl LightAnimator {
                 shade([32, 140, 255], (1. - distance as f32 / 8.).max(0.))
             });
         }
-        if status.playback != PlaybackState::Playing {
+        let color = if status.leader {
+            self.conductor_color
+        } else {
+            BANDMATE_COLOR
+        };
+        let level = if status.playback == PlaybackState::Playing {
+            // Keep a faint beat visible through rests. Local audio drives the brighter pulses.
+            let pulse = (1. - status.beat_position.fract() as f32).powi(4);
+            self.level = (self.level * 0.78).max(status.amplitude.sqrt());
+            (0.09 + 0.19 * pulse + self.level).min(1.)
+        } else {
             self.level = 0.;
-            return match status.playback {
-                PlaybackState::Held => [[24, 12, 3]; COUNT],
-                _ => [[4, 40, 96]; COUNT],
-            };
-        }
-        // Beat stays visible even if this player has several bars of silence.
-        let pulse = (1. - status.beat_position.fract() as f32).powi(4);
-        self.level = (self.level * 0.78).max(status.amplitude.sqrt());
-        let level = (0.09 + 0.19 * pulse + self.level).min(1.);
-        [shade([12, 240, 184], level); COUNT]
+            match status.playback {
+                PlaybackState::Held => 0.09,
+                _ if status.leader => 0.38,
+                _ => 0.18,
+            }
+        };
+        [shade(color, level); COUNT]
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn charging_arc_tracks_charge_and_preserves_the_remaining_pixels() {
+        for (percent, lit) in [(0, 1), (25, 6), (50, 12), (75, 18), (99, 23), (100, 24)] {
+            let meter = BatteryStatus::Charging { percent };
+            let mut frame = [BANDMATE_COLOR; COUNT];
+            meter.indicate(&mut frame, 0.);
+            let dim = frame[0];
+            assert!(dim[1] > dim[2]);
+            assert!(frame[..lit].iter().all(|&p| p == dim));
+            assert!(frame[lit..].iter().all(|&p| p == BANDMATE_COLOR));
+            meter.indicate(&mut frame, 1.);
+            assert_eq!(frame[0] == dim, percent == 100);
+        }
+    }
+
     #[test]
     fn shutdown_fades_amber_to_black_before_releasing_the_ring() {
         struct Capture(std::sync::mpsc::Sender<Color>);
@@ -280,16 +392,15 @@ mod tests {
                 );
             }
             feed.hold();
-            assert_eq!(
-                animator.frame(&sample(), start + SWEEP_SEC),
-                [[24, 12, 3]; COUNT]
-            );
+            let held = sample();
+            let steady = LightAnimator::default().frame(&held, start + SWEEP_SEC);
+            assert_eq!(animator.frame(&held, start + SWEEP_SEC), steady);
         }
     }
 
     #[test]
     fn delayed_handoff_finishes_the_sweep_at_the_audio_deadline() {
-        let base = [[4, 40, 96]; COUNT];
+        let base = [shade(BANDMATE_COLOR, 0.18); COUNT];
         let mut confirmation = Confirmation {
             start: 0.,
             taps: 2,
@@ -350,9 +461,49 @@ mod tests {
         assert_eq!(animator.frame(&sample(), 0.89)[0], AMBER);
         report(ButtonEvent::Released);
         report(ButtonEvent::Hold(0));
-        assert_eq!(animator.frame(&sample(), 1.09), [[4, 40, 96]; COUNT]);
+        assert_eq!(
+            animator.frame(&sample(), 1.09),
+            [shade(BANDMATE_COLOR, 0.18); COUNT]
+        );
     }
 
+    #[test]
+    fn leader_color_and_battery_coexist_but_errors_and_holds_take_priority() {
+        let (feed, sample) = crate::status::StatusFeed::monitor();
+        let mut animator = LightAnimator {
+            battery: BatteryStatus::Low,
+            ..Default::default()
+        };
+        feed.connected();
+        feed.leadership(true);
+        animator.frame(&sample(), 0.);
+        assert_eq!(
+            animator.frame(&sample(), SWEEP_SEC / 4.)[6],
+            CONDUCTOR_COLOR
+        );
+        for i in 1..=3 {
+            if i == 2 {
+                feed.rendered(&[0.5], || 0.25);
+            }
+            if i == 3 {
+                feed.hold();
+            }
+            let frame = animator.frame(&sample(), i as f32);
+            assert!(frame[0][0] > frame[0][1] && frame[0][1] > frame[0][2]);
+            assert!(
+                frame[..11]
+                    .iter()
+                    .chain(&frame[14..])
+                    .all(|p| p == &frame[0])
+            );
+            assert_eq!(frame[11..14], [AMBER; 3]);
+        }
+        feed.audio_error();
+        let error = animator.frame(&sample(), 4.);
+        assert!(error.iter().all(|p| p == &error[0]));
+        feed.button_feedback()(crate::input::ButtonEvent::Claim(50));
+        assert_eq!(animator.frame(&sample(), 4.1)[..12], [CONDUCTOR_COLOR; 12]);
+    }
     #[test]
     fn sweep_ready_rest_sound_hold_and_error_are_distinct() {
         let (feed, sample) = crate::status::StatusFeed::monitor();
@@ -361,14 +512,21 @@ mod tests {
         assert_ne!(sweep, animator.frame(&sample(), 0.25));
         feed.connected();
         let ready = animator.frame(&sample(), 1.);
-        assert!(ready.iter().all(|p| *p == ready[0]));
+        assert_eq!(ready, [shade(BANDMATE_COLOR, 0.18); COUNT]);
+        assert_eq!(ready, animator.frame(&sample(), 1.5));
         feed.rendered(&[0.], || 0.);
         let beat = animator.frame(&sample(), 2.);
         feed.rendered(&[0.], || 0.75);
         let rest = animator.frame(&sample(), 2.25);
         assert!(beat[0][1] > rest[0][1] && rest[0][1] > 0);
         feed.rendered(&[-0.8], || 0.75);
-        assert!(animator.frame(&sample(), 2.3)[0][1] > beat[0][1]);
+        let sound = animator.frame(&sample(), 2.3);
+        for [r, g, b] in [ready[0], beat[0], rest[0], sound[0]] {
+            assert!(b > g && g > r);
+        }
+        assert!(sound[0][2] > beat[0][2]);
+        feed.rendered(&[0.], || 0.75);
+        assert!(animator.frame(&sample(), 2.4)[0][2] < sound[0][2]);
         feed.hold();
         let held = animator.frame(&sample(), 3.);
         assert_ne!(ready, held);

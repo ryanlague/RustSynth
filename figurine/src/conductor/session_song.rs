@@ -78,6 +78,14 @@ impl Conductor {
         Ok(())
     }
 
+    pub(super) fn install_song(&mut self, next: SessionSong) -> Result<SessionSong> {
+        self.band
+            .contact_players("song change", |player| player.replace_song(&next.bytes))?;
+        let previous = std::mem::replace(&mut self.song, next);
+        self.band.reassign_tracks(&self.song)?;
+        Ok(previous)
+    }
+
     pub(super) fn apply_song_change(&mut self) -> Result<()> {
         if self.scheduled_handoff.is_some() {
             return Ok(());
@@ -90,15 +98,12 @@ impl Conductor {
         else {
             return Ok(());
         };
-        self.band
-            .contact_players("song change", |player| player.replace_song(&next.bytes))?;
-        let previous = std::mem::replace(&mut self.song, next);
-        self.band.reassign_tracks(&self.song)?;
+        let previous = self.install_song(next)?;
         if self.playback.is_running() {
             self.schedule_playback(
                 schedule,
                 Change::Song {
-                    outgoing: &previous,
+                    outgoing: Box::new(previous),
                     not_before_us,
                 },
             )?;

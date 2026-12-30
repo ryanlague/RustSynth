@@ -38,6 +38,7 @@ pub(in crate::conductor) struct ConnectedPlayer {
     assignment: AssignmentState,
     // A heartbeat can be outstanding at any stage except AwaitingReply.
     heartbeat_pending: bool,
+    announced: u64,
 }
 
 impl ConnectedPlayer {
@@ -63,6 +64,7 @@ impl ConnectedPlayer {
             tracks: Vec::new(),
             assignment: AssignmentState::Unprepared,
             heartbeat_pending: false,
+            announced: 0,
         })
     }
 
@@ -224,9 +226,25 @@ impl ConnectedPlayer {
         self.stream.peer_ip()
     }
 
+    pub fn announce(&mut self, revision: u64, state: &protocol::BandState) -> io::Result<()> {
+        if self.announced != revision {
+            self.stream.set_deadline(Instant::now() + CONTROL_TIMEOUT);
+            state.write(&mut self.stream)?;
+            self.announced = revision;
+        }
+        Ok(())
+    }
     pub fn send_end(&mut self, deadline: Instant) -> io::Result<()> {
+        self.notify_end(deadline, false)
+    }
+    pub fn notify_end(&mut self, deadline: Instant, rediscover: bool) -> io::Result<()> {
         self.stream.set_deadline(deadline);
-        Command::EndSession.write(&mut self.stream)
+        if rediscover {
+            Command::Rediscover
+        } else {
+            Command::EndSession
+        }
+        .write(&mut self.stream)
     }
 
     pub fn confirm_end(&mut self) -> io::Result<()> {

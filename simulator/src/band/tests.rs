@@ -5,7 +5,10 @@ use std::{thread::sleep, time::Duration};
 
 fn start() -> Band {
     characters::install().unwrap();
-    Band::new("ode_to_joy".into(), "Robin".parse().unwrap(), true).unwrap()
+    // Tests that refer to player 1 need Robin to finish discovery before adding anyone.
+    let mut band = Band::new("ode_to_joy".into(), "Robin".parse().unwrap(), true).unwrap();
+    wait(&mut band, |b| settled(b) && b.leader == Some(1));
+    band
 }
 
 fn wait(band: &mut Band, check: impl Fn(&Band) -> bool) {
@@ -62,7 +65,6 @@ fn press(band: &mut Band, id: u64, taps: u8) {
 #[test]
 fn gesture_transport_and_song_selection() {
     let mut b = start();
-    wait(&mut b, settled);
     press(&mut b, 1, 2);
     wait(&mut b, |b| b.song == "paper_lanterns" && settled(b));
     press(&mut b, 1, 3);
@@ -84,14 +86,13 @@ fn gesture_transport_and_song_selection() {
     })
     .unwrap();
     wait(&mut b, |b| {
-        settled(b) && b.state()["devices"][0]["playback"] == "Held"
+        all_playing(b) && b.state()["devices"][0]["hold"] == 0
     });
 }
 
 #[test]
 fn full_band_link_loss_during_playback_and_power_cycle() {
     let mut b = start();
-    wait(&mut b, settled);
     for id in 2..=LIMIT {
         b.handle(Action::Add {
             character: "Wren".into(),
@@ -105,7 +106,7 @@ fn full_band_link_loss_during_playback_and_power_cycle() {
         })
         .is_err()
     );
-    assert!(b.handle(Action::Remove { id: 1 }).is_err());
+
     wait(&mut b, settled);
     press(&mut b, 2, 1);
     wait(&mut b, all_playing);
@@ -115,19 +116,24 @@ fn full_band_link_loss_during_playback_and_power_cycle() {
     })
     .unwrap();
     wait(&mut b, |b| {
-        b.slots[1..]
-            .iter()
-            .all(|s| s.device.as_ref().unwrap().snapshot().tracks.is_empty())
-            && b.slots[0].device.as_ref().unwrap().snapshot().tracks.len() > 1
+        b.leader.is_some_and(|id| id != 1)
+            && b.slots[1..].iter().all(|s| {
+                s.device
+                    .as_ref()
+                    .unwrap()
+                    .snapshot()
+                    .status
+                    .is_some_and(|v| v.playback == PlaybackState::Ready)
+            })
     });
     b.handle(Action::Link {
         id: 1,
         online: true,
     })
     .unwrap();
-    wait(&mut b, all_playing);
+    wait(&mut b, settled);
     b.handle(Action::Power { id: 1, on: false }).unwrap();
-    wait(&mut b, |b| b.slots.iter().all(|s| s.device.is_none()));
+    wait(&mut b, |b| b.slots[0].device.is_none());
     b.handle(Action::Power { id: 1, on: true }).unwrap();
     wait(&mut b, settled);
 }
@@ -135,7 +141,6 @@ fn full_band_link_loss_during_playback_and_power_cycle() {
 #[test]
 fn hot_join_battery_audio_failure_and_removal() {
     let mut b = start();
-    wait(&mut b, settled);
     b.handle(Action::Play).unwrap();
     wait(&mut b, all_playing);
     let initial = b.slots[0].device.as_ref().unwrap().snapshot().tracks.len();
@@ -156,7 +161,7 @@ fn hot_join_battery_audio_failure_and_removal() {
     assert!(tracks(&b) < initial);
     b.handle(Action::Battery { id: 2, percent: 10 }).unwrap();
     wait(&mut b, |b| {
-        b.slots[1].device.as_ref().unwrap().snapshot().pixels[0] == [255, 90, 0]
+        b.slots[1].device.as_ref().unwrap().snapshot().pixels[12] == [255, 96, 0]
     });
     b.handle(Action::Audio {
         id: 2,
@@ -201,7 +206,14 @@ fn graceful_leave_then_reconnect_during_a_song_change() {
     wait(&mut b, all_playing);
     b.handle(Action::Membership { id: 2, join: false }).unwrap();
     wait(&mut b, |b| {
-        b.slots[1].device.is_none() && !b.state()["pending"].as_bool().unwrap()
+        b.slots[1]
+            .device
+            .as_ref()
+            .unwrap()
+            .snapshot()
+            .tracks
+            .is_empty()
+            && !b.state()["pending"].as_bool().unwrap()
     });
     assert_eq!(b.state()["devices"][1]["state"], "Disconnected");
     b.handle(Action::Song {
@@ -230,8 +242,7 @@ fn graceful_leave_then_reconnect_during_a_song_change() {
 #[test]
 fn invalid_requests_and_cancelled_gestures_have_no_effect() {
     let mut b = start();
-    wait(&mut b, settled);
-    assert!(b.handle(Action::Membership { id: 1, join: false }).is_err());
+    assert!(b.handle(Action::Remove { id: 1 }).is_err());
     assert!(
         b.handle(Action::Battery {
             id: 1,
@@ -290,7 +301,9 @@ fn long_hold_powers_off_only_the_local_player_and_tap_rejoins() {
     })
     .unwrap();
     wait(&mut b, |b| {
-        !b.slots[0].power && b.slots.iter().all(|s| s.device.is_none())
+        b.slots[0].device.is_none()
+            && b.leader == Some(2)
+            && b.state()["devices"][1]["playback"] == "Ready"
     });
     b.handle(Action::Button {
         id: 1,
@@ -368,4 +381,278 @@ fn bandmate_skips_finish_the_sweep_at_the_shared_audio_deadline() {
         assert!(Instant::now() >= deadline);
         assert!(deadline.elapsed() < Duration::from_millis(200));
     }
+}
+
+fn edge(b: &mut Band, id: u64, edge: &str) {
+    b.handle(Action::Button {
+        id,
+        edge: edge.into(),
+    })
+    .unwrap();
+}
+
+#[test]
+fn manual_transfer_keeps_the_session_then_losing_the_leader_rewinds() {
+    let mut b = start();
+    b.add_bandmate("Wren".parse().unwrap(), true).unwrap();
+    wait(&mut b, settled);
+    let host = b.air.current().unwrap();
+    let controller = Controller::new(host.1);
+    assert!(controller.transfer_leadership(99).is_err());
+    controller.tempo(85).unwrap();
+    controller.play().unwrap();
+    wait(&mut b, all_playing);
+    let before = b.state();
+    press(&mut b, 2, 1);
+    edge(&mut b, 2, "down");
+    wait(&mut b, |b| {
+        b.state()["devices"][1]["hold"].as_u64().unwrap() > 15
+    });
+    assert_eq!(
+        b.state()["devices"][1]["pixels"][0],
+        json!(figurine::status::ring::CONDUCTOR_COLOR)
+    );
+    wait(&mut b, |b| b.leader == Some(2));
+    edge(&mut b, 2, "up");
+    assert_eq!(b.air.current(), Some(host));
+    assert!(all_playing(&b));
+    let after = b.state();
+    for i in 0..2 {
+        assert_eq!(
+            before["devices"][i]["tracks"],
+            after["devices"][i]["tracks"]
+        );
+        assert!(
+            after["devices"][i]["beat"].as_f64().unwrap()
+                > before["devices"][i]["beat"].as_f64().unwrap()
+        );
+    }
+    let status = controller.status().unwrap();
+    assert!(
+        status
+            .lines()
+            .any(|line| line.contains("Wren") && line.contains("Conductor"))
+    );
+    assert!(status.contains("Tempo: 85%"));
+    controller.transfer_leadership(1).unwrap();
+    wait(&mut b, |b| {
+        b.leader == Some(1) && !b.state()["devices"][1]["leader"].as_bool().unwrap()
+    });
+    controller.transfer_leadership(2).unwrap();
+    wait(&mut b, |b| b.leader == Some(2));
+    b.handle(Action::Power { id: 2, on: false }).unwrap();
+    wait(&mut b, |b| {
+        b.leader == Some(1) && b.state()["devices"][0]["playback"] == "Ready"
+    });
+    assert_eq!(b.state()["devices"][0]["beat"], 0.);
+    let status = controller.status().unwrap();
+    assert!(status.contains("Playback: Stopped") && status.contains("Tempo: 85%"));
+    controller.play().unwrap();
+    wait(&mut b, |b| b.state()["devices"][0]["playback"] == "Playing");
+}
+
+#[test]
+fn wake_consumes_the_whole_group_and_offline_hold_still_works() {
+    let mut b = start();
+    b.add_bandmate("Wren".parse().unwrap(), false).unwrap();
+    press(&mut b, 2, 3);
+    wait(&mut b, settled);
+    sleep(Duration::from_millis(650));
+    assert_eq!(b.state()["devices"][0]["playback"], "Ready");
+    assert_eq!(b.song, "ode_to_joy");
+    b.handle(Action::Link {
+        id: 2,
+        online: false,
+    })
+    .unwrap();
+    wait(&mut b, |b| b.state()["devices"][1]["state"] == "Offline");
+    edge(&mut b, 2, "down");
+    wait(&mut b, |b| b.state()["devices"][1]["state"] == "Off");
+    assert_eq!(b.leader, Some(1));
+}
+
+#[test]
+fn host_loss_recovers_last_confirmed_song_and_tempo() {
+    let mut b = start();
+    b.add_bandmate("Linnet".parse().unwrap(), true).unwrap();
+    wait(&mut b, settled);
+    let host = b.air.current().unwrap();
+    let controller = Controller::new(host.1);
+    controller.tempo(90).unwrap();
+    controller.change_song("paper_lanterns").unwrap();
+    wait(&mut b, |b| b.song == "paper_lanterns" && settled(b));
+    controller.play().unwrap();
+    wait(&mut b, all_playing);
+    b.handle(Action::Power { id: 1, on: false }).unwrap();
+    wait(&mut b, |b| {
+        b.leader == Some(2) && b.state()["devices"][1]["playback"] == "Ready"
+    });
+    let status = Controller::new(b.air.current().unwrap().1)
+        .status()
+        .unwrap();
+    for line in ["Song: paper_lanterns", "Tempo: 90%", "Playback: Stopped"] {
+        assert!(status.contains(line), "{status}");
+    }
+    b.handle(Action::Power { id: 1, on: true }).unwrap();
+    wait(&mut b, settled);
+    assert_eq!(b.leader, Some(2));
+    press(&mut b, 1, 1);
+    wait(&mut b, all_playing);
+}
+
+#[test]
+fn conductor_loss_cancels_a_song_change() {
+    check_interrupted_change(|controller| controller.change_song("paper_lanterns").unwrap());
+}
+#[test]
+fn conductor_loss_cancels_a_tempo_change() {
+    check_interrupted_change(|controller| controller.tempo(150).unwrap());
+}
+
+fn check_interrupted_change(schedule: impl FnOnce(Controller)) {
+    let mut b = start();
+    b.add_bandmate("Wren".parse().unwrap(), true).unwrap();
+    wait(&mut b, settled);
+    let controller = Controller::new(b.air.current().unwrap().1);
+    controller.transfer_leadership(2).unwrap();
+    controller.tempo(75).unwrap();
+    controller.play().unwrap();
+    wait(&mut b, all_playing);
+    schedule(controller.at(controller::Schedule::LoopBoundary));
+    wait(&mut b, |b| b.host_snapshot().pending);
+    let start = Instant::now();
+    b.handle(Action::Power { id: 2, on: false }).unwrap();
+    wait(&mut b, |b| {
+        b.leader == Some(1)
+            && !b.host_snapshot().pending
+            && b.state()["devices"][0]["playback"] == "Ready"
+    });
+    assert!(start.elapsed() < Duration::from_secs(4));
+    let status = controller.status().unwrap();
+    for line in ["Song: ode_to_joy", "Playback: Stopped", "Tempo: 75%"] {
+        assert!(status.contains(line), "{status}");
+    }
+    controller.play().unwrap();
+    wait(&mut b, |b| b.state()["devices"][0]["playback"] == "Playing");
+}
+
+#[test]
+fn color_preview_follows_leadership_without_interrupting_playback() {
+    let mut b = start();
+    let default_color = figurine::status::ring::CONDUCTOR_COLOR;
+    assert_eq!(b.state()["conductorColor"], json!(default_color));
+    let pink = [255, 0, 100];
+    b.handle(Action::ConductorColor { rgb: pink }).unwrap();
+    b.add_bandmate("Wren".parse().unwrap(), true).unwrap();
+    wait(&mut b, settled);
+    b.handle(Action::Play).unwrap();
+    wait(&mut b, all_playing);
+    let pink_ring = |b: &Band, i: usize| {
+        b.slots[i]
+            .device
+            .as_ref()
+            .unwrap()
+            .snapshot()
+            .pixels
+            .iter()
+            .all(|&[r, g, b]| r > b && b > 0 && g == 0)
+    };
+    wait(&mut b, |b| pink_ring(b, 0));
+    assert!(!pink_ring(&b, 1));
+    Controller::new(b.air.current().unwrap().1)
+        .transfer_leadership(2)
+        .unwrap();
+    wait(&mut b, |b| pink_ring(b, 1) && !pink_ring(b, 0));
+    assert!(all_playing(&b));
+    b.handle(Action::ConductorColor { rgb: default_color })
+        .unwrap();
+    wait(&mut b, |b| {
+        b.slots[1]
+            .device
+            .as_ref()
+            .unwrap()
+            .snapshot()
+            .pixels
+            .iter()
+            .all(|&[r, g, b]| r > g && g > b)
+    });
+    assert!(all_playing(&b));
+}
+
+#[test]
+fn charging_while_off_never_wakes_a_figurine() {
+    let mut slot = Slot::new(2, "Wren".parse().unwrap(), false);
+    slot.set_battery(0);
+    slot.set_charging(true);
+    let now = Instant::now();
+    let pixel = |s: &Slot, time| s.view(false, time)["pixels"][0].clone();
+    assert_ne!(pixel(&slot, 0.), pixel(&slot, 1.));
+    slot.tick_battery(now + Duration::from_secs(4));
+    assert_eq!(slot.battery.percent, 4);
+    slot.set_charging(true);
+    slot.tick_battery(now + Duration::from_secs(5));
+    assert_eq!(slot.battery.percent, 5);
+    slot.set_charging(false);
+    slot.tick_battery(now + Duration::from_secs(60));
+    assert_eq!(slot.battery.percent, 5);
+    assert_eq!(pixel(&slot, 0.), json!([0, 0, 0]));
+    slot.set_charging(true);
+    slot.tick_battery(Instant::now() + Duration::from_secs(120));
+    assert_eq!(slot.battery.percent, 100);
+    assert_eq!(pixel(&slot, 0.), pixel(&slot, 1.));
+    assert_eq!(pixel(&slot, 0.)[1], 255);
+    assert!(!slot.power);
+}
+
+#[test]
+fn charging_replaces_low_battery_warning_without_stopping_playback() {
+    let mut b = start();
+    b.handle(Action::Play).unwrap();
+    wait(&mut b, all_playing);
+    b.handle(Action::Battery { id: 1, percent: 5 }).unwrap();
+    b.handle(Action::Charging { id: 1, on: true }).unwrap();
+    wait(&mut b, |b| {
+        let pixels = b.slots[0].device.as_ref().unwrap().snapshot().pixels;
+        pixels[0][1] > pixels[0][0] && pixels[12][0] > pixels[12][1] && pixels[12] == pixels[18]
+    });
+    assert!(all_playing(&b));
+    b.handle(Action::ResetFaults).unwrap();
+    assert_eq!(b.state()["devices"][0]["charging"], true);
+    assert_eq!(b.state()["devices"][0]["lowBattery"], false);
+    b.handle(Action::Pause).unwrap();
+    wait(&mut b, |b| b.state()["devices"][0]["playback"] == "Held");
+    assert_eq!(b.state()["devices"][0]["charging"], true);
+    b.handle(Action::Play).unwrap();
+    wait(&mut b, all_playing);
+    b.handle(Action::Charging { id: 1, on: false }).unwrap();
+    wait(&mut b, |b| {
+        b.slots[0].device.as_ref().unwrap().snapshot().pixels[12] == [255, 96, 0]
+    });
+    assert!(all_playing(&b));
+}
+
+#[test]
+fn playback_drain_only_powers_down_the_selected_bandmate() {
+    let mut b = start();
+    b.add_bandmate("Wren".parse().unwrap(), true).unwrap();
+    wait(&mut b, settled);
+    b.handle(Action::Drain { id: 2, on: true }).unwrap();
+    b.handle(Action::Play).unwrap();
+    wait(&mut b, all_playing);
+    b.handle(Action::Battery { id: 2, percent: 16 }).unwrap();
+    let now = Instant::now();
+    for slot in &mut b.slots {
+        slot.tick_battery(now + Duration::from_secs(1));
+    }
+    let devices = &b.state()["devices"];
+    assert_eq!(devices[0]["battery"], 100);
+    assert_eq!(devices[0]["drain"], false);
+    assert_eq!(devices[1]["battery"], 15);
+    assert_eq!(devices[1]["lowBattery"], true);
+    b.slots[1].tick_battery(now + Duration::from_secs(16));
+    wait(&mut b, |b| b.slots[1].device.is_none());
+    let devices = &b.state()["devices"];
+    assert_eq!(devices[1]["state"], "Off");
+    assert_eq!(devices[1]["battery"], 0);
+    assert_eq!(devices[0]["playback"], "Playing");
 }

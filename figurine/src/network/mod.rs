@@ -20,7 +20,18 @@ use std::{io, time::Instant};
 pub type Stream = Box<dyn protocol::Connection>;
 pub type DisconnectCallback = Box<dyn Fn() -> io::Result<()> + Send + Sync>;
 
+/// A host keeps its advertisement alive for the lifetime of its listener.
+pub enum Discovery {
+    Join(BandmateConnection),
+    Host(ConductorEndpoint, Box<dyn Fn() -> bool>),
+}
 pub trait FigurineConnector {
+    fn discover(&self) -> io::Result<Discovery> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Discovery unavailable on this transport",
+        ))
+    }
     fn connect_to_conductor(&self) -> io::Result<BandmateConnection>;
     fn listen_for_connections(&self) -> io::Result<ConductorEndpoint>;
     fn connect_local_player(&self) -> io::Result<(Stream, ConductorStream)>;

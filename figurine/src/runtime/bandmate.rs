@@ -14,6 +14,7 @@ impl Figurine {
             let Err(error) = self.shutdown.finish_attempt(result) else {
                 return Ok(());
             };
+            self.controls.detach();
             self.devices.status.reconnecting();
             let Some(delay) = self.retry_delay(error.as_ref()) else {
                 return Err(error);
@@ -70,6 +71,15 @@ impl Figurine {
         }
         self.check_recovery_window(*recovering_since)?;
         let connection = self.connector.connect_to_conductor()?;
+        self.play_session(connection, schedule, recovering_since)
+    }
+
+    pub(super) fn play_session(
+        &mut self,
+        connection: crate::network::BandmateConnection,
+        schedule: protocol::Schedule,
+        recovering_since: &mut Instant,
+    ) -> Result<()> {
         self.shutdown.set_disconnect(connection.disconnect);
         if self.shutdown.requested() {
             return Ok(());
@@ -77,7 +87,7 @@ impl Figurine {
         self.check_recovery_window(*recovering_since)?;
         let player = PlayerSession::join(connection.stream, self.character, schedule)?;
         let name = player.name;
-        self.start_input(connection.controller)?;
+        self.controls.attach(player.id, connection.controller);
         // A handshake followed by a truncated song is still a failed attempt.
         let mut ready = false;
         let result = player.run(
@@ -95,7 +105,7 @@ impl Figurine {
     }
 }
 
-fn transient(error: &std::io::Error) -> bool {
+pub(super) fn transient(error: &std::io::Error) -> bool {
     use std::io::ErrorKind::*;
     matches!(
         error.kind(),

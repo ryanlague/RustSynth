@@ -8,7 +8,7 @@ use crate::{
     runtime::{Figurine, Role},
 };
 use fixtures::{MemoryStream, MockConnector};
-use std::{io::Read, sync::atomic::Ordering};
+use std::io::Read;
 
 #[test]
 fn bandmate_uses_injected_connector_and_reports_bad_welcome() {
@@ -29,7 +29,7 @@ fn bandmate_uses_injected_connector_and_reports_bad_welcome() {
         })
         .unwrap_err();
     assert_eq!(error.to_string(), "Invalid player identity");
-    assert_eq!(*sent.lock().unwrap(), b"HELOD\n\x02N");
+    assert_eq!(*sent.lock().unwrap(), b"HELOE\n\x02N");
 }
 
 #[test]
@@ -50,52 +50,57 @@ fn player_and_buttons_work_over_fragmented_non_tcp_streams() {
     link.controller.change_song("dammit").unwrap();
     assert_eq!(
         *connector.sent.lock().unwrap(),
-        b"HELOD\n\x02BPLAY1\nTSONG1\n\x06dammit"
+        b"HELOE\n\x02BPLAY1\nTSONG1\n\x06dammit"
     );
 }
 
 #[test]
-fn injected_buttons_can_play_and_repeated_exit_disconnects_only_once() {
-    struct TestButtons(usize);
+fn local_controls_follow_the_connected_player() {
+    let controls = controller::LocalControls::default();
+    let buttons = controls.controller();
+    assert!(buttons.play().is_err());
+    for id in [1, 4] {
+        let connector = MockConnector::default();
+        let link = connector.connect_to_conductor().unwrap();
+        controls.attach(id, link.controller);
+        buttons.play().unwrap();
+        buttons.claim_leadership().unwrap();
+        assert_eq!(
+            *connector.sent.lock().unwrap(),
+            [&b"PLAY1\nPPLAY1\nL"[..], &[id]].concat()
+        );
+        controls.detach();
+        assert!(buttons.claim_leadership().is_err());
+    }
+}
 
+#[test]
+fn exit_before_connection_does_not_dial() {
+    struct TestButtons;
     impl crate::input::InputSource for TestButtons {
         fn start(
             &mut self,
             controller: Controller,
             exit: crate::input::ExitCallback,
         ) -> io::Result<()> {
-            controller.play().unwrap();
-            for _ in 0..self.0 {
-                exit();
-            }
+            assert!(controller.play().is_err());
+            exit();
             Ok(())
         }
     }
-
-    for presses in [1, 2, 3] {
-        let connector = MockConnector {
-            reply: b"WELCOME\n\x03\x02",
-            ..Default::default()
-        };
-        let disconnects = connector.disconnects.clone();
-        let sent = connector.sent.clone();
-        let figurine = Figurine::new(
-            "Wren".parse().unwrap(),
-            Box::new(ExistingNetwork),
-            Box::new(connector),
-            Box::new(TestButtons(presses)),
-        );
-        let result = figurine.run(Role::Bandmate {
-            schedule: protocol::Schedule::NextNote,
-        });
-        // The mock ends before supplying a song. Only a forced exit suppresses that error.
-        assert_eq!(result.is_err(), presses == 1);
-        assert_eq!(
-            disconnects.load(Ordering::Relaxed),
-            usize::from(presses > 1)
-        );
-        assert_eq!(*sent.lock().unwrap(), b"HELOD\n\x02NPLAY1\nP");
-    }
+    let connector = MockConnector::default();
+    let sent = connector.sent.clone();
+    Figurine::new(
+        "Wren".parse().unwrap(),
+        Box::new(ExistingNetwork),
+        Box::new(connector),
+        Box::new(TestButtons),
+    )
+    .run(Role::Bandmate {
+        schedule: protocol::Schedule::NextNote,
+    })
+    .unwrap();
+    assert!(sent.lock().unwrap().is_empty());
 }
 
 fn controller_with_reply(reply: &'static [u8]) -> Controller {

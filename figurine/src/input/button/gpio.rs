@@ -13,22 +13,34 @@ const CHIP: &str = "/dev/gpiochip0";
 const GPIO: u32 = 17;
 const DEBOUNCE: Duration = Duration::from_millis(25);
 
-pub(crate) struct GpioButton(Request);
+pub(crate) struct GpioButton {
+    pin: Request,
+    waking: bool,
+}
 
 impl GpioButton {
     pub fn open() -> io::Result<Self> {
         let pin = request_button()?;
         log::info!("GPIO{GPIO} button ready");
-        Ok(Self(pin))
+        // The request is active-high and the external pull-up makes pressed low.
+        let waking = pin.lone_value().map_err(io::Error::other)? == gpiocdev::line::Value::Inactive;
+        Ok(Self { pin, waking })
     }
 }
 
 impl Button for GpioButton {
     fn wait(&mut self, timeout: Duration) -> io::Result<Option<(Edge, Instant)>> {
-        if !self.0.wait_edge_event(timeout).map_err(io::Error::other)? {
+        if std::mem::take(&mut self.waking) {
+            return Ok(Some((Edge::Wake, Instant::now())));
+        }
+        if !self
+            .pin
+            .wait_edge_event(timeout)
+            .map_err(io::Error::other)?
+        {
             return Ok(None);
         }
-        let event = self.0.read_edge_event().map_err(io::Error::other)?;
+        let event = self.pin.read_edge_event().map_err(io::Error::other)?;
         let age = Duration::from(clock_gettime(ClockId::CLOCK_MONOTONIC)?)
             .saturating_sub(Duration::from_nanos(event.timestamp_ns));
         let edge = match event.kind {

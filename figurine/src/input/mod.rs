@@ -14,10 +14,12 @@ use std::{io, sync::Arc};
 
 pub enum ButtonEvent {
     Pressed,
+    DisconnectedTap,
     /// Number of taps in a command accepted by the conductor.
     AcceptedTaps(u8),
     Released,
     Hold(u8),
+    Claim(u8),
     PowerOff,
 }
 

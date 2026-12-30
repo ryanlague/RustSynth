@@ -33,15 +33,17 @@ impl Conductor {
         .unwrap();
         for player in &self.band.players {
             let local = player.id == protocol::LOCAL_PLAYER_ID;
-            let (role, address) = if local {
-                ("Conductor", "local".to_owned())
+            let role = if player.id == self.announcement.state.leader {
+                "Conductor"
             } else {
-                (
-                    "Bandmate",
-                    player
-                        .peer_ip()
-                        .map_or_else(|| "-".into(), |ip| ip.to_string()),
-                )
+                "Bandmate"
+            };
+            let address = if local {
+                "local".to_owned()
+            } else {
+                player
+                    .peer_ip()
+                    .map_or_else(|| "-".into(), |ip| ip.to_string())
             };
             let state = match player.membership {
                 _ if player.leave_requested => "Leaving",

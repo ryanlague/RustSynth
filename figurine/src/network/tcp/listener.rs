@@ -170,7 +170,13 @@ mod tests {
         let mut listener = listen();
         let mut slow = open_player_stream(listener.address).unwrap();
         slow.write_all(b"HEL").unwrap();
-        assert!(listener.try_accept().unwrap().is_none());
+        // A successful connect can precede readiness on a nonblocking listener.
+        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        while listener.pending.is_empty() {
+            assert!(listener.try_accept().unwrap().is_none());
+            assert!(Instant::now() < deadline, "partial handshake never arrived");
+            std::thread::yield_now();
+        }
         listener.pending.front_mut().unwrap().deadline = Instant::now();
         assert!(listener.try_accept().unwrap().is_none());
         assert!(listener.pending.is_empty());

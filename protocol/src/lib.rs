@@ -22,7 +22,7 @@ impl<T: Read + Write + Send> Connection for T {}
 pub const LOCAL_PLAYER_ID: u8 = 1;
 
 // The greeting uses one hexadecimal digit for the handshake version.
-pub const HELLO: &[u8; 6] = b"HELOD\n";
+pub const HELLO: &[u8; 6] = b"HELOE\n";
 
 fn send_hello(writer: &mut impl Write, character: u8, schedule: Schedule) -> io::Result<()> {
     writer.write_all(HELLO)?;
@@ -79,7 +79,32 @@ pub fn handshake(
     receive_welcome(stream)
 }
 
+/// Current leadership and the last confirmed transport settings.
+pub struct BandState {
+    pub stopped: bool,
+    pub leader: u8,
+    pub song: String,
+    pub tempo: transport::TempoPercent,
+}
+
+impl BandState {
+    pub fn write(&self, writer: &mut impl Write) -> io::Result<()> {
+        let len =
+            u16::try_from(self.song.len()).map_err(|_| io::Error::other("Song name too long"))?;
+        writer.write_all(&[
+            b'L',
+            self.leader,
+            u8::from(self.stopped),
+            self.tempo.value(),
+        ])?;
+        writer.write_all(&len.to_be_bytes())?;
+        writer.write_all(self.song.as_bytes())
+    }
+}
+
 pub enum Command {
+    BandState(BandState),
+    Rediscover,
     ReplaceSong,
     AssignTracks(Vec<u8>),
     ReadClock,
@@ -100,6 +125,22 @@ impl Command {
         let mut tag = [0];
         reader.read_exact(&mut tag)?;
         Ok(match tag[0] {
+            b'R' => Self::Rediscover,
+            b'L' => {
+                reader.read_exact(&mut tag)?;
+                if tag[0] == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Invalid conductor ID",
+                    ));
+                }
+                Self::BandState(BandState {
+                    leader: tag[0],
+                    stopped: read_flag(reader, "Invalid stop flag")?,
+                    tempo: transport::TempoPercent::read(reader)?,
+                    song: read_text(reader)?,
+                })
+            }
             b'N' => Self::ReplaceSong,
             b'A' => Self::AssignTracks(receive_tracks(reader)?),
             b'S' => Self::ReadClock,
@@ -124,6 +165,8 @@ impl Command {
 
     pub fn write(&self, writer: &mut impl Write) -> io::Result<()> {
         match self {
+            Self::Rediscover => writer.write_all(b"R"),
+            Self::BandState(state) => state.write(writer),
             Self::ReplaceSong => writer.write_all(b"N"),
             Self::AssignTracks(tracks) => assign_tracks(writer, tracks),
             Self::ReadClock => writer.write_all(b"S"),

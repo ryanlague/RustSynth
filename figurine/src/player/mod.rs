@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) struct Devices {
+    pub automatic: bool,
+    pub recovery: Arc<std::sync::Mutex<Option<(String, u8)>>>,
     pub audio: OpenOutput,
     pub status: StatusFeed,
     pub observer: Option<Arc<dyn SessionObserver>>,
@@ -21,6 +23,8 @@ pub(crate) struct Devices {
 impl Default for Devices {
     fn default() -> Self {
         Self {
+            automatic: false,
+            recovery: Default::default(),
             audio: Arc::new(Speakers::open),
             status: StatusFeed::default(),
             observer: None,

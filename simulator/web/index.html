@@ -6,6 +6,7 @@
     <title>Bandmates · Figurine simulator</title>
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/button.js"></script>
+    <script defer src="/ring.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -48,34 +49,94 @@
           </div>
           <div class="guide" aria-label="Button gestures">
             <span><b>Tap</b> Play / pause</span><span><b>Double ↻</b> Next song</span>
-            <span><b>Triple ↺</b> Previous song</span><span><b>Hold 0.8 s and release</b> Stop</span>
-            <span><b>Hold 3 s</b> Power off</span>
+            <span><b>Triple ↺</b> Previous song</span
+            ><span><b>Tap, then hold 2 s</b> Take the lead</span> <span><b>Hold 3 s</b> Power off</span>
           </div>
         </div>
         <aside>
-          <section class="panel tools">
+          <section class="panel palette">
             <div class="line">
-              <h2>Test controls</h2>
-              <button class="text right" id="reset" title="Clear faults for all figurines">
-                Reset faults
-              </button>
+              <h2><label for="conductorColor">Conductor color</label></h2>
+              <button class="text right" id="resetColor">Reset</button>
             </div>
+            <div class="line swatches">
+              <button id="defaultColor" aria-label="Tangerine" title="Tangerine"></button>
+              <button data-color="#ac60ff" aria-label="Violet" title="Violet"></button>
+              <button data-color="#ff70b5" aria-label="Pink" title="Pink"></button>
+              <button data-color="#42e6ff" aria-label="Cyan" title="Cyan"></button>
+              <button data-color="#fff1d3" aria-label="Warm white" title="Warm white"></button>
+              <button data-color="#ffda3c" aria-label="Gold" title="Gold"></button>
+              <input id="conductorColor" type="color" title="Custom color" />
+            </div>
+            <div class="line hint">
+              Custom color <output for="conductorColor" id="hex" class="right"></output>
+            </div>
+          </section>
+          <section class="panel tools">
+            <h2>Test controls</h2>
             <select id="target" aria-label="Target figurine"></select>
-            <button class="switch" id="network" role="switch" aria-checked="false">
-              Network loss<i></i>
-            </button>
-            <div id="networkHint" class="hint"></div>
-            <button class="switch" id="fault" role="switch" aria-checked="false">
-              Audio failure<i></i>
-            </button>
-            <label class="line" for="battery">Battery <b class="right" id="percent"></b></label>
-            <input id="battery" type="range" min="0" max="100" />
-            <div class="line presets">
-              <button data-charge="0">Empty</button><button data-charge="10">Low</button
-              ><button data-charge="100">Full</button>
+            <div class="battery-controls" role="group" aria-labelledby="batteryTitle">
+              <h3 class="line">
+                <label id="batteryTitle" for="battery">Battery</label
+                ><output class="right" id="percent" for="battery"></output>
+              </h3>
+              <input id="battery" type="range" min="0" max="100" />
+              <div class="line presets">
+                <button data-charge="0">Empty</button>
+                <button data-charge="10">Low</button>
+                <button data-charge="100">Full</button>
+              </div>
+              <div class="battery-switches">
+                <button
+                  class="switch"
+                  id="charging"
+                  role="switch"
+                  aria-checked="false"
+                  aria-describedby="batteryHint"
+                >
+                  Charging<i></i>
+                </button>
+                <button
+                  class="switch"
+                  id="drain"
+                  role="switch"
+                  aria-checked="false"
+                  aria-describedby="batteryHint"
+                >
+                  Drain<i></i>
+                </button>
+              </div>
+              <div class="hint" id="batteryHint">
+                Charging adds 1% per second. Drain uses 1% per second during playback. With both on,
+                playback holds the charge steady.
+              </div>
             </div>
-            <div class="hint">At 15% the ring shows amber. At 0% the figurine powers off.</div>
-            <button id="cut">Force power loss</button>
+            <div class="fault-controls" role="group" aria-labelledby="faultTitle">
+              <div class="line">
+                <h3 id="faultTitle">Simulate faults</h3>
+                <button
+                  class="text right"
+                  id="reset"
+                  title="Restore network and audio for all figurines"
+                >
+                  Reset all faults
+                </button>
+              </div>
+              <button
+                class="switch"
+                id="network"
+                role="switch"
+                aria-checked="false"
+                aria-describedby="networkHint"
+              >
+                Network loss<i></i>
+              </button>
+              <div id="networkHint" class="hint"></div>
+              <button class="switch" id="fault" role="switch" aria-checked="false">
+                Audio failure<i></i>
+              </button>
+              <button id="cut">Force power loss</button>
+            </div>
             <button id="remove">Remove figurine</button>
           </section>
           <section class="panel events">

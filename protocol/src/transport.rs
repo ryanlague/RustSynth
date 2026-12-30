@@ -35,6 +35,7 @@ pub enum Action {
     Pause,
     Stop,
     Toggle,
+    TransferLeadership(u8),
     NextSong,
     PreviousSong,
     Tempo(TempoPercent),
@@ -76,6 +77,10 @@ impl Action {
             b'P' => Ok(Self::Play),
             b'H' => Ok(Self::Pause),
             b'S' => Ok(Self::Stop),
+            b'L' => {
+                reader.read_exact(&mut tag)?;
+                Ok(Self::TransferLeadership(tag[0]))
+            }
             b'T' => Ok(Self::Toggle),
             b'N' => Ok(Self::NextSong),
             b'B' => Ok(Self::PreviousSong),
@@ -101,6 +106,7 @@ impl Action {
             Self::Pause => b"H",
             Self::Stop => b"S",
             Self::Toggle => b"T",
+            Self::TransferLeadership(id) => &[b'L', id],
             Self::NextSong => b"N",
             Self::PreviousSong => b"B",
             Self::Tempo(percent) => &[b'%', percent.value()],

@@ -13,9 +13,21 @@ impl Figurine {
             return Ok(());
         }
         let endpoint = self.connector.listen_for_connections()?;
+        self.serve(endpoint, song, 100, || true)
+    }
+
+    pub(super) fn serve(
+        &mut self,
+        endpoint: crate::network::ConductorEndpoint,
+        song: &str,
+        tempo: u8,
+        mut advertise: impl FnMut() -> bool,
+    ) -> Result<()> {
         let mut conductor = Conductor::new(endpoint.listener, song, self.network_provider.name())?;
+        conductor.restore_tempo(tempo);
         conductor.observer = self.devices.observer.clone();
-        self.start_input(endpoint.controller)?;
+        self.controls
+            .attach(protocol::LOCAL_PLAYER_ID, endpoint.controller);
 
         // Establish player 1 before accepting bandmates on the public listener.
         let (player_stream, conductor_stream) = self.connector.connect_local_player()?;
@@ -35,7 +47,9 @@ impl Figurine {
                     .map_err(|e| e.to_string())
             })?;
 
-        let result = conductor.host(conductor_stream, || self.shutdown.requested());
+        let result = conductor.host(conductor_stream, || {
+            self.shutdown.requested() || !advertise()
+        });
         let playback = player
             .join()
             .unwrap_or_else(|_| Err("Local player thread panicked".into()));

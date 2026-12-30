@@ -2,7 +2,7 @@
 use controller::Controller;
 use figurine::input::{ButtonInput, ButtonSender, Edge, ExitCallback, InputSource};
 use figurine::status::{
-    ConnectionState, FigurineStatus, StatusReporter,
+    FigurineStatus, StatusReporter,
     ring::{Frame, LightRing, LightRingReporter},
 };
 use std::{
@@ -57,7 +57,7 @@ impl SimulatedRing {
         })
     }
 
-    fn press(&mut self, mut client: TcpStream, headers: &str, connected: bool) -> io::Result<()> {
+    fn press(&mut self, mut client: TcpStream, headers: &str) -> io::Result<()> {
         // The browser sets Origin. Reject cross-site form posts and DNS rebinding.
         let mut origins = headers.lines().filter_map(|line| {
             let (key, value) = line.split_once(':')?;
@@ -72,13 +72,13 @@ impl SimulatedRing {
             Some("/button/cancel") => Edge::Cancel,
             _ => return reply(&mut client, "404 Not Found"),
         };
-        if !connected && edge == Edge::Down || self.sender.send(edge).is_err() {
+        if self.sender.send(edge).is_err() {
             return reply(&mut client, "503 Service Unavailable");
         }
         reply(&mut client, "204 No Content")
     }
 
-    fn connect(&mut self, mut client: TcpStream, connected: bool) -> io::Result<()> {
+    fn connect(&mut self, mut client: TcpStream) -> io::Result<()> {
         let limit = Duration::from_millis(50);
         client.set_nonblocking(false)?;
         let deadline = Instant::now() + limit;
@@ -104,14 +104,15 @@ impl SimulatedRing {
         };
         if headers.starts_with(b"POST /button/") {
             let headers = std::str::from_utf8(headers).unwrap_or_default();
-            return self.press(client, headers, connected);
+            return self.press(client, headers);
         }
         if headers.starts_with(b"GET / HTTP/") {
             client.write_all(b"HTTP/1.1 200 OK\r\nX-Frame-Options: DENY\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
             client.write_all(include_bytes!("preview.html"))?;
         } else if headers.starts_with(b"GET /button.js HTTP/") {
-            client.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
-            client.write_all(include_bytes!("../../../shared/web/button.js"))?;
+            script(&mut client, include_bytes!("../../../shared/web/button.js"))?;
+        } else if headers.starts_with(b"GET /ring.js HTTP/") {
+            script(&mut client, include_bytes!("../../../shared/web/ring.js"))?;
         } else if headers.starts_with(b"GET /frames HTTP/") {
             // Leave room for a reload while the old stream closes.
             if self.viewers.len() >= 4 {
@@ -128,6 +129,11 @@ impl SimulatedRing {
     }
 }
 
+fn script(client: &mut TcpStream, body: &[u8]) -> io::Result<()> {
+    client.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/javascript\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
+    client.write_all(body)
+}
+
 fn reply(client: &mut TcpStream, status: &str) -> io::Result<()> {
     write!(client, "HTTP/1.1 {status}\r\nConnection: close\r\n\r\n")
 }
@@ -136,9 +142,7 @@ impl LightRing for SimulatedRing {
     fn display(&mut self, frame: &Frame, status: &FigurineStatus) -> io::Result<()> {
         match self.listener.accept() {
             Ok((client, _)) => {
-                if let Err(error) =
-                    self.connect(client, status.connection == ConnectionState::Connected)
-                {
+                if let Err(error) = self.connect(client) {
                     log::debug!("Ring preview request: {error}");
                 }
             }
@@ -159,6 +163,7 @@ impl LightRing for SimulatedRing {
 
 #[cfg(test)]
 mod tests {
+    use figurine::status::ConnectionState;
     fn sample(connected: bool) -> FigurineStatus {
         FigurineStatus {
             connection: if connected {
@@ -174,12 +179,14 @@ mod tests {
             presses: 0,
             button_down: false,
             hold_percent: 0,
+            claiming: false,
+            leader: false,
         }
     }
     use super::*;
 
     #[test]
-    fn browser_press_requires_a_ready_local_page_and_sends_one_toggle() {
+    fn browser_button_accepts_offline_edges_and_requires_local_origin() {
         let (sender, button) = ButtonInput::channel();
         let mut ring = SimulatedRing::open(sender).unwrap();
         // Each display call in this test has exactly one client already connecting.
@@ -223,7 +230,8 @@ mod tests {
                 "{response}"
             );
         };
-        check(press(&origin, "down"), 503);
+        check(press(&origin, "down"), 204);
+        check(press(&origin, "cancel"), 204);
         connected.set(true);
         check(press("https://example.org", "down"), 403);
         check(press(&origin, "down"), 204);

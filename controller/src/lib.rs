@@ -16,8 +16,35 @@ pub const DEFAULT_CONDUCTOR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::L
 
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+/// Retarget a physical control surface when its player reconnects.
+#[derive(Clone, Default)]
+pub struct LocalControls(Arc<std::sync::Mutex<Option<(u8, Controller)>>>);
+
+impl LocalControls {
+    pub fn attach(&self, id: u8, controller: Controller) {
+        *self.0.lock().unwrap() = Some((id, controller));
+    }
+    pub fn detach(&self) {
+        self.0.lock().unwrap().take();
+    }
+    fn target(&self) -> io::Result<(u8, Controller)> {
+        self.0
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "Waiting for a band"))
+    }
+    pub fn controller(&self) -> Controller {
+        let source = self.clone();
+        let mut controller = Controller::with_connector(move || (source.target()?.1.connect)());
+        controller.local = Some(self.clone());
+        controller
+    }
+}
+
 #[derive(Clone)]
 pub struct Controller {
+    local: Option<LocalControls>,
     schedule: Option<Schedule>,
     connect: Arc<dyn Fn() -> io::Result<Box<dyn protocol::Connection>> + Send + Sync>,
 }
@@ -39,6 +66,7 @@ impl Controller {
         connect: impl Fn() -> io::Result<Box<dyn protocol::Connection>> + Send + Sync + 'static,
     ) -> Self {
         Self {
+            local: None,
             connect: Arc::new(connect),
             schedule: None,
         }
@@ -47,6 +75,7 @@ impl Controller {
     /// Return a controller with a timing override. Pass None to restore command defaults.
     pub fn at(&self, schedule: impl Into<Option<Schedule>>) -> Self {
         Self {
+            local: self.local.clone(),
             connect: self.connect.clone(),
             schedule: schedule.into(),
         }
@@ -75,6 +104,19 @@ impl Controller {
 
     pub fn remove_player(&self, id: u8) -> Result<()> {
         protocol::session::remove_player(&mut (self.connect)()?, id)
+    }
+
+    pub fn transfer_leadership(&self, id: u8) -> Result<()> {
+        self.send(Action::TransferLeadership(id))
+    }
+
+    pub fn claim_leadership(&self) -> Result<()> {
+        let (id, controller) = self
+            .local
+            .as_ref()
+            .ok_or("Missing local player")?
+            .target()?;
+        controller.transfer_leadership(id)
     }
 
     pub fn play(&self) -> Result<()> {

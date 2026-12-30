@@ -27,6 +27,11 @@ enum Command {
     Status,
     /// End playback and release the session network on all connected figurines.
     EndSession,
+    /// Make a connected player the conductor without interrupting the music.
+    TransferLeadership {
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..))]
+        id: u8,
+    },
     /// Schedule a bandmate's departure using its ID from status.
     RemovePlayer {
         #[arg(long, value_parser = clap::value_parser!(u8).range(2..))]
@@ -85,6 +90,7 @@ fn run() -> Result<()> {
             println!("All connected players acknowledged the end of the session.");
             return Ok(());
         }
+        Command::TransferLeadership { id } => controller.transfer_leadership(id),
         Command::RemovePlayer { id } => {
             controller.remove_player(id)?;
             println!("Departure requested for player {id}.");

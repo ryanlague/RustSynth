@@ -2,10 +2,7 @@
 use crate::network::*;
 use std::{
     io::{Read, Write},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Mutex},
 };
 
 /// Simulate a device that can transfer only one byte at a time.
@@ -35,7 +32,6 @@ impl Write for MemoryStream {
 
 #[derive(Default)]
 pub(super) struct MockConnector {
-    pub(super) disconnects: Arc<AtomicUsize>,
     pub(super) reply: &'static [u8],
     pub(super) sent: Arc<Mutex<Vec<u8>>>,
 }
@@ -43,16 +39,13 @@ pub(super) struct MockConnector {
 impl FigurineConnector for MockConnector {
     fn connect_to_conductor(&self) -> io::Result<BandmateConnection> {
         let sent = self.sent.clone();
-        let disconnects = self.disconnects.clone();
+
         Ok(BandmateConnection {
             stream: Box::new(MemoryStream {
                 reply: self.reply,
                 sent: sent.clone(),
             }),
-            disconnect: Box::new(move || {
-                disconnects.fetch_add(1, Ordering::Relaxed);
-                Ok(())
-            }),
+            disconnect: Box::new(|| Ok(())),
             controller: Controller::with_connector(move || {
                 Ok(Box::new(MemoryStream {
                     reply: &[0, 0],

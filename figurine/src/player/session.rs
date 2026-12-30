@@ -20,6 +20,7 @@ enum Playback {
     Starting,
     Playing,
     Pausing,
+    Superseding,
     Paused,
 }
 
@@ -30,12 +31,13 @@ impl Playback {
             Self::Playing | Self::Paused => return Ok(true),
             Self::Starting => Self::Playing,
             Self::Pausing => Self::Paused,
+            Self::Superseding => Self::Pausing,
         };
         if !take()? {
             return Ok(false);
         }
         *self = next;
-        Ok(true)
+        Ok(next != Self::Pausing)
     }
 }
 
@@ -54,7 +56,7 @@ fn connection_error(error: io::Error) -> io::Error {
 /// A player with an identity assigned by the conductor.
 pub(crate) struct PlayerSession {
     stream: Stream,
-    id: u8,
+    pub(crate) id: u8,
     pub(crate) name: CharacterName,
 }
 
@@ -97,6 +99,29 @@ impl PlayerSession {
         on_ready();
         loop {
             match Command::read(&mut session.player.stream).map_err(connection_error)? {
+                Command::BandState(protocol::BandState {
+                    stopped,
+                    leader,
+                    song,
+                    tempo,
+                }) => {
+                    if stopped {
+                        devices.status.rewind();
+                    }
+                    devices.status.leadership(leader == session.player.id);
+                    *devices.recovery.lock().unwrap() = Some((song, tempo.value()));
+                }
+                Command::Rediscover => {
+                    session.acknowledge_end();
+                    if !devices.automatic {
+                        return Ok(());
+                    }
+                    return Err(io::Error::new(
+                        io::ErrorKind::ConnectionAborted,
+                        "Host signed off",
+                    )
+                    .into());
+                }
                 Command::ReplaceSong => {
                     replacing = session.playback == Playback::Playing;
                     session.replace_song()?;
@@ -166,7 +191,10 @@ impl ActiveSession {
     }
 
     fn require_confirmed(&self) -> Result<()> {
-        if matches!(self.playback, Playback::Starting | Playback::Pausing) {
+        if matches!(
+            self.playback,
+            Playback::Starting | Playback::Pausing | Playback::Superseding
+        ) {
             return Err("Previous audio change has not been confirmed".into());
         }
         Ok(())
@@ -214,9 +242,13 @@ impl ActiveSession {
     }
 
     fn hold(&mut self, time_us: u64) -> Result<()> {
-        self.require_confirmed()?;
+        let next = match self.playback {
+            Playback::Superseding => return Err("Stop already pending".into()),
+            Playback::Starting | Playback::Pausing => Playback::Superseding,
+            _ => Playback::Pausing,
+        };
         self.audio.switch_at(time_us, None, false)?;
-        self.playback = Playback::Pausing;
+        self.playback = next;
         Ok(())
     }
 
@@ -246,6 +278,14 @@ impl ActiveSession {
 mod tests {
     use super::*;
 
+    #[test]
+    fn stop_waits_for_both_the_superseded_change_and_silence() {
+        let mut state = Playback::Superseding;
+        assert!(!state.confirm(|| Ok(true)).unwrap());
+        assert!(!state.confirm(|| Ok(false)).unwrap());
+        assert!(state.confirm(|| Ok(true)).unwrap());
+        assert_eq!(state, Playback::Paused);
+    }
     #[test]
     fn confirming_twice_consumes_only_one_callback_message() {
         for (mut state, expected) in [

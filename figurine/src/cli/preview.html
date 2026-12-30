@@ -31,15 +31,16 @@ span:before{content:"";display:inline-block;background:var(--c);width:7px;height
   </button>
   <div id="state" role="status">Waiting</div>
 </section>
-<footer><span style="--c:#309cff">Connect / ready</span><span style="--c:#0fdaaf">Play / rest</span><span style="--c:#ffc462">Hold</span><span style="--c:#ff5945">Error</span></footer>
-<p>Tap to play or pause · Double to skip · Triple to go back · Release after 0.8 s to stop · Hold 3 s to exit</p>
+<footer><span style="--c:#143c6c">Bandmate ready</span><span style="--c:#2d8dff">Bandmate playing</span><span style="--c:#ff7517">Conductor</span><span style="--c:#ff5945">Error</span></footer>
+<p>Tap to play or pause · Double to skip · Triple to go back · Tap then hold 2 s to lead · Hold 3 s to exit</p>
 <div id="message" role="alert"></div>
 </main>
 <script src="/button.js"></script>
+<script src="/ring.js"></script>
 <script>
 const ring=document.querySelector('section'), label=document.querySelector('#state');
 const button=ring.querySelector('button'), message=document.querySelector('#message');
-let connected=false;
+const drawRing=bindRing(ring,18);
 const cancel=bindButton(button, async edge=>{
   message.textContent='';
   const response=await fetch('/button/'+edge,{method:'POST',keepalive:true});
@@ -47,17 +48,10 @@ const cancel=bindButton(button, async edge=>{
 },()=>message.textContent='Could not deliver the button event.');
 window.addEventListener('blur',cancel);
 window.addEventListener('pagehide',cancel);
-const pixels=Array.from({length:24},(_,i)=>{
-  const dot=document.createElement('i'), angle=i*Math.PI/12;
-  dot.style.left=50+41*Math.sin(angle)+'%';
-  dot.style.top=50-41*Math.cos(angle)+'%';
-  ring.append(dot);
-  return dot;
-});
 const frames=new EventSource('/frames');
 frames.onmessage=event=>{
   const [connection,playback,colors]=JSON.parse(event.data);
-  connected=connection==='Connected';
+  const connected=connection==='Connected';
   const playing=playback==='Playing';
   const state=connected ? (playback==='Held' ? 'On hold' : playback) : connection;
   if(label.textContent!==state){
@@ -65,19 +59,14 @@ frames.onmessage=event=>{
     button.querySelector('b').textContent=playing ? 'Pause' : 'Play';
     button.querySelector('path').setAttribute('d',playing ? 'M5 4H10V20H5ZM14 4H19V20H14Z' : 'M6 3L21 12L6 21Z');
   }
-  button.disabled=!connected;
-  colors.forEach(([r,g,b],i)=>{
-    const color='rgb('+[r,g,b].map(v=>Math.round(Math.sqrt(v/255)*255)).join(',')+')';
-    pixels[i].style.background=color;
-    pixels[i].style.boxShadow='0 0 18px '+color;
-  });
+  button.disabled=false;
+  drawRing(colors);
 };
 frames.onerror=()=>{
   cancel();
-  connected=false;
   button.disabled=true;
   label.textContent='Disconnected';
-  pixels.forEach(dot=>{dot.style.background='';dot.style.boxShadow=''});
+  drawRing([]);
 };
 </script>
 </html>

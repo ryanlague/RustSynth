@@ -370,10 +370,35 @@ recordings, rather than audio exports; `--wav` still renders the built-in demo.
 ## Figurine characters
 
 Each character has its own pitched sounds, voice modes, drum kit, and preferred
-instrument family. Each figurine requires `--role` and `--character`. Multiple copies of a character can join, and they keep distinct
+instrument family. Each figurine requires `--character`. Multiple copies of a character can join, and they keep distinct
 labels such as **Wren** and **Wren 2** while connected.
 
-Conductors require `--song`. Bandmates omit it and can choose their own join and exit timing with `--schedule`.
+### Automatic bands
+
+On a trusted existing LAN, run this on each Pi, changing the character as desired.
+
+```sh
+cargo run --release -p figurine -- --character Robin --input button --status neopixel
+```
+
+The default `--role auto` searches for one band using IPv4 broadcasts on UDP 9000.
+If none answers, the device listens on TCP 9000 on all interfaces. Anyone on
+the network can issue commands. Keep the same song library on every device.
+`--song` chooses the initial song if this device starts the band (default
+`clockwork_march`). Joining players follow the band’s selection.
+
+The conductor’s whole ring glows tangerine. The network host stays put when
+leadership moves. Losing the conductor stops playback at beat zero and
+elects a replacement. Losing the network host also interrupts playback.
+Automatic players discover one another again and restore the last confirmed
+song and tempo, ready for Play. Use the new host’s address for remote commands.
+An explicit `end-session` ends the group without restarting discovery.
+
+### Explicit roles
+
+For a fixed address, a network that blocks broadcast, or a managed hotspot,
+choose roles explicitly. These roles do not rediscover a lost network host.
+Explicit conductors require `--song`. Bandmates omit it and can choose their own join and exit timing with `--schedule`.
 From the repository root, pass a song ID such as `hey_jude` or `dammit` to
 `--song`. The figurine looks in `data/songs` and appends `.json`.
 
@@ -400,12 +425,13 @@ on the Pi. From your laptop, use the Pi's LAN address, for example
 
 ### Manage a session
 
-Update the conductor and every player together. The player handshake now
-requires an acknowledgement on departure. Only expose the listener on a
+Update the conductor and every player together. The new player handshake
+uses version E for leadership and recovery. Only expose the listener on a
 trusted network. Anyone who can reach it can issue these commands.
 
 ```sh
 cargo run -p controller -- status
+cargo run -p controller -- transfer-leadership --id 2
 cargo run -p controller -- remove-player --id 2
 cargo run -p controller -- end-session
 ```
@@ -413,7 +439,7 @@ cargo run -p controller -- end-session
 Use `status` to find the current player ID, including for duplicate characters.
 It shows the song, playback state, tempo, network, and connected players.
 During a handoff it labels the target state. IDs can be reused after departure.
-Player 1 runs on the conductor and cannot be removed. A removal request uses
+Player 1 runs on the network host and cannot be removed. Transfer leadership to any connected ID, including 1. A removal request uses
 the bandmate’s exit schedule and redistributes its parts. Run `status` again
 to confirm departure.
 
@@ -438,7 +464,7 @@ Song names are IDs you can pass directly to `change-song --song`. Character, sou
 names reflect the conductor’s active catalogs. Restart it after editing those
 files externally. Song, mixer and band listings are read from disk on request.
 
-Ctrl+C or SIGTERM ends the conductor session and disconnects the players.
+Ctrl+C or SIGTERM exits the local process. Use `end-session` to stop all automatic players.
 The conductor defaults to `--log-level info`. Add `--log-level debug` to see
 each loop restart. Audio stream errors appear at `warn`.
 
@@ -476,8 +502,9 @@ GPIO switches and browser buttons share one Rust gesture handler.
 | Single tap | Play or pause after the 300 ms follow-up window |
 | Double tap | Next song |
 | Triple tap | Previous song |
-| Release after 0.8 s and before 3 s | Stop and rewind the band |
-| Hold for 3 s | Shut down this figurine without sending a stop command |
+| Tap, then hold the second press for 2 s | Take the lead without changing the music |
+| Hold for 3 s | Shut down this figurine |
+| Release during a tangerine or amber countdown | Cancel the hold |
 
 Each press flashes the full ring white once. Releasing the
 button and confirming playback produce no additional flash.
@@ -486,8 +513,10 @@ for the next song and counterclockwise for the previous song.
 During playback the old song continues until the sweep ends, when all
 players start the new song together at beat zero.
 Holding the button produces quick white pulses until the amber ring starts
-filling at 0.8 seconds. It fades to black at shutdown. Shutting down a bandmate
-leaves the other players running. Shutting down the conductor ends the session.
+filling at 0.8 seconds. It fades to black at shutdown. Start a second press
+within 300 ms of a tap to fill tangerine instead. A successful transfer sweeps tangerine
+and turns the whole ring tangerine. It dims when paused and pulses during playback. A battery warning occupies the bottom.
+Stop and rewind is available from the controller and simulator toolbar.
 On the Pi the gesture exits the figurine process. The board stays powered.
 Restart the program manually until a hardware power controller is available.
 
@@ -502,22 +531,29 @@ cargo run --release -p simulator -- --song clockwork_march --bandmate Wren --ban
 
 Open [the simulator](http://127.0.0.1:8787/). Use `--port` to override 8787
 or `--port 0` to pick an available port for a second instance.
-Use `--character` to choose the conductor or `--silent` to render without speakers. Ctrl+C ends the session. Closing a tab leaves it running.
+Use `--character` to choose the first figurine or `--silent` to render without speakers. Ctrl+C ends the session. Closing a tab leaves it running.
 
 - Add up to seven bandmates, including duplicate characters. New cards
   start off. Tap the bird to power on and join, or to rejoin after disconnecting.
-  That first press leaves playback alone. Subsequent presses use the gestures
+  The entire wake gesture leaves playback alone. Subsequent presses use the gestures
   above. Space and Enter work too. Players supplied with `--bandmate` start on.
   The song picker switches at the earliest synchronized handoff. Button skips
   switch at the end of the sweep.
+- **Conductor color** previews a different ring color across the band. Reset returns to tangerine. The preview lasts until the simulator exits.
 - Watch the assigned parts, activity, beat, ring and audio meter. **Disconnect**
-  leaves the band gracefully. **Network loss** cuts the actual loopback connection
-  and exercises automatic recovery. **Isolate** cuts all bandmate links.
+  keeps the player out until it rejoins. **Network loss** cuts the loopback connection
+  and exercises automatic recovery. Test either on the network host to trigger a new election.
 - Choose **Test** on a card to mute its output with a stream fault, change
   its battery level, force power loss, or remove a bandmate. A simulated low battery turns
   three pixels amber at 15% or below. An empty battery powers down the device.
-  **Reset faults** restores links, audio and charge. Power on or reconnect
-  manually if needed.
+  **Charging** connects a simulated charger to the selected figurine. The battery
+  gains 1% per second even while powered off. A pulsing green arc fills clockwise
+  from twelve o’clock. The entire ring turns solid green at 100%.
+  **Drain** is off by default. Enable it per figurine to use 1% per second of
+  playback, including musical rests. With both switches on, playback holds the
+  charge steady and pausing resumes charging.
+  Under **Simulate faults**, **Reset all faults** restores network and audio
+  across the band. Battery level, charging and power stay unchanged.
 
 The simulator is a separate workspace package. It runs the same conductor,
 players, TCP protocol, gesture handler and ring animations as the Pi. Battery
@@ -538,9 +574,9 @@ without `--dev`. With `--dev`, Space in the terminal works too.
 | Ring | Meaning |
 | --- | --- |
 | Blue sweep | Connecting or reconnecting |
-| Steady blue | Local player ready |
-| Mint pulse | Playing. The beat stays visible through rests and local audio makes the ring brighter. |
-| Dim amber | Playback held after pause or stop |
+| Steady tangerine or dim blue | Conductor or bandmate ready |
+| Pulsing tangerine or blue | Conductor or bandmate playing. The beat stays visible through rests and local audio makes the ring brighter. |
+| Dim tangerine or very dim blue | Conductor or bandmate paused |
 | Red pulse | Audio stream error within the last second |
 
 `--status terminal` logs state changes at info level. The default

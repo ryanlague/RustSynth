@@ -6,19 +6,19 @@ use engine::{character::Character, song::Song};
 use figurine::{
     Figurine, Role,
     input::{ButtonFeedback, ButtonInput, ButtonSender, Edge, ExitCallback, InputSource},
-    network::{ConductorEndpoint, TcpConnector},
+    network::ExistingNetwork,
     status::{
-        ConnectionState, FigurineStatus, SessionObserver,
-        ring::{Frame, LightRing, LightRingReporter},
+        FigurineStatus, SessionObserver,
+        ring::{BatteryStatus, Frame, LightRing, LightRingReporter},
     },
 };
-use network::{Connector, Radio};
+pub use network::Airspace;
+use network::Connector;
 use std::{
     io,
-    net::{Ipv4Addr, SocketAddr},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
+        atomic::{AtomicBool, Ordering::Relaxed},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -39,9 +39,10 @@ pub(crate) struct Panel {
     view: Mutex<Snapshot>,
     pub silent: bool,
     pub audio_failed: AtomicBool,
-    battery: AtomicU8,
+    battery: Mutex<BatteryStatus>,
     offline: AtomicBool,
     power_off: AtomicBool,
+    reconnect: AtomicBool,
     disconnect: Mutex<Option<figurine::network::DisconnectCallback>>,
 }
 
@@ -71,19 +72,18 @@ impl SessionObserver for Panel {
     }
 }
 
-struct Ring(Arc<Panel>);
+struct Ring(Arc<Panel>, Arc<Mutex<[u8; 3]>>);
 impl LightRing for Ring {
+    fn conductor_color(&self) -> [u8; 3] {
+        *self.1.lock().unwrap()
+    }
+    fn battery_status(&self) -> BatteryStatus {
+        *self.0.battery.lock().unwrap()
+    }
     fn display(&mut self, frame: &Frame, status: &FigurineStatus) -> io::Result<()> {
         let mut view = self.0.view.lock().unwrap();
         view.status = Some(*status);
         view.pixels = *frame;
-        if status.hold_percent == 0
-            && self.0.battery.load(Relaxed) <= 15
-            && status.connection == ConnectionState::Connected
-            && !frame.iter().all(|pixel| *pixel == [255; 3])
-        {
-            view.pixels[..3].fill([255, 90, 0]);
-        }
         Ok(())
     }
 }
@@ -96,7 +96,13 @@ struct PowerButton {
 
 impl InputSource for PowerButton {
     fn set_button_feedback(&mut self, feedback: ButtonFeedback) {
-        self.input.set_button_feedback(feedback);
+        let panel = self.panel.clone();
+        self.input.set_button_feedback(Arc::new(move |event| {
+            if matches!(event, figurine::input::ButtonEvent::DisconnectedTap) {
+                panel.reconnect.store(true, Relaxed);
+            }
+            feedback(event)
+        }));
     }
 
     fn start(&mut self, controller: controller::Controller, exit: ExitCallback) -> io::Result<()> {
@@ -118,44 +124,18 @@ pub struct Device {
     button: ButtonSender,
 }
 impl Device {
-    pub fn host(
+    pub fn start(
+        id: u64,
+        air: Airspace,
         character: Character,
         song: String,
         silent: bool,
-    ) -> io::Result<(SocketAddr, Self)> {
-        let (addr, endpoint) = TcpConnector::bind((Ipv4Addr::LOCALHOST, 0).into())?;
-        Ok((
-            addr,
-            Self::start(
-                character,
-                addr,
-                Role::Conductor { song },
-                Some(endpoint),
-                silent,
-            )?,
-        ))
-    }
-    pub fn join(character: Character, address: SocketAddr, silent: bool) -> io::Result<Self> {
-        Self::start(
-            character,
-            address,
-            Role::Bandmate {
-                schedule: controller::Schedule::DEFAULT_MEMBERSHIP,
-            },
-            None,
-            silent,
-        )
-    }
-    fn start(
-        character: Character,
-        address: SocketAddr,
-        role: Role,
-        endpoint: Option<ConductorEndpoint>,
-        silent: bool,
+        offline: bool,
+        conductor_color: Arc<Mutex<[u8; 3]>>,
     ) -> io::Result<Self> {
         let panel = Arc::new(Panel {
             silent,
-            battery: AtomicU8::new(100),
+            offline: AtomicBool::new(offline),
             ..Panel::default()
         });
         let (button, input) = ButtonInput::channel();
@@ -166,25 +146,28 @@ impl Device {
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
                 let connector = Connector {
-                    tcp: TcpConnector::new(address),
+                    id,
+                    air,
                     panel: shared.clone(),
-                    endpoint: endpoint.into(),
                 };
                 let device = Figurine::new(
                     character,
-                    Box::new(Radio(shared.clone())),
+                    Box::new(ExistingNetwork),
                     Box::new(connector),
                     Box::new(PowerButton {
                         input,
                         panel: shared.clone(),
                     }),
                 )
-                .with_reporter(LightRingReporter::new(Ring(shared.clone())))
+                .with_reporter(LightRingReporter::new(Ring(
+                    shared.clone(),
+                    conductor_color,
+                )))
                 .with_observer(shared.clone())
                 .with_audio(Arc::new(move || audio::open(shared.clone())));
                 tx.send(device.exit_callback())
                     .map_err(|_| "Startup cancelled")?;
-                device.run(role).map_err(|e| e.to_string())
+                device.run(Role::Auto { song }).map_err(|e| e.to_string())
             })?;
         Ok(Self {
             worker: Some(worker),
@@ -193,13 +176,13 @@ impl Device {
             button,
         })
     }
+    pub fn status(&self) -> Option<FigurineStatus> {
+        self.panel.view.lock().unwrap().status
+    }
     pub fn snapshot(&self) -> Snapshot {
         self.panel.view.lock().unwrap().clone()
     }
     pub fn edge(&self, edge: Edge) -> io::Result<()> {
-        if edge == Edge::Down {
-            self.panel.check_link()?;
-        }
         self.button.send(edge)
     }
     pub fn set_offline(&self, value: bool) {
@@ -208,7 +191,7 @@ impl Device {
         }
         if value {
             self.panel.view.lock().unwrap().tracks.clear();
-            let _ = self.button.send(Edge::Cancel);
+
             if let Some(drop_link) = self.panel.disconnect.lock().unwrap().take() {
                 let _ = drop_link();
             }
@@ -217,11 +200,14 @@ impl Device {
     pub fn set_audio_failure(&self, value: bool) {
         self.panel.audio_failed.store(value, Relaxed);
     }
-    pub fn set_battery(&self, percent: u8) {
-        self.panel.battery.store(percent, Relaxed);
+    pub fn set_battery(&self, status: BatteryStatus) {
+        *self.panel.battery.lock().unwrap() = status;
     }
     pub fn power_off_requested(&self) -> bool {
         self.panel.power_off.load(Relaxed)
+    }
+    pub fn reconnect_requested(&self) -> bool {
+        self.panel.reconnect.swap(false, Relaxed)
     }
     pub fn finished(&self) -> bool {
         self.worker.as_ref().is_none_or(JoinHandle::is_finished)

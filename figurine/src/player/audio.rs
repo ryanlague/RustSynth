@@ -26,8 +26,10 @@ impl AudioPlayer {
         status: StatusFeed,
         output: Box<dyn AudioOutput>,
     ) -> Result<Self, Box<dyn Error>> {
-        let (changes, incoming) = sync_channel(1);
-        let (completed, confirmations) = sync_channel(1);
+        // A leadership loss may supersede one scheduled change with a stop.
+        const CAPACITY: usize = 2;
+        let (changes, incoming) = sync_channel(CAPACITY);
+        let (completed, confirmations) = sync_channel(CAPACITY);
         let channels = output.channels();
         let sample_rate = output.sample_rate();
         if channels == 0 || sample_rate == 0 {

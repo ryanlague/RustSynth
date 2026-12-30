@@ -39,8 +39,12 @@ impl Renderer {
     }
 
     pub fn render(&mut self, output: &mut [f32], start_ns: u128) {
-        if self.pending.is_none() {
-            self.pending = self.incoming.try_recv().ok();
+        // Only a stop can supersede a pending change. Return both engines to
+        // the session thread in order, keeping deallocation off the audio thread.
+        while let Ok(change) = self.incoming.try_recv() {
+            if let Some(cancelled) = self.pending.replace(change) {
+                let _ = self.completed.try_send(cancelled.engine);
+            }
         }
         if let Some(change) = &self.pending {
             let remaining_ns = (u128::from(change.time) * 1000).saturating_sub(start_ns);
@@ -67,8 +71,7 @@ impl Renderer {
         if self.current.is_none() {
             self.status.hold();
         }
-        // Only one handoff can be outstanding. Even the first start acknowledges
-        // with a message (None). The session thread drops the old engine.
+        // Even the first start acknowledges with a message (None).
         let _ = self.completed.try_send(previous);
     }
 

@@ -30,6 +30,7 @@ beat or `L` for loop boundary. The original greetings default to loop
 boundary for song selection (including next and previous) and immediate
 for other playback actions.
 
+Leadership transfer uses `L` followed by a nonzero u8 player ID and has no musical deadline.
 The tempo request uses the tag `%` followed by a single u8 percentage (25–200, normal speed 100).
 The other tags are `P` play, `H` pause, `S` stop, `T` toggle, `N` next song and
 `B` previous song. Use a bare song ID such as `dammit`, without a path or extension.
@@ -52,16 +53,24 @@ The conductor sends `E` to all players, waits up to three seconds in total,
 then replies with success or names any missing acknowledgements. It ends
 the session in either case. These controls require a trusted network.
 
+## Automatic discovery
+
+Automatic devices probe UDP 9000 with `BAND1?` and 16 random UUID bytes.
+A host replies with `BAND1!` and the same bytes. Connect to its source IP
+on TCP 9000. Hosts also broadcast `BAND1!` with their own UUID every two
+seconds. When hosts meet, the lower UUID keeps its listener. This assumes
+one band per trusted broadcast domain and does not authenticate members.
+
 ## Join as a player
 
-1. Send `HELOD\n` followed by the one-byte character ID and one schedule byte
+1. Send `HELOE\n` followed by the one-byte character ID and one schedule byte
    for joining and leaving (default `N`). The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
    7 Oriole, 8 Thrush and 9 Linnet. Each file in `data/characters/` assigns a
    unique ID from 1 through 255. Keep the same character, sound and drum kit
    libraries on every participant. The handshake sends only the ID.
 2. Read `WELCOME\n`, then a player ID and a character instance number, both
-   nonzero u8 values. Player 1 is local to the conductor.
+   nonzero u8 values. Player 1 is local to the network host. The musical conductor can change.
 3. Read the initial song. Every song is a u32 byte length followed by UTF-8 JSON.
    The Rust player caps this at 64 MiB and validates it against the engine's
    song format. See [example songs](../data/songs/).
@@ -69,11 +78,13 @@ the session in either case. These controls require a trusted network.
 
 | Tag | Payload | Player response |
 | --- | --- | --- |
+| `L` | u8 leader ID, u8 stopped flag (0 or 1), u8 tempo percentage, u16 UTF-8 length and song ID | Retain for recovery, no reply |
+| `R` | None | Acknowledge as for `E`. Automatic players rediscover the band |
 | `N` | Replacement song | `READY\n` after loading |
 | `A` | u16 track count, then one u8 ID per track (up to 255) | `READY\n` after preparing the part |
 | `S` | None | One leave flag byte (0 stay, 1 request departure), then monotonic player time in microseconds as u64 |
 | `P` | u64 deadline, zero-based beat as IEEE 754 f64, then u8 tempo percentage | Schedule the prepared part, no immediate reply |
-| `H` | u64 deadline | Schedule silence, no immediate reply |
+| `H` | u64 deadline | Schedule silence, no immediate reply. On leader loss this can replace a future change. Confirm only after silence takes effect |
 | `C` | None | One byte, 1 if audio has applied the latest handoff, otherwise 0 |
 | `E` | None | Send `ENDED\n` after any in-flight replies, then close without reconnecting |
 

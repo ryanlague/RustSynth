@@ -11,6 +11,11 @@ pub fn serve(mut request: Request, origin: &str, band: &mut Band) {
             "text/javascript",
             include_str!("../../shared/web/button.js").into(),
         ),
+        (Method::Get, "/ring.js") => (
+            200,
+            "text/javascript",
+            include_str!("../../shared/web/ring.js").into(),
+        ),
         (Method::Get, "/style.css") => (200, "text/css", include_str!("../web/style.css").into()),
         (Method::Get, "/state") => (200, "application/json", band.state().to_string()),
         (Method::Get, "/catalog") => match band.catalog() {

@@ -1,4 +1,5 @@
 //! Device startup and cleanup shared by both session roles.
+mod automatic;
 mod bandmate;
 mod host;
 mod shutdown;
@@ -8,7 +9,6 @@ use crate::{
     network::{FigurineConnector, NetworkProvider},
     status::{Reporting, StatusReporter},
 };
-use controller::Controller;
 use engine::character::Character;
 use shutdown::Shutdown;
 use std::{error::Error, sync::Arc, time::Duration};
@@ -17,6 +17,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// The session role is separate from the figurine's character and controls.
 pub enum Role {
+    Auto { song: String },
     Conductor { song: String },
     Bandmate { schedule: protocol::Schedule },
 }
@@ -26,7 +27,7 @@ pub struct Figurine {
     network_provider: Box<dyn NetworkProvider>,
     connector: Box<dyn FigurineConnector>,
     input: Box<dyn InputSource>,
-    input_started: bool,
+    controls: controller::LocalControls,
     reporter: Option<Box<dyn StatusReporter>>,
     devices: crate::player::Devices,
     recovery_timeout: Duration,
@@ -45,7 +46,7 @@ impl Figurine {
             network_provider,
             connector,
             input,
-            input_started: false,
+            controls: Default::default(),
             reporter: None,
             devices: crate::player::Devices::default(),
             recovery_timeout: Duration::from_secs(crate::config::RECOVERY_TIMEOUT_SECS),
@@ -80,7 +81,11 @@ impl Figurine {
             self.input
                 .set_button_feedback(output.feed.button_feedback());
         }
+        // The power gesture must work while networking is still unavailable.
+        self.input
+            .start(self.controls.controller(), self.exit_callback())?;
         let result = match role {
+            Role::Auto { song } => self.automatic(song),
             Role::Conductor { song } => self.host(&song),
             Role::Bandmate { schedule } => self.join(schedule),
         };
@@ -100,14 +105,5 @@ impl Figurine {
 
     pub fn exit_callback(&self) -> ExitCallback {
         self.shutdown.exit_callback()
-    }
-
-    fn start_input(&mut self, controller: Controller) -> std::io::Result<()> {
-        // Reconnecting replaces the socket, but the control address stays fixed.
-        if !self.input_started {
-            self.input.start(controller, self.exit_callback())?;
-            self.input_started = true;
-        }
-        Ok(())
     }
 }

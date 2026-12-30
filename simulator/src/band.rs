@@ -1,5 +1,5 @@
 //! Device slots survive power cycles. A running slot owns exactly one figurine.
-use crate::device::Device;
+use crate::device::{Airspace, Device};
 use controller::Controller;
 use engine::{
     character::Character,
@@ -9,7 +9,7 @@ use figurine::{input::Edge, status::ConnectionState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    net::SocketAddr,
+    sync::{Arc, Mutex},
     thread::{self, JoinHandle},
     time::Instant,
 };
@@ -27,14 +27,18 @@ pub enum Action {
     Link { id: u64, online: bool },
     Audio { id: u64, failed: bool },
     Battery { id: u64, percent: u8 },
+    Charging { id: u64, on: bool },
+    Drain { id: u64, on: bool },
     Button { id: u64, edge: String },
     Song { name: String },
     Play,
     Pause,
     Stop,
+    ConductorColor { rgb: [u8; 3] },
     ResetFaults,
 }
 
+mod battery;
 mod slot;
 use slot::Slot;
 
@@ -42,7 +46,9 @@ pub struct Band {
     slots: Vec<Slot>,
     retiring: Vec<Device>,
     next: u64,
-    address: Option<SocketAddr>,
+    air: Airspace,
+    leader: Option<u64>,
+    conductor_color: Arc<Mutex<[u8; 3]>>,
     song: String,
     silent: bool,
     started: Instant,
@@ -58,7 +64,9 @@ impl Band {
             slots: vec![Slot::new(1, character, true)],
             retiring: Vec::new(),
             next: 2,
-            address: None,
+            air: Airspace::default(),
+            leader: None,
+            conductor_color: Arc::new(Mutex::new(figurine::status::ring::CONDUCTOR_COLOR)),
             song,
             silent,
             started: Instant::now(),
@@ -66,7 +74,7 @@ impl Band {
             command: None,
             playback: None,
         };
-        band.record(format!("{character} · Conductor started"));
+        band.record(format!("{character} · Searching for band"));
         band.tick();
         Ok(band)
     }
@@ -95,33 +103,44 @@ impl Band {
                 self.record(format!("Command failed · {e}"));
             }
         }
-        let host = &mut self.slots[0];
-        host.reap();
-        if host.device.is_none() {
-            self.address = None;
-        }
-        if host.power && host.device.is_none() && host.error.is_none() {
-            match Device::host(host.character, self.song.clone(), self.silent) {
-                Ok((addr, dev)) => {
-                    self.address = Some(addr);
-                    host.device = Some(dev);
-                    host.apply(true);
+        let now = Instant::now();
+        for slot in &mut self.slots {
+            slot.tick_battery(now);
+            slot.reap();
+            if slot.power && slot.device.is_none() {
+                let offline = !slot.online || !slot.member || slot.error.is_some();
+                match Device::start(
+                    slot.id,
+                    self.air.clone(),
+                    slot.character,
+                    self.song.clone(),
+                    self.silent,
+                    offline,
+                    self.conductor_color.clone(),
+                ) {
+                    Ok(device) => {
+                        slot.device = Some(device);
+                        slot.apply();
+                    }
+                    Err(e) => {
+                        slot.error = Some(e.to_string());
+                        slot.power = false;
+                    }
                 }
-                Err(e) => host.error = Some(e.to_string()),
             }
         }
-        let snapshot = host
-            .device
-            .as_ref()
-            .map(Device::snapshot)
-            .unwrap_or_default();
-        let host_online = host.online;
-        let ready = host.power
-            && !host.stopping
-            && snapshot
-                .status
-                .is_some_and(|s| s.connection != ConnectionState::Connecting);
-        let active = host.power && host.device.is_some() && !host.stopping;
+        let leader = self
+            .slots
+            .iter()
+            .find(|slot| slot.active_status().is_some_and(|status| status.leader))
+            .map(|s| s.id);
+        if self.leader != leader {
+            self.leader = leader;
+            if let Some(id) = leader {
+                self.record(format!("#{id} · Conductor"));
+            }
+        }
+        let snapshot = self.host_snapshot();
         let playback = snapshot.status.map(|s| s.playback);
         if self.playback != playback {
             self.playback = playback;
@@ -133,51 +152,42 @@ impl Band {
             self.song = snapshot.song;
             self.record(format!("Selected {}", self.song));
         }
-        for slot in &mut self.slots[1..] {
-            if !active {
-                slot.stop();
-            }
-            slot.reap();
-            if ready
-                && host_online
-                && slot.member
-                && slot.online
-                && slot.power
-                && slot.device.is_none()
-                && slot.error.is_none()
-            {
-                match Device::join(slot.character, self.address.unwrap(), self.silent) {
-                    Ok(dev) => {
-                        slot.device = Some(dev);
-                        slot.apply(host_online);
-                    }
-                    Err(e) => slot.error = Some(e.to_string()),
-                }
-            }
-        }
     }
 
+    fn host_snapshot(&self) -> crate::device::Snapshot {
+        self.air
+            .current()
+            .and_then(|(id, _)| {
+                self.slots
+                    .iter()
+                    .find(|s| s.id == id)?
+                    .device
+                    .as_ref()
+                    .map(Device::snapshot)
+            })
+            .unwrap_or_default()
+    }
     pub fn state(&self) -> Value {
-        let host = &self.slots[0];
-        let info = host
-            .device
-            .as_ref()
-            .map(Device::snapshot)
-            .unwrap_or_default();
+        let host = self.air.current().map(|(id, _)| id);
+        let info = self.host_snapshot();
+        let seconds = self.started.elapsed().as_secs_f32();
         json!({
+            "conductorColor": *self.conductor_color.lock().unwrap(),
             "song": self.song, "queued": info.queued,
             "pending": info.pending || self.command.is_some(),
             "silent": self.silent, "limit": LIMIT, "log": self.log,
-            "devices": self.slots.iter().map(|s|s.view(host.online)).collect::<Vec<_>>()
+            "devices": self.slots.iter().map(|s|s.view(host == Some(s.id), seconds)).collect::<Vec<_>>()
         })
     }
 
     pub fn catalog(&self) -> Result<Value> {
-        Ok(json!({"characters":characters::names()?,"songs":songs::names()?}))
+        Ok(
+            json!({"defaultColor":figurine::status::ring::CONDUCTOR_COLOR,"characters":characters::names()?,"songs":songs::names()?}),
+        )
     }
 
     fn command(&mut self, action: Action) -> Result<()> {
-        let address = self.address.ok_or("Power on the conductor first")?;
+        let address = self.air.current().ok_or("Waiting for a band")?.1;
         if self.command.is_some() {
             return Err("A transport command is in progress".into());
         }
@@ -215,12 +225,11 @@ impl Band {
     }
 
     pub fn handle(&mut self, action: Action) -> Result<()> {
-        let host_online = self.slots[0].online;
         match action {
             Action::Add { character } => self.add_bandmate(character.parse()?, false)?,
             Action::Remove { id } => {
-                if id == 1 {
-                    return Err("The conductor must stay in the band".into());
+                if self.slots.len() == 1 {
+                    return Err("Keep at least one figurine".into());
                 }
                 let slot = self.slot(id)?;
                 slot.stop();
@@ -232,7 +241,7 @@ impl Band {
             }
             Action::Power { id, on } => {
                 let slot = self.slot(id)?;
-                if on && slot.battery == 0 {
+                if on && slot.battery.percent == 0 {
                     return Err("Recharge the battery before powering on".into());
                 }
                 slot.error = None;
@@ -241,29 +250,18 @@ impl Band {
                     slot.member = true;
                 } else {
                     // Test-only power loss cuts the link without a negotiated leave.
-                    if id == 1 {
-                        for player in &self.slots[1..] {
-                            if let Some(device) = &player.device {
-                                device.set_offline(true);
-                            }
-                        }
-                    } else if let Some(device) = &slot.device {
+                    if let Some(device) = &slot.device {
                         device.set_offline(true);
                     }
-                    self.slot(id)?.stop();
+                    slot.stop();
                 }
                 self.record(format!("#{id} · Power {}", if on { "on" } else { "lost" }));
             }
             Action::Membership { id, join } => {
-                if id == 1 {
-                    return Err("The conductor hosts the band".into());
-                }
                 let slot = self.slot(id)?;
                 slot.member = join;
                 slot.error = None;
-                if !join {
-                    slot.stop();
-                }
+                slot.apply();
                 self.record(format!(
                     "#{id} · {}",
                     if join { "Joining" } else { "Leaving" }
@@ -275,10 +273,7 @@ impl Band {
                 if online {
                     slot.error = None;
                 }
-                let network = self.slots[0].online;
-                for slot in &mut self.slots {
-                    slot.apply(network);
-                }
+                slot.apply();
                 self.record(format!(
                     "#{id} · Network {}",
                     if online { "restored" } else { "lost" }
@@ -287,7 +282,7 @@ impl Band {
             Action::Audio { id, failed } => {
                 let slot = self.slot(id)?;
                 slot.failed = failed;
-                slot.apply(host_online);
+                slot.apply();
                 self.record(format!(
                     "#{id} · Audio {}",
                     if failed { "fault" } else { "restored" }
@@ -297,22 +292,32 @@ impl Band {
                 if percent > 100 {
                     return Err("Battery must be 0–100%".into());
                 }
-                let slot = self.slot(id)?;
-                slot.battery = percent;
-                if percent == 0 {
-                    slot.power = false;
-                    slot.stop();
-                }
-                slot.apply(host_online);
+                self.slot(id)?.set_battery(percent);
                 self.record(format!("#{id} · Battery {percent}%"));
+            }
+            Action::Drain { id, on } => {
+                self.slot(id)?.battery.drain = on;
+                self.record(format!(
+                    "#{id} · Playback drain {}",
+                    if on { "on" } else { "off" }
+                ));
+            }
+            Action::Charging { id, on } => {
+                self.slot(id)?.set_charging(on);
+                self.record(format!(
+                    "#{id} · Charger {}",
+                    if on { "connected" } else { "disconnected" }
+                ));
+            }
+            Action::ConductorColor { rgb } => {
+                *self.conductor_color.lock().unwrap() = rgb;
             }
             Action::ResetFaults => {
                 for slot in &mut self.slots {
                     slot.online = true;
                     slot.failed = false;
-                    slot.battery = 100;
                     slot.error = None;
-                    slot.apply(true);
+                    slot.apply();
                 }
                 self.record("Cleared faults");
             }
@@ -324,36 +329,20 @@ impl Band {
                     "cancel" => Edge::Cancel,
                     _ => return Err("Invalid button edge".into()),
                 };
-                // The wake press belongs to the power switch. Never forward it to playback.
-                if edge == Edge::Down && !slot.stopping {
-                    if !slot.power {
-                        return self.handle(Action::Power { id, on: true });
-                    }
-                    if !slot.member {
-                        return self.handle(Action::Membership { id, join: true });
-                    }
-                }
-                if slot.stopping && edge != Edge::Down {
+                if slot.stopping {
                     return Ok(());
                 }
-                let Some(device) = &slot.device else {
-                    // Release or cancellation may arrive before the player starts.
-                    return if edge == Edge::Down {
-                        Err("Device is unavailable".into())
-                    } else {
-                        Ok(())
-                    };
-                };
-                if edge == Edge::Down
-                    && (slot.stopping
-                        || !device
-                            .snapshot()
-                            .status
-                            .is_some_and(|s| s.connection != ConnectionState::Connecting))
-                {
-                    return Err("Device is unavailable".into());
+                if !slot.power && edge == Edge::Down {
+                    self.handle(Action::Power { id, on: true })?;
+                    self.tick();
+                    if let Some(device) = &self.slot(id)?.device {
+                        device.edge(Edge::Wake).map_err(|e| e.to_string())?;
+                    }
+                    return Ok(());
                 }
-                device.edge(edge).map_err(|e| e.to_string())?;
+                if let Some(device) = &slot.device {
+                    device.edge(edge).map_err(|e| e.to_string())?;
+                }
             }
             other => self.command(other)?,
         }
@@ -363,12 +352,8 @@ impl Band {
 
 impl Drop for Band {
     fn drop(&mut self) {
-        // Let the conductor send EndSession while the other players can still acknowledge it.
-        if let Some(host) = &mut self.slots[0].device {
-            host.request_exit();
-            if let Err(e) = host.finish() {
-                eprintln!("Session shutdown: {e}");
-            }
+        for slot in &mut self.slots {
+            slot.stop();
         }
         if let Some(command) = self.command.take() {
             let _ = command.join();

@@ -42,6 +42,8 @@ pub struct FigurineStatus {
     pub presses: u8,
     pub button_down: bool,
     pub hold_percent: u8,
+    pub claiming: bool,
+    pub leader: bool,
 }
 
 pub trait StatusReporter: Send {
@@ -60,13 +62,18 @@ pub trait SessionObserver: Send + Sync {
 }
 
 #[derive(Default)]
-pub struct TerminalReporter(Option<(ConnectionState, PlaybackState)>);
+pub struct TerminalReporter(Option<(ConnectionState, PlaybackState, bool)>);
 
 impl StatusReporter for TerminalReporter {
     fn update(&mut self, status: &FigurineStatus) -> io::Result<()> {
-        let state = (status.connection, status.playback);
+        let state = (status.connection, status.playback, status.leader);
         if self.0 != Some(state) {
-            log::info!("Status: {:?} / {:?}", state.0, state.1);
+            log::info!(
+                "Status: {:?} / {:?}{}",
+                state.0,
+                state.1,
+                if status.leader { " / Conductor" } else { "" }
+            );
             self.0 = Some(state);
         }
         Ok(())
@@ -87,6 +94,8 @@ struct Signals {
     presses: AtomicU8,
     button_down: AtomicBool,
     hold_percent: AtomicU8,
+    claiming: AtomicBool,
+    leader: AtomicBool,
     powering_off: AtomicBool,
 }
 
@@ -111,6 +120,8 @@ impl Signals {
             accepted_taps: self.accepted_taps.swap(0, Relaxed),
             presses: self.presses.swap(0, Relaxed),
             button_down: self.button_down.load(Relaxed),
+            claiming: self.claiming.load(Relaxed),
+            leader: self.leader.load(Relaxed),
             hold_percent: self.hold_percent.load(Relaxed),
             connection,
             playback,
@@ -136,6 +147,7 @@ impl StatusFeed {
         Arc::new(move |event| {
             let Some(s) = &signals else { return };
             match event {
+                ButtonEvent::DisconnectedTap => {}
                 ButtonEvent::Pressed => {
                     s.button_down.store(true, Relaxed);
                     // Count taps even when several arrive between ring updates.
@@ -143,7 +155,11 @@ impl StatusFeed {
                 }
                 ButtonEvent::AcceptedTaps(taps) => s.accepted_taps.store(taps, Relaxed),
                 ButtonEvent::Released => s.button_down.store(false, Relaxed),
-                ButtonEvent::Hold(percent) => s.hold_percent.store(percent, Relaxed),
+                ButtonEvent::Hold(percent) | ButtonEvent::Claim(percent) => {
+                    s.claiming
+                        .store(matches!(event, ButtonEvent::Claim(_)), Relaxed);
+                    s.hold_percent.store(percent, Relaxed)
+                }
                 ButtonEvent::PowerOff => {
                     s.hold_percent.store(100, Relaxed);
                     s.powering_off.store(true, Relaxed);
@@ -158,6 +174,11 @@ impl StatusFeed {
         }
     }
 
+    pub fn leadership(&self, leader: bool) {
+        if let Some(s) = &self.0 {
+            s.leader.store(leader, Relaxed);
+        }
+    }
     pub fn connected(&self) {
         if let Some(s) = &self.0 {
             s.connected.store(true, Relaxed);
@@ -167,6 +188,7 @@ impl StatusFeed {
     pub fn reconnecting(&self) {
         if let Some(s) = &self.0 {
             *s.song_at.lock().unwrap() = None;
+            s.leader.store(false, Relaxed);
             s.connected.store(false, Relaxed);
             s.playing.store(false, Relaxed);
             s.held.store(false, Relaxed);
@@ -181,6 +203,12 @@ impl StatusFeed {
         }
     }
 
+    pub fn rewind(&self) {
+        if let Some(s) = &self.0 {
+            s.held.store(false, Relaxed);
+            s.beat.store(0, Relaxed);
+        }
+    }
     pub fn hold(&self) {
         if let Some(s) = &self.0 {
             s.held.store(true, Relaxed);

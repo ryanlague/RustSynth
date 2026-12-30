@@ -16,6 +16,7 @@ use std::{
 mod gpio;
 
 mod gesture;
+
 use gesture::{Gesture, Gestures};
 
 const STALE: Duration = Duration::from_millis(500);
@@ -23,6 +24,8 @@ const POLL: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
+    /// The switch was already down when the device woke up.
+    Wake,
     Down,
     Up,
     Cancel,
@@ -159,7 +162,11 @@ fn listen(
             }
             let next = gestures.countdown(Instant::now());
             if next != progress {
-                report(ButtonEvent::Hold(next));
+                report(if next > 0 && gestures.claiming() {
+                    ButtonEvent::Claim(next)
+                } else {
+                    ButtonEvent::Hold(next)
+                });
                 progress = next;
             }
         }
@@ -167,11 +174,20 @@ fn listen(
             && !stop.load(Ordering::Relaxed)
         {
             if let Err(error) = gesture.send(&controller, &exit) {
-                log::warn!("Button {gesture:?} failed: {error}");
+                if gesture == Gesture::Tap
+                    && error
+                        .downcast_ref::<io::Error>()
+                        .is_some_and(|e| e.kind() == io::ErrorKind::NotConnected)
+                    && let Some(report) = &feedback
+                {
+                    report(ButtonEvent::DisconnectedTap);
+                } else {
+                    log::warn!("Button {gesture:?} failed: {error}");
+                }
             } else {
                 log::info!("Button: {gesture:?}");
                 let taps = match gesture {
-                    Gesture::Tap | Gesture::Stop => continue,
+                    Gesture::Tap | Gesture::Claim => continue,
                     Gesture::Double => 2,
                     Gesture::Triple => 3,
                     Gesture::PowerOff => break,

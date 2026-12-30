@@ -43,7 +43,11 @@ fn rejects_positional_song_and_controller_commands() {
         ])
         .is_err()
     );
-    assert!(Args::try_parse_from(["figurine", "--character", "Wren"]).is_err());
+    let (_, role) = Args::try_parse_from(["figurine", "--character", "Wren"])
+        .unwrap()
+        .into_startup()
+        .unwrap();
+    assert!(matches!(role, Role::Auto { .. }));
     for command in ["play", "pause", "stop", "change-song"] {
         assert!(Args::try_parse_from(["figurine", command]).is_err());
     }

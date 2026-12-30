@@ -91,11 +91,20 @@ impl Band {
     }
 
     pub(in crate::conductor) fn end_session(&mut self) -> Result<()> {
+        self.finish(false)
+    }
+    pub(in crate::conductor) fn rediscover(&mut self) -> Result<()> {
+        self.finish(true)
+    }
+    fn finish(&mut self, rediscover: bool) -> Result<()> {
         // Notify everyone before waiting. A silent player cannot delay the others.
         let deadline = std::time::Instant::now() + crate::config::SESSION_END_TIMEOUT;
         let mut missing = Vec::new();
         self.players.retain_mut(|player| {
-            if let Err(error) = player.send_end(deadline) {
+            if let Err(error) = player.notify_end(
+                deadline,
+                rediscover && player.id != protocol::LOCAL_PLAYER_ID,
+            ) {
                 log::warn!("Could not notify {}: {error}", player.name);
                 missing.push(player.name.to_string());
                 return false;

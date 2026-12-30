@@ -312,6 +312,9 @@ article.selected {
   background: currentColor;
   box-shadow: 0 0 8px currentColor;
 }
+.pill[data-tone='leader'] {
+  color: color-mix(in srgb, var(--leader) 60%, white);
+}
 .pill[data-tone='blue'] {
   color: #82befc;
 }
@@ -370,9 +373,40 @@ aside {
 aside section {
   padding: 20px;
 }
+.swatches {
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 16px 0 10px;
+}
+.swatches button {
+  width: 25px;
+  height: 25px;
+  border: 1px solid #ffffff36;
+  border-radius: 50%;
+  padding: 0;
+  background: var(--color);
+}
+.swatches button[aria-pressed='true'] {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+#conductorColor {
+  width: 45px;
+  height: 30px;
+  cursor: pointer;
+  margin: 0 0 0 auto;
+  padding: 1px 3px;
+  background: transparent;
+  border: 1px solid #566277;
+  border-radius: 7px;
+}
+#hex {
+  font-family: monospace;
+  color: #dbe1ef;
+}
 .tools select {
   width: 100%;
-  margin: 19px 0 10px;
+  margin: 14px 0 18px;
 }
 .switch {
   display: flex;
@@ -383,6 +417,25 @@ aside section {
   background: none;
   border: 0;
   font-weight: 450;
+}
+.charge.charging {
+  color: var(--mint);
+}
+.battery-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.battery-switches .switch {
+  flex: 1 0 auto;
+  width: auto;
+  gap: 8px;
+}
+#drain[aria-checked='true'] i {
+  background: #506ad1;
+}
+#charging[aria-checked='true'] i {
+  background: #258261;
 }
 .switch i {
   background: #414e64;
@@ -407,10 +460,32 @@ aside section {
 .hint {
   font-size: 12px;
 }
-.tools label {
-  margin-top: 10px;
+.tools h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.battery-controls {
   border-top: 1px solid var(--line);
-  padding-top: 16px;
+  padding: 16px 0;
+}
+#percent {
+  font-variant-numeric: tabular-nums;
+}
+.fault-controls {
+  padding: 14px;
+  margin: 0 -6px;
+  background: #ffab5710;
+  border: 1px solid #ffab5738;
+  border-radius: 12px;
+}
+.fault-controls h3 {
+  color: var(--warn);
+}
+.fault-controls .line {
+  flex-wrap: wrap;
+}
+#reset {
+  color: #e0d5c9;
 }
 input {
   width: 100%;
@@ -418,15 +493,16 @@ input {
   accent-color: var(--accent);
 }
 .presets {
-  margin-bottom: 12px;
   gap: 6px;
 }
 .presets button {
   flex: 1;
 }
+#remove {
+  margin-top: 16px;
+}
 #cut,
 #remove {
-  margin-top: 18px;
   width: 100%;
   color: #ffb7aa;
   font-size: 13px;

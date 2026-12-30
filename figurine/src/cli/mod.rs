@@ -14,6 +14,7 @@ use std::net::SocketAddr;
 
 #[derive(Clone, Copy, ValueEnum)]
 enum CliRole {
+    Auto,
     Conductor,
     Bandmate,
 }
@@ -25,6 +26,10 @@ impl CliRole {
         schedule: Option<Schedule>,
     ) -> clap::error::Result<Role> {
         match self {
+            Self::Auto if schedule.is_none() => Ok(Role::Auto {
+                song: song.unwrap_or_else(|| "clockwork_march".into()),
+            }),
+            Self::Auto => Err(Args::conflict("--schedule requires --role bandmate")),
             Self::Conductor if schedule.is_some() => Err(Args::conflict(
                 "--schedule is only available with --role bandmate",
             )),
@@ -130,8 +135,8 @@ impl StatusMode {
 #[derive(Parser)]
 #[command(about = "Run a figurine")]
 pub(crate) struct Args {
-    /// Host a session or join an existing conductor.
-    #[arg(long, value_enum)]
+    /// Discover a band on a trusted LAN, or explicitly host or join.
+    #[arg(long, value_enum, default_value = "auto")]
     role: CliRole,
 
     #[arg(long, help = format!("Figurine character. Choose from {}", Character::names()))]
@@ -198,7 +203,16 @@ impl Args {
                 "--recovery-timeout-secs requires --role bandmate --network hotspot",
             ));
         }
-        let address = self.network.address(self.address)?;
+        let address = if matches!(self.role, CliRole::Auto) {
+            if self.address.is_some() || matches!(self.network, NetworkMode::Hotspot) {
+                return Err(Self::conflict(
+                    "Automatic discovery uses the existing LAN. Use an explicit role for --address or --network hotspot",
+                ));
+            }
+            SocketAddr::from(([0, 0, 0, 0], DEFAULT_CONDUCTOR.port()))
+        } else {
+            self.network.address(self.address)?
+        };
         let network_provider = self.network.provider()?;
         let connector = Box::new(TcpConnector::new(address));
         let input = self.input.source()?;

@@ -58,18 +58,18 @@ impl Playback {
 }
 
 /// Which clock determines the boundary and where the incoming part begins.
-pub(super) enum Change<'a> {
+pub(super) enum Change {
     Resume,
     Membership,
     Song {
-        outgoing: &'a SessionSong,
+        outgoing: Box<SessionSong>,
         not_before_us: u64,
     },
     Tempo(TempoPercent),
 }
 
 pub(super) struct Handoff {
-    pub(super) outgoing: Option<String>,
+    pub(super) outgoing: Option<Box<SessionSong>>,
     notice: Option<String>,
     time_us: u64,
     pub(super) player_ids: Vec<u8>,
@@ -78,6 +78,7 @@ pub(super) struct Handoff {
 impl Conductor {
     pub(super) fn handle_action(&mut self, action: Action, schedule: Schedule) -> Result<()> {
         match (action, self.playback.is_running()) {
+            (Action::TransferLeadership(id), _) => self.transfer_leadership(id),
             (Action::NextSong | Action::PreviousSong, _) => {
                 let name =
                     engine::storage::songs::adjacent(&self.song.name, action == Action::NextSong)?;
@@ -110,6 +111,33 @@ impl Conductor {
         self.update_assignments()?;
         self.band.prepare_current_parts(&self.song)?;
         self.schedule_playback(Schedule::Immediate, Change::Resume)
+    }
+
+    /// A pending loop-boundary change must not prolong playback after leader loss.
+    pub(super) fn stop_on_leader_loss(&mut self) -> Result<bool> {
+        let Some(pending) = self.scheduled_handoff.as_ref() else {
+            self.handle_action(Action::Stop, Schedule::Immediate)?;
+            return Ok(true);
+        };
+        // Once a deadline has passed, finish polling the in-flight replies.
+        if self.epoch.elapsed().as_micros() >= u128::from(pending.time_us) {
+            return Ok(false);
+        }
+        if matches!(self.playback, Playback::Stopped)
+            && u128::from(pending.time_us)
+                <= self.epoch.elapsed().as_micros() + u128::from(crate::config::SCHEDULE_LEAD_US)
+        {
+            return Ok(true);
+        }
+        self.song
+            .tempo
+            .set_percent(self.announcement.state.tempo.value());
+        let outgoing = self.scheduled_handoff.take().and_then(|h| h.outgoing);
+        self.schedule_hold(Action::Stop, Schedule::Immediate)?;
+        if let Some(stop) = &mut self.scheduled_handoff {
+            stop.outgoing = outgoing;
+        }
+        Ok(true)
     }
 
     fn schedule_hold(&mut self, action: Action, schedule: Schedule) -> Result<()> {

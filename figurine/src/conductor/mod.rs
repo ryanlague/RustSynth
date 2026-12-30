@@ -1,6 +1,7 @@
 //! Coordinate players, controller requests and scheduled playback in one session.
 mod band;
 mod catalog;
+mod leadership;
 mod playback;
 mod requests;
 mod session_song;
@@ -23,6 +24,7 @@ pub(crate) struct Conductor {
     network: &'static str,
 
     pub(crate) observer: Option<std::sync::Arc<dyn crate::status::SessionObserver>>,
+    announcement: leadership::Announcement,
     band: Band,
     song: SessionSong,
     next_song: Option<session_song::QueuedSong>,
@@ -46,6 +48,7 @@ impl Conductor {
             song: SessionSong::load(song)?,
             next_song: None,
             epoch: Instant::now(),
+            announcement: leadership::Announcement::new(song)?,
             band: Band::default(),
             next_heartbeat: Instant::now(),
             scheduled_handoff: None,
@@ -53,13 +56,20 @@ impl Conductor {
         })
     }
 
+    pub(crate) fn restore_tempo(&mut self, tempo: u8) {
+        self.song.tempo.set_percent(tempo);
+    }
     pub(crate) fn host(
         mut self,
         local_player: ConductorStream,
-        should_stop: impl Fn() -> bool,
+        should_stop: impl FnMut() -> bool,
     ) -> Result<()> {
         let session = self.run_session(local_player, should_stop);
-        let end = self.band.end_session();
+        let end = if matches!(session, Ok(Some(_))) {
+            self.band.end_session()
+        } else {
+            self.band.rediscover()
+        };
         match session {
             Ok(Some(mut controller)) => {
                 controller.set_deadline(Instant::now() + crate::config::CONTROL_TIMEOUT);
@@ -75,7 +85,7 @@ impl Conductor {
     fn run_session(
         &mut self,
         local_player: ConductorStream,
-        should_stop: impl Fn() -> bool,
+        mut should_stop: impl FnMut() -> bool,
     ) -> Result<Option<ConductorStream>> {
         self.accept_connection(local_player)?;
         self.update_assignments()?;
@@ -83,13 +93,15 @@ impl Conductor {
         log::info!("Waiting for a play command.");
         while !should_stop() {
             self.check_connections()?;
-            if let Some(controller) = self.accept_pending_connection()? {
-                return Ok(Some(controller));
-            }
             if !self.band.has_local_player() {
                 return Err("The local player disconnected".into());
             }
             self.confirm_handoff()?;
+            self.refresh_leadership()?;
+            // Resolve departures before a new connection can reuse a player ID.
+            if let Some(controller) = self.accept_pending_connection()? {
+                return Ok(Some(controller));
+            }
             self.report_loop_restart();
             self.apply_song_change()?;
             self.update_assignments()?;
@@ -98,7 +110,7 @@ impl Conductor {
                 let outgoing = self
                     .scheduled_handoff
                     .as_ref()
-                    .and_then(|handoff| handoff.outgoing.as_deref());
+                    .and_then(|handoff| handoff.outgoing.as_ref().map(|song| song.name.as_str()));
                 observer.transport(
                     outgoing.unwrap_or(&self.song.name),
                     outgoing

@@ -9,7 +9,7 @@ let state,
   selected = 1,
   alive = false,
   toastTimer,
-  editing = false;
+  batteryEdit = null;
 
 const icons = {
   play: 'M6 3L21 12L6 21Z',
@@ -73,7 +73,7 @@ function setText(node, value) {
 }
 function select(id, scroll = false) {
   selected = id;
-  editing = false;
+  batteryEdit = null;
   for (const [key, card] of cards) card.node.classList.toggle('selected', key === id);
   if (state) tools();
   if (scroll && innerWidth <= 970)
@@ -85,30 +85,27 @@ function newCard(d) {
   const { id } = d;
   const button = find('bird');
   button.innerHTML = bird(d.character);
-  find('name').firstElementChild.textContent =
-    (id === 1 ? 'Conductor' : 'Bandmate') + ' · ' + String(id).padStart(2, '0');
   find('name').lastElementChild.textContent = d.character;
   const current = () => state.devices.find((v) => v.id === id);
-  find('link').onclick = () =>
-    id === 1
-      ? act('link', { id, online: !current().online })
-      : act('membership', { id, join: !current().member });
+  find('link').onclick = () => act('membership', { id, join: !current().member });
   node.onclick = (event) => select(id, event.target === find('test'));
   const cancel = bindButton(button, (edge) => post('button', { id, edge }), warn);
-  const lights = Array.from({ length: 24 }, (_, i) => {
-    const dot = document.createElement('i'),
-      angle = (i * Math.PI) / 12;
-    dot.style.left = 50 + 41 * Math.sin(angle) + '%';
-    dot.style.top = 50 - 41 * Math.cos(angle) + '%';
-    find('ring').append(dot);
-    return dot;
-  });
+  const drawRing = bindRing(find('ring'), 10);
   $('cards').append(node);
-  return { node, find, lights, cancel };
+  return { node, find, drawRing, cancel };
 }
 function display(d) {
   if (!cards.has(d.id)) cards.set(d.id, newCard(d));
-  const { node, find, lights, cancel } = cards.get(d.id);
+  const { node, find, drawRing, cancel } = cards.get(d.id);
+  setText(
+    find('name').firstElementChild,
+    (d.leader ? 'Conductor' : d.power ? 'Bandmate' : 'Figurine') +
+      ' · ' +
+      String(d.id).padStart(2, '0'),
+  );
+  find('name').firstElementChild.style.color = d.leader
+    ? 'color-mix(in srgb, var(--leader) 60%, white)'
+    : '';
   node.classList.toggle('selected', selected === d.id);
   const ready = d.state === 'Connected',
     playing = d.playback === 'Playing';
@@ -121,10 +118,21 @@ function display(d) {
         ? 'On hold'
         : 'Ready'
     : d.state;
-  setText(find('pill'), d.hold === 100 ? 'Powering off' : d.hold ? 'Release to stop' : status);
+  setText(
+    find('pill'),
+    d.hold
+      ? d.claiming
+        ? 'Taking lead'
+        : d.hold === 100
+          ? 'Powering off'
+          : 'Release to cancel'
+      : status,
+  );
   find('pill').dataset.tone = ready
     ? playing
-      ? 'mint'
+      ? d.leader
+        ? 'leader'
+        : 'blue'
       : d.playback === 'Held'
         ? 'warn'
         : 'blue'
@@ -135,19 +143,20 @@ function display(d) {
         : 'warn';
   const wake = d.state === 'Off' && d.battery > 0;
   const reconnect = d.state === 'Disconnected';
-  const available = ready || d.state === 'Audio error' || wake || reconnect;
-  const hint = wake
-    ? d.id === 1
-      ? 'Tap to power on'
-      : 'Tap to power on and join'
-    : reconnect
-      ? 'Tap to rejoin'
-      : '';
+  const available = d.state !== 'Stopping' && (d.power || wake);
+  const hint = wake ? 'Tap to power on and join' : reconnect ? 'Tap to rejoin' : '';
   find('bird').setAttribute('aria-label', label(d) + ' · ' + (hint || 'Gesture button'));
   if (!available) cancel();
   find('bird').disabled = !available;
-  setText(find('charge'), d.battery + '%');
-  find('charge').classList.toggle('low', d.battery <= 15);
+  let chargeLabel = '';
+  if (d.charging) {
+    if (d.battery === 100) chargeLabel = 'Full · ';
+    else if (d.drain && ready && playing) chargeLabel = 'Plugged in · ';
+    else chargeLabel = 'Charging · ';
+  }
+  setText(find('charge'), chargeLabel + d.battery + '%');
+  find('charge').classList.toggle('charging', d.charging);
+  find('charge').classList.toggle('low', d.lowBattery);
   setText(
     find('tracks'),
     d.tracks.map(([id, name]) => name + ' · ' + id).join('  /  ') ||
@@ -155,22 +164,12 @@ function display(d) {
       (d.battery === 0 ? 'Recharge to power on' : 'Waiting for parts'),
   );
   setText(find('error'), d.error || '');
-  setText(
-    find('link'),
-    d.id === 1 ? (d.online ? 'Isolate' : 'Restore link') : d.member ? 'Disconnect' : 'Reconnect',
-  );
+  setText(find('link'), d.member ? 'Disconnect' : 'Reconnect');
   find('link').hidden = !d.power;
   find('link').disabled = d.state === 'Stopping';
   find('meter').firstElementChild.style.transform =
     'scaleX(' + ((ready && Math.sqrt(d.amplitude)) || 0) + ')';
-  d.pixels.forEach((pixel, i) => {
-    const dot = lights[i];
-    const rgb = pixel.map((v) => Math.round(Math.sqrt(v / 255) * 255)).join(',');
-    if (dot.dataset.rgb === rgb) return;
-    dot.dataset.rgb = rgb;
-    dot.style.background = rgb === '0,0,0' ? '' : 'rgb(' + rgb + ')';
-    dot.style.boxShadow = rgb === '0,0,0' ? '' : '0 0 10px rgba(' + rgb + ',.6)';
-  });
+  drawRing(d.pixels);
 }
 const target = () => state.devices.find((d) => d.id === selected);
 function tools() {
@@ -178,24 +177,29 @@ function tools() {
   if (!d) return;
   if (+$('target').value !== selected) $('target').value = selected;
   $('network').setAttribute('aria-checked', !d.online);
+  $('charging').setAttribute('aria-checked', d.charging);
+  $('drain').setAttribute('aria-checked', d.drain);
   $('fault').setAttribute('aria-checked', d.failed);
   setText(
     $('networkHint'),
-    d.id === 1
-      ? 'Isolates every bandmate. The conductor keeps playing.'
-      : 'Cuts this player’s connection to the conductor.',
+    d.host
+      ? 'Cuts the network host. The other players will form a new band.'
+      : d.leader
+        ? 'Losing the conductor stops the band and elects a replacement.'
+        : 'Cuts this player’s connection to the band.',
   );
-  if (!editing) {
+  if (batteryEdit === null) {
     $('battery').value = d.battery;
     setText($('percent'), d.battery + '%');
   }
   $('cut').disabled = !d.power || d.state === 'Stopping';
-  $('remove').hidden = d.id === 1;
+  $('remove').hidden = state.devices.length === 1;
 }
 function draw(next) {
   const changed =
     !state || state.devices.map((d) => d.id).join() !== next.devices.map((d) => d.id).join();
   state = next;
+  if (!savingColor) showColor(displayHex(next.conductorColor));
   if (changed) {
     for (const [id, card] of cards)
       if (!state.devices.some((d) => d.id === id)) {
@@ -204,9 +208,9 @@ function draw(next) {
         cards.delete(id);
       }
     $('target').replaceChildren(...state.devices.map((d) => new Option(label(d), d.id)));
-    if (!target()) select(1);
+    if (!target()) select(state.devices[0].id);
   }
-  const host = state.devices[0],
+  const host = state.devices.find((d) => d.host) || { state: 'Waiting' },
     playing = host.playback === 'Playing';
   const ok = ['Connected', 'Audio error'].includes(host.state);
   setText($('connection'), 'Local session');
@@ -250,7 +254,8 @@ function draw(next) {
   }
 }
 $('stop').innerHTML = icon('stop');
-$('play').onclick = () => act(state.devices[0].playback === 'Playing' ? 'pause' : 'play');
+$('play').onclick = () =>
+  act(state.devices.find((d) => d.host)?.playback === 'Playing' ? 'pause' : 'play');
 $('stop').onclick = () => act('stop');
 $('song').onchange = (e) => {
   act('song', { name: e.target.value });
@@ -262,24 +267,79 @@ $('target').onchange = (e) => select(+e.target.value);
 $('reset').onclick = () => act('reset_faults');
 $('network').onclick = () => act('link', { id: selected, online: !target().online });
 $('fault').onclick = () => act('audio', { id: selected, failed: !target().failed });
+for (const action of ['charging', 'drain']) {
+  $(action).onclick = () => act(action, { id: selected, on: !target()[action] });
+}
 $('cut').onclick = () => act('power', { id: selected, on: false });
 $('remove').onclick = () => act('remove', { id: selected });
 $('battery').oninput = (e) => {
-  editing = true;
+  batteryEdit = selected;
   $('percent').textContent = e.target.value + '%';
 };
 $('battery').onchange = (e) => {
-  editing = false;
-  act('battery', { id: selected, percent: +e.target.value });
+  if (batteryEdit === selected) act('battery', { id: selected, percent: +e.target.value });
+  batteryEdit = null;
 };
 document
   .querySelectorAll('[data-charge]')
   .forEach((b) => (b.onclick = () => act('battery', { id: selected, percent: +b.dataset.charge })));
-window.onpagehide = window.onblur = () => cards.forEach((c) => c.cancel());
+// Returning to the original slider value can end a drag without a change event.
+$('battery').onpointerup = () =>
+  setTimeout(() => {
+    batteryEdit = null;
+  }, 0);
+$('battery').onpointercancel = $('battery').onblur = () => {
+  batteryEdit = null;
+};
+window.onpagehide = window.onblur = () => {
+  batteryEdit = null;
+  cards.forEach((c) => c.cancel());
+};
+const displayHex = (rgb) =>
+  '#' + rgb.map((v) => displayChannel(v).toString(16).padStart(2, '0')).join('');
+const picker = $('conductorColor');
+const swatches = document.querySelectorAll('.swatches button');
+let savingColor = false;
+function showColor(hex) {
+  if (picker.value !== hex) picker.value = hex;
+  if ($('hex').value === hex.toUpperCase()) return;
+  $('hex').value = hex.toUpperCase();
+  document.documentElement.style.setProperty('--leader', hex);
+  for (const button of swatches) button.setAttribute('aria-pressed', button.dataset.color === hex);
+}
+// Send the latest choice after each response so rapid drags cannot reorder updates.
+async function chooseColor(hex) {
+  showColor(hex);
+  if (savingColor) return;
+  savingColor = true;
+  try {
+    do {
+      hex = picker.value;
+      const rgb = hex
+        .slice(1)
+        .match(/../g)
+        .map((c) => Math.round(parseInt(c, 16) ** 2 / 255));
+      await post('conductor_color', { rgb });
+    } while (hex !== picker.value);
+  } catch (error) {
+    warn(error);
+  } finally {
+    savingColor = false;
+  }
+}
+picker.oninput = () => chooseColor(picker.value);
 async function load() {
   const response = await fetch('/catalog');
   if (!response.ok) throw new Error(await response.text());
   const catalog = await response.json();
+  const defaultColor = displayHex(catalog.defaultColor);
+  $('defaultColor').dataset.color = defaultColor;
+  $('resetColor').onclick = () => chooseColor(defaultColor);
+  for (const button of swatches) {
+    const color = button.dataset.color;
+    button.style.setProperty('--color', color);
+    button.onclick = () => chooseColor(color);
+  }
   $('song').replaceChildren(...catalog.songs.map((name) => new Option(title(name), name)));
   for (const character of catalog.characters) {
     const item = document.createElement('button');

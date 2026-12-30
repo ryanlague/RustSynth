@@ -1,4 +1,5 @@
 //! Connect local and remote players and controllers over TCP.
+mod discovery;
 mod exchange;
 mod listener;
 use super::{BandmateConnection, ConductorEndpoint, ConductorStream, FigurineConnector, Stream};
@@ -33,6 +34,9 @@ impl TcpConnector {
 }
 
 impl FigurineConnector for TcpConnector {
+    fn discover(&self) -> io::Result<super::Discovery> {
+        discovery::discover(self.address)
+    }
     fn connect_to_conductor(&self) -> io::Result<BandmateConnection> {
         let stream = open_player_stream(self.address).map_err(|error| {
             io::Error::new(
