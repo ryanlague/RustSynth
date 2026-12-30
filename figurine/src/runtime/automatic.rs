@@ -1,10 +1,7 @@
 //! Keep the controls and lights alive across changes of network host.
 use super::{Figurine, Result, bandmate::transient};
 use crate::network::Discovery;
-use std::{
-    io,
-    time::{Duration, Instant},
-};
+use std::{io, time::Instant};
 
 impl Figurine {
     pub(super) fn automatic(&mut self, fallback: String) -> Result<()> {
@@ -20,7 +17,9 @@ impl Figurine {
                         .lock()
                         .unwrap()
                         .clone()
-                        .unwrap_or_else(|| (fallback.clone(), 100));
+                        .unwrap_or_else(|| {
+                            (fallback.clone(), crate::config::DEFAULT_TEMPO_PERCENT)
+                        });
                     let mut lost = false;
                     let result = self.serve(endpoint, &song, tempo, || {
                         lost = !advertise();
@@ -57,7 +56,8 @@ impl Figurine {
                 }
                 log::debug!("Rediscovering band: {error}");
             }
-            self.shutdown.wait_for_retry(Duration::from_millis(150));
+            self.shutdown
+                .wait_for_retry(crate::config::discovery::RETRY_INTERVAL);
         }
         Ok(())
     }

@@ -1,5 +1,8 @@
 //! One band per trusted IPv4 broadcast domain. Discovery never carries credentials.
 use super::{FigurineConnector, TcpConnector};
+use crate::config::discovery::{
+    BEACON_INTERVAL, MAX_PACKETS_PER_POLL, PROBE_INTERVAL, PROBE_ROUNDS,
+};
 use crate::network::Discovery;
 use std::{
     cell::Cell,
@@ -14,9 +17,6 @@ const QUERY: &Header = b"BAND1?";
 const HOST: &Header = b"BAND1!";
 const HEADER_LEN: usize = QUERY.len();
 const PACKET_LEN: usize = HEADER_LEN + 16;
-const PROBE_INTERVAL: Duration = Duration::from_millis(150);
-const BEACON_INTERVAL: Duration = Duration::from_secs(2);
-const MAX_PACKETS_PER_POLL: usize = 16;
 
 fn packet(kind: &Header, id: Uuid) -> [u8; PACKET_LEN] {
     let mut bytes = [0; PACKET_LEN];
@@ -51,7 +51,7 @@ fn find_host(target: SocketAddr, id: Uuid) -> io::Result<Option<SocketAddr>> {
     let expected = packet(HOST, id);
     let interval = PROBE_INTERVAL + Duration::from_millis(u64::from(id.as_bytes()[0]));
     // Repeat probes with jitter so simultaneous boots usually converge before binding.
-    for _ in 0..3 {
+    for _ in 0..PROBE_ROUNDS {
         probe.send_to(&query, target)?;
         let until = Instant::now() + interval;
         while let Some(left) = until.checked_duration_since(Instant::now()) {

@@ -1,5 +1,6 @@
 //! One continuous GRB transfer per frame. See the Raspberry Pi SPI bench notes.
 use super::{COUNT, Frame};
+use crate::config::ring::CHANNEL_LIMIT;
 
 const HZ: u32 = 2_400_000;
 const RESET_BYTES: usize = 120; // 400 µs low at 2.4 MHz, before and after the data.
@@ -11,7 +12,7 @@ fn encode(frame: &Frame) -> [u8; FRAME_BYTES] {
     for &[r, g, b] in frame {
         for channel in [g, r, b] {
             // Cap each channel below 10% on the bench, even on the brightest frame.
-            let value = (u16::from(channel) * 25 + 127) / 255;
+            let value = (u16::from(channel) * u16::from(CHANNEL_LIMIT) + 127) / 255;
             let mut encoded = 0u32;
             for bit in (0..8).rev() {
                 // Three SPI bits per 800 kHz pixel bit: short or long high pulse.
@@ -43,7 +44,7 @@ mod driver {
 
     impl NeoPixelRing {
         pub(crate) fn open() -> io::Result<Self> {
-            let mut spi = Spidev::open("/dev/spidev0.0")?;
+            let mut spi = Spidev::open(crate::config::hardware::RING_SPI)?;
             spi.configure(
                 &SpidevOptions::new()
                     .bits_per_word(8)

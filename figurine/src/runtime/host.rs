@@ -13,7 +13,9 @@ impl Figurine {
             return Ok(());
         }
         let endpoint = self.connector.listen_for_connections()?;
-        self.serve(endpoint, song, 100, || true)
+        self.serve(endpoint, song, crate::config::DEFAULT_TEMPO_PERCENT, || {
+            true
+        })
     }
 
     pub(super) fn serve(

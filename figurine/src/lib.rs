@@ -9,4 +9,4 @@ mod runtime;
 pub mod status;
 pub use runtime::{Figurine, Role};
 
-pub use config::RECOVERY_TIMEOUT_SECS;
+pub use config::{DEFAULT_SONG, RECOVERY_TIMEOUT_SECS};

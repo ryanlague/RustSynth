@@ -251,7 +251,7 @@ impl Reporting {
                         break;
                     }
                     if !matches!(
-                        rx.recv_timeout(Duration::from_millis(33)),
+                        rx.recv_timeout(crate::config::ring::FRAME_INTERVAL),
                         Err(mpsc::RecvTimeoutError::Timeout)
                     ) {
                         if signals.powering_off.load(Relaxed)

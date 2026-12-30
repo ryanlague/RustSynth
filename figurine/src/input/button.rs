@@ -1,5 +1,6 @@
 //! All buttons report edges. Gesture timing and commands live here.
 use super::{ButtonEvent, ButtonFeedback, ExitCallback, InputSource};
+use crate::config::button::{EDGE_CAPACITY, POLL, STALE};
 use controller::Controller;
 use std::{
     io,
@@ -18,9 +19,6 @@ mod gpio;
 mod gesture;
 
 use gesture::{Gesture, Gestures};
-
-const STALE: Duration = Duration::from_millis(500);
-const POLL: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
@@ -85,7 +83,7 @@ impl ButtonInput {
     }
 
     pub fn channel() -> (ButtonSender, Self) {
-        let (tx, rx) = mpsc::sync_channel(32);
+        let (tx, rx) = mpsc::sync_channel(EDGE_CAPACITY);
         (ButtonSender(tx), Self::new(rx))
     }
 }

@@ -14,7 +14,9 @@ impl Announcement {
             state: protocol::BandState {
                 leader: protocol::LOCAL_PLAYER_ID,
                 song: song.to_owned(),
-                tempo: protocol::transport::TempoPercent::new(100)?,
+                tempo: protocol::transport::TempoPercent::new(
+                    crate::config::DEFAULT_TEMPO_PERCENT,
+                )?,
                 stopped: true,
             },
         })

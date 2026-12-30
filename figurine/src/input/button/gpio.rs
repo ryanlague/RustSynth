@@ -1,5 +1,6 @@
 //! Active-low GPIO edges with kernel contact filtering.
 use super::{Button, Edge};
+use crate::config::hardware::{CHIP, DEBOUNCE, GPIO};
 use gpiocdev::{
     Request,
     line::{EdgeDetection, EdgeKind, EventClock},
@@ -9,9 +10,6 @@ use std::{
     io,
     time::{Duration, Instant},
 };
-const CHIP: &str = "/dev/gpiochip0";
-const GPIO: u32 = 17;
-const DEBOUNCE: Duration = Duration::from_millis(25);
 
 pub(crate) struct GpioButton {
     pin: Request,

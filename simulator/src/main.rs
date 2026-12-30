@@ -15,7 +15,7 @@ use std::{
 #[derive(Parser)]
 #[command(about = "Run a local band with simulated hardware")]
 struct Args {
-    #[arg(long, default_value = "clockwork_march")]
+    #[arg(long, default_value = figurine::DEFAULT_SONG)]
     song: String,
     #[arg(long, default_value = "Robin")]
     character: Character,

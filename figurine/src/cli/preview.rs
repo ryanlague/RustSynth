@@ -11,6 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Bound the time a slow browser can occupy the preview worker.
+const CLIENT_TIMEOUT: Duration = Duration::from_millis(50);
+/// Maximum HTTP header size in bytes.
+const MAX_HEADER_BYTES: usize = 4096;
+/// Maximum simultaneous preview streams.
+const MAX_VIEWERS: usize = 4;
+
 struct WithBrowserButton {
     primary: Box<dyn InputSource>,
     button: ButtonInput,
@@ -79,11 +86,10 @@ impl SimulatedRing {
     }
 
     fn connect(&mut self, mut client: TcpStream) -> io::Result<()> {
-        let limit = Duration::from_millis(50);
         client.set_nonblocking(false)?;
-        let deadline = Instant::now() + limit;
-        client.set_write_timeout(Some(limit))?;
-        let mut request = [0; 4096];
+        let deadline = Instant::now() + CLIENT_TIMEOUT;
+        client.set_write_timeout(Some(CLIENT_TIMEOUT))?;
+        let mut request = [0; MAX_HEADER_BYTES];
         let mut size = 0;
         let headers = loop {
             if size == request.len() {
@@ -115,7 +121,7 @@ impl SimulatedRing {
             script(&mut client, include_bytes!("../../../shared/web/ring.js"))?;
         } else if headers.starts_with(b"GET /frames HTTP/") {
             // Leave room for a reload while the old stream closes.
-            if self.viewers.len() >= 4 {
+            if self.viewers.len() >= MAX_VIEWERS {
                 client.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")?;
                 return Ok(());
             }

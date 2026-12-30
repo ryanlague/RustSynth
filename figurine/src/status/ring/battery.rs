@@ -1,8 +1,7 @@
 //! Battery indicators shared by physical and simulated rings.
-use super::{COUNT, Color, Frame, shade};
+use super::{COUNT, Frame, shade};
 
-// Linear green intensity at 1% through 10%. Keep red at full strength throughout.
-const LOW_BATTERY_GREEN: [u8; 10] = [0, 1, 2, 4, 8, 23, 52, 96, 154, 225];
+use crate::config::ring::{CHARGING_COLOR, LOW_BATTERY_GREEN};
 const LOW_BATTERY_PERCENT: u8 = LOW_BATTERY_GREEN.len() as u8;
 
 #[derive(Clone, Copy, Default)]
@@ -30,7 +29,6 @@ impl BatteryStatus {
     }
 
     pub fn indicate(self, frame: &mut Frame, seconds: f32) {
-        const GREEN: Color = [6, 255, 48];
         match self {
             Self::Normal | Self::Low { percent: 0 } => {}
             Self::Low { percent } => {
@@ -43,12 +41,12 @@ impl BatteryStatus {
                 let green = LOW_BATTERY_GREEN[usize::from(level - 1)];
                 right[start..].fill([255, green, 0]);
             }
-            Self::Charging { percent: 100.. } => frame.fill(GREEN),
+            Self::Charging { percent: 100.. } => frame.fill(CHARGING_COLOR),
             Self::Charging { percent } => {
                 // Show a heartbeat even at zero. Reserve the last LED for a full charge.
                 let lit = (COUNT * usize::from(percent) / 100).max(1);
                 let pulse = 0.58 - 0.42 * (seconds * std::f32::consts::PI).cos();
-                frame[..lit].fill(shade(GREEN, pulse));
+                frame[..lit].fill(shade(CHARGING_COLOR, pulse));
             }
         }
     }

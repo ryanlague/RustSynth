@@ -1,10 +1,6 @@
 //! Resolve a sequence of button edges into a single band command.
 use super::{Controller, Duration, Edge, ExitCallback, Instant};
-
-const TAP_GAP: Duration = Duration::from_millis(300);
-const HOLD: Duration = Duration::from_millis(800);
-const CLAIM: Duration = Duration::from_secs(2);
-const POWER_OFF: Duration = Duration::from_secs(3);
+use crate::config::button::{CLAIM, HOLD, POWER_OFF, TAP_GAP};
 
 #[derive(Default)]
 pub(super) struct Gestures {

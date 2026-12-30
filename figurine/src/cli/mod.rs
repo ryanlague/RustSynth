@@ -27,7 +27,7 @@ impl CliRole {
     ) -> clap::error::Result<Role> {
         match self {
             Self::Auto if schedule.is_none() => Ok(Role::Auto {
-                song: song.unwrap_or_else(|| "clockwork_march".into()),
+                song: song.unwrap_or_else(|| figurine::DEFAULT_SONG.into()),
             }),
             Self::Auto => Err(Args::conflict("--schedule requires --role bandmate")),
             Self::Conductor if schedule.is_some() => Err(Args::conflict(

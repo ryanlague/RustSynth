@@ -591,7 +591,7 @@ not predict physical brightness. Normal shutdown clears the ring.
 
 The conductor checks heartbeats and playback confirmations on successive loop
 iterations. Clock sync, playback commands and song preparation still run in
-sequence with deadlines in [config.rs](figurine/src/config.rs). If clock sync
+sequence with deadlines in [figurine settings](figurine/src/config/mod.rs). If clock sync
 loses a player, the band redistributes its parts before scheduling playback.
 
 Both figurine roles run headless by default. Ctrl+C or SIGTERM on a bandmate

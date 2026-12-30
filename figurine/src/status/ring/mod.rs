@@ -6,20 +6,10 @@ pub use battery::BatteryStatus;
 #[cfg(any(target_os = "linux", test))]
 mod spi;
 use super::{ConnectionState, FigurineStatus, PlaybackState, StatusReporter};
-use std::{
-    io, thread,
-    time::{Duration, Instant},
-};
-
-pub const COUNT: usize = 24;
-type Color = [u8; 3];
-const AMBER: Color = [255, 96, 0];
-pub const CONDUCTOR_COLOR: Color = [12, 240, 184];
-const BANDMATE_COLOR: Color = [8, 78, 255];
-const WHITE: Color = [255; 3];
+use crate::config::ring::{self, AMBER, BANDMATE_COLOR, Color, WHITE};
+pub use crate::config::ring::{CONDUCTOR_COLOR, COUNT};
+use std::{io, thread, time::Instant};
 const SWEEP_SEC: f32 = crate::config::SKIP_SWEEP.as_secs_f32();
-const HOLD_PULSE_DELAY: f32 = 0.25;
-const HOLD_PULSE_PERIOD: f32 = 0.20;
 pub type Frame = [Color; COUNT];
 #[cfg(target_os = "linux")]
 const DARK: Frame = [[0; 3]; COUNT];
@@ -55,11 +45,13 @@ impl<R: LightRing + 'static> LightRingReporter<R> {
 impl<R: LightRing> StatusReporter for LightRingReporter<R> {
     fn power_off(&mut self, status: &FigurineStatus) -> io::Result<()> {
         // Only this device's output worker waits for the fade.
-        for step in (0..6).rev() {
-            self.ring
-                .display(&[shade(AMBER, step as f32 / 6.); COUNT], status)?;
+        for step in (0..ring::SHUTDOWN_FRAMES).rev() {
+            self.ring.display(
+                &[shade(AMBER, step as f32 / ring::SHUTDOWN_FRAMES as f32); COUNT],
+                status,
+            )?;
             if step > 0 {
-                thread::sleep(Duration::from_millis(33));
+                thread::sleep(ring::FRAME_INTERVAL);
             }
         }
         Ok(())
@@ -98,12 +90,16 @@ impl TapFlashes {
     fn white(&mut self, presses: u8, seconds: f32) -> bool {
         self.pending = self.pending.saturating_add(presses).min(3);
         if let Some(start) = self.started {
-            let duration = if self.pending > 0 { 0.065 } else { 0.165 };
+            let duration = if self.pending > 0 {
+                ring::REPEAT_FLASH_SEC
+            } else {
+                ring::TAP_FLASH_SEC
+            };
             if seconds - start < duration {
                 return true;
             }
             self.started = None;
-            self.next_allowed = seconds + 0.06;
+            self.next_allowed = seconds + ring::FLASH_GAP_SEC;
         }
         if self.pending == 0 || seconds < self.next_allowed {
             return false;
@@ -186,10 +182,12 @@ impl LightAnimator {
         if let Some(start) = self.pressed_at {
             self.confirmation = None;
             let elapsed = seconds - start;
-            if elapsed < HOLD_PULSE_DELAY {
+            if elapsed < ring::HOLD_PULSE_DELAY_SEC {
                 return base;
             }
-            if (elapsed - HOLD_PULSE_DELAY) % HOLD_PULSE_PERIOD < HOLD_PULSE_PERIOD / 2. {
+            if (elapsed - ring::HOLD_PULSE_DELAY_SEC) % ring::HOLD_PULSE_PERIOD_SEC
+                < ring::HOLD_PULSE_PERIOD_SEC / 2.
+            {
                 return [WHITE; COUNT];
             }
             return base;
@@ -250,17 +248,17 @@ impl LightAnimator {
 
     fn playback_frame(&mut self, status: &FigurineStatus, seconds: f32) -> Frame {
         if status.connection == ConnectionState::Error {
-            self.error_until = seconds + 1.;
+            self.error_until = seconds + ring::ERROR_LINGER_SEC;
         }
         if seconds < self.error_until {
-            return [shade([255, 16, 8], 0.6 + 0.4 * (seconds * 10.).cos()); COUNT];
+            return [shade(ring::ERROR_COLOR, 0.6 + 0.4 * (seconds * 10.).cos()); COUNT];
         }
         if status.connection == ConnectionState::Connecting {
             self.level = 0.;
-            let head = (seconds * 16.) as usize % COUNT;
+            let head = (seconds * ring::SEARCH_SPEED) as usize % COUNT;
             return std::array::from_fn(|i| {
                 let distance = (head + COUNT - i) % COUNT;
-                shade([32, 140, 255], (1. - distance as f32 / 8.).max(0.))
+                shade(ring::CONNECTING_COLOR, (1. - distance as f32 / 8.).max(0.))
             });
         }
         let color = if status.leader {
@@ -271,14 +269,14 @@ impl LightAnimator {
         let level = if status.playback == PlaybackState::Playing {
             // Keep a faint beat visible through rests. Local audio drives the brighter pulses.
             let pulse = (1. - status.beat_position.fract() as f32).powi(4);
-            self.level = (self.level * 0.78).max(status.amplitude.sqrt());
-            (0.09 + 0.19 * pulse + self.level).min(1.)
+            self.level = (self.level * ring::PEAK_DECAY).max(status.amplitude.sqrt());
+            (ring::PLAYBACK_FLOOR + ring::BEAT_BOOST * pulse + self.level).min(1.)
         } else {
             self.level = 0.;
             match status.playback {
-                PlaybackState::Held => 0.09,
-                _ if status.leader => 0.38,
-                _ => 0.18,
+                PlaybackState::Held => ring::PLAYBACK_FLOOR,
+                _ if status.leader => ring::CONDUCTOR_READY,
+                _ => ring::BANDMATE_READY,
             }
         };
         [shade(color, level); COUNT]
@@ -302,7 +300,7 @@ mod tests {
         worker.feed.button_feedback()(crate::input::ButtonEvent::PowerOff);
         drop(worker);
         let frames: Vec<_> = rx.into_iter().collect();
-        let fade = &frames[frames.len() - 6..];
+        let fade = &frames[frames.len() - ring::SHUTDOWN_FRAMES..];
         assert!(
             fade.windows(2)
                 .all(|pair| pair[0][0] > pair[1][0] && pair[0][1] > pair[1][1])
@@ -341,7 +339,7 @@ mod tests {
 
     #[test]
     fn delayed_handoff_finishes_the_sweep_at_the_audio_deadline() {
-        let base = [shade(BANDMATE_COLOR, 0.18); COUNT];
+        let base = [shade(BANDMATE_COLOR, ring::BANDMATE_READY); COUNT];
         let mut confirmation = Confirmation {
             start: 0.,
             taps: 2,
@@ -404,7 +402,7 @@ mod tests {
         report(ButtonEvent::Hold(0));
         assert_eq!(
             animator.frame(&sample(), 1.09),
-            [shade(BANDMATE_COLOR, 0.18); COUNT]
+            [shade(BANDMATE_COLOR, ring::BANDMATE_READY); COUNT]
         );
     }
 
@@ -453,7 +451,7 @@ mod tests {
         assert_ne!(sweep, animator.frame(&sample(), 0.25));
         feed.connected();
         let ready = animator.frame(&sample(), 1.);
-        assert_eq!(ready, [shade(BANDMATE_COLOR, 0.18); COUNT]);
+        assert_eq!(ready, [shade(BANDMATE_COLOR, ring::BANDMATE_READY); COUNT]);
         assert_eq!(ready, animator.frame(&sample(), 1.5));
         feed.rendered(&[0.], || 0.);
         let beat = animator.frame(&sample(), 2.);

@@ -1,5 +1,17 @@
-//! Session timing and resource limits shared by the conductor and its players.
+//! Figurine defaults, session timing and resource limits.
+//! NetworkManager settings live in network/linux_wifi/config.rs.
+pub mod button;
+pub mod discovery;
+#[cfg(target_os = "linux")]
+pub mod hardware;
+pub mod ring;
+
 use std::time::Duration;
+
+/// Song used when automatic startup has no recovered session or explicit song.
+pub const DEFAULT_SONG: &str = "clockwork_march";
+/// Initial playback speed relative to the song's written tempo.
+pub const DEFAULT_TEMPO_PERCENT: u8 = 100;
 
 /// How often the conductor checks for connections and scheduled changes.
 pub const POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -11,6 +23,7 @@ pub const CONNECTION_TIMEOUT: Duration = Duration::from_secs(10);
 pub const BANDMATE_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Bound the sockets and request buffers held for incomplete connections.
 pub const MAX_PENDING_REQUESTS: usize = 16;
+
 /// Use the shortest round trip from this many clock samples.
 pub const CLOCK_PROBES: usize = 8;
 /// Minimum lead time before a synchronized change, in microseconds.

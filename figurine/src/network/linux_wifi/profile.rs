@@ -1,7 +1,7 @@
 //! Operations on one temporary Wi-Fi profile. Never remove a profile by name.
 use super::{
     super::pairing::WifiCredentials,
-    config::HOTSPOT_IP,
+    config::{HOTSPOT_IP, HOTSPOT_PREFIX},
     nmcli::{Nmcli, nmcli},
 };
 use std::io::{Error, ErrorKind, Result};
@@ -91,7 +91,8 @@ impl Profile {
     }
 
     pub fn add(&self, mode: Mode) -> Result<()> {
-        let address = format!("{HOTSPOT_IP}/24");
+        const NM_SECRET_FLAG_NOT_SAVED: &str = "2";
+        let address = format!("{HOTSPOT_IP}/{HOTSPOT_PREFIX}");
         let name = format!("{}-{}", engine::config::APP_NAME.display, self.uuid);
         let mut args = vec![
             "connection",
@@ -113,7 +114,7 @@ impl Profile {
             "wifi-sec.key-mgmt",
             "wpa-psk",
             "wifi-sec.psk-flags",
-            "2",
+            NM_SECRET_FLAG_NOT_SAVED,
             "wifi-sec.proto",
             "rsn",
             "ipv6.method",
