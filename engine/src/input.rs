@@ -84,6 +84,3 @@ impl RoutingError {
         }
     }
 }
-const _: () = assert!(config::MAX_INPUTS > 0 && config::MAX_INPUTS <= u8::MAX as usize);
-const _: () =
-    assert!(config::MAX_SYNTHS_PER_INPUT > 0 && config::MAX_SYNTHS_PER_INPUT <= u8::MAX as usize);

@@ -5,22 +5,17 @@ use crate::{config, song::Song};
 use format::SongFile;
 
 pub fn get(id: &str) -> Result<Song, String> {
-    read(&file_system::named_path(
-        DIRECTORY,
-        id,
-        config::PROJECT_FILE_SUFFIX,
-    )?)
+    read(&file_system::named_path(DIRECTORY, id)?)
 }
 
-/// Studio can open files whose names are not valid session IDs.
+/// All local entries available in the Studio file picker.
 pub fn file_names() -> Result<Vec<String>, String> {
-    file_system::names(DIRECTORY, config::PROJECT_FILE_SUFFIX)
+    file_system::file_names(DIRECTORY)
 }
 
+/// Entries addressable by a session ID.
 pub fn names() -> Result<Vec<String>, String> {
-    let mut ids = file_names()?;
-    ids.retain(|id| file_system::validate_id(id).is_ok());
-    Ok(ids)
+    file_system::names(DIRECTORY)
 }
 
 pub fn adjacent(current: &str, forward: bool) -> Result<String, String> {
@@ -28,11 +23,7 @@ pub fn adjacent(current: &str, forward: bool) -> Result<String, String> {
 }
 
 pub fn default_path(name: &str) -> String {
-    format!(
-        "{}/{name}{}",
-        file_system::directory(DIRECTORY).display(),
-        config::PROJECT_FILE_SUFFIX
-    )
+    file_system::default_path(DIRECTORY, name)
 }
 
 pub fn read(path: &str) -> Result<Song, String> {

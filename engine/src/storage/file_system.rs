@@ -1,9 +1,9 @@
 //! Filesystem details shared by the typed storage modules.
-use crate::config::MAX_LIBRARY_NAME_BYTES;
+use crate::config::{MAX_LIBRARY_NAME_BYTES, PROJECT_FILE_SUFFIX};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 
-pub(super) fn directory(dir: &str) -> PathBuf {
+fn directory(dir: &str) -> PathBuf {
     // Cargo runs each crate's tests from its own package directory.
     if dir.starts_with("data/")
         && !Path::new("data").exists()
@@ -31,10 +31,10 @@ pub(super) fn filename(name: &str) -> Result<String, String> {
             "Use a name of 1–{MAX_LIBRARY_NAME_BYTES} bytes containing a letter or number"
         ));
     }
-    Ok(format!("{slug}.json"))
+    Ok(format!("{slug}{PROJECT_FILE_SUFFIX}"))
 }
 
-fn paths(dir: &str, suffix: &str) -> Result<Vec<PathBuf>, String> {
+fn paths(dir: &str) -> Result<Vec<PathBuf>, String> {
     let dir = directory(dir);
     let entries = match std::fs::read_dir(&dir) {
         Ok(e) => e,
@@ -47,7 +47,7 @@ fn paths(dir: &str, suffix: &str) -> Result<Vec<PathBuf>, String> {
         if path
             .file_name()
             .and_then(|f| f.to_str())
-            .is_some_and(|f| f.ends_with(suffix))
+            .is_some_and(|f| f.ends_with(PROJECT_FILE_SUFFIX))
             && path.is_file()
         {
             paths.push(path);
@@ -56,20 +56,27 @@ fn paths(dir: &str, suffix: &str) -> Result<Vec<PathBuf>, String> {
     Ok(paths)
 }
 
-pub(super) fn names(dir: &str, suffix: &str) -> Result<Vec<String>, String> {
-    Ok(super::sorted_names(
-        paths(dir, suffix)?.into_iter().filter_map(|path| {
-            path.file_name()?
-                .to_str()?
-                .strip_suffix(suffix)
-                .map(str::to_owned)
-        }),
-    ))
+/// Studio can browse local filenames even when they are not valid session IDs.
+pub(super) fn file_names(dir: &str) -> Result<Vec<String>, String> {
+    let names = paths(dir)?.into_iter().filter_map(|path| {
+        path.file_name()?
+            .to_str()?
+            .strip_suffix(PROJECT_FILE_SUFFIX)
+            .map(str::to_owned)
+    });
+    Ok(super::sorted_names(names))
+}
+
+/// Only advertise entries that a remote request can address.
+pub(super) fn names(dir: &str) -> Result<Vec<String>, String> {
+    let mut ids = file_names(dir)?;
+    ids.retain(|id| validate_id(id).is_ok());
+    Ok(ids)
 }
 
 pub(super) fn read<T: DeserializeOwned>(dir: &str) -> Result<Vec<T>, String> {
     // Keep numeric handles deterministic even when directory order varies.
-    let mut files = paths(dir, ".json")?;
+    let mut files = paths(dir)?;
     files.sort_unstable();
     files
         .into_iter()
@@ -149,12 +156,14 @@ pub(super) fn validate_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn named_path(dir: &str, id: &str, suffix: &str) -> Result<String, String> {
+pub(super) fn named_path(dir: &str, id: &str) -> Result<String, String> {
     validate_id(id)?;
-    Ok(directory(dir)
-        .join(format!("{id}{suffix}"))
-        .to_string_lossy()
-        .into_owned())
+    Ok(default_path(dir, id))
+}
+
+/// Resolve a local filename stem using the same directory as the file picker.
+pub(super) fn default_path(dir: &str, name: &str) -> String {
+    format!("{}/{name}{PROJECT_FILE_SUFFIX}", directory(dir).display())
 }
 
 pub fn write(path: &str, item: &impl Serialize) -> Result<(), String> {

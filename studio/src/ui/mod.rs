@@ -260,7 +260,7 @@ impl SynthApp {
             inputs: default_inputs(),
             selected_synth: 1,
             selected_track: None,
-            mixer_path: format!("{}/default.json", mixers::DIRECTORY),
+            mixer_path: mixers::default_path("default"),
             confirm_new: false,
             project_path: songs::default_path("recording"),
             song_choices: None,

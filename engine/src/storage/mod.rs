@@ -47,6 +47,34 @@ mod tests {
     }
 
     #[test]
+    fn studio_picker_paths_resolve_from_the_crate_directory() {
+        for name in mixers::file_names().unwrap() {
+            assert!(std::path::Path::new(&mixers::default_path(&name)).is_file());
+        }
+        for name in songs::file_names().unwrap() {
+            assert!(std::path::Path::new(&songs::default_path(&name)).is_file());
+        }
+    }
+
+    #[test]
+    fn studio_keeps_dotted_names_out_of_the_remote_catalog() {
+        let dir = std::env::temp_dir().join(format!("catalog-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.to_str().unwrap();
+        for name in ["mix", "mix.v2"] {
+            std::fs::write(file_system::default_path(path, name), "{}").unwrap();
+        }
+        let local = file_system::file_names(path).unwrap();
+        let remote = file_system::names(path).unwrap();
+        for name in ["mix", "mix.v2"] {
+            std::fs::remove_file(file_system::default_path(path, name)).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+        assert_eq!(local, ["mix", "mix.v2"]);
+        assert_eq!(remote, ["mix"]);
+    }
+
+    #[test]
     fn library_ids_cannot_be_paths_or_include_extensions() {
         for invalid in [
             "",

@@ -4,11 +4,21 @@ use crate::{config, mixer::MixerConfig};
 pub const DIRECTORY: &str = "data/mixers";
 
 pub fn get(id: &str) -> Result<MixerConfig, String> {
-    read(&file_system::named_path(DIRECTORY, id, ".json")?)
+    read(&file_system::named_path(DIRECTORY, id)?)
 }
 
+/// All local entries available in the Studio file picker.
+pub fn file_names() -> Result<Vec<String>, String> {
+    file_system::file_names(DIRECTORY)
+}
+
+/// Entries addressable by a session ID.
 pub fn names() -> Result<Vec<String>, String> {
-    file_system::names(DIRECTORY, ".json")
+    file_system::names(DIRECTORY)
+}
+
+pub fn default_path(name: &str) -> String {
+    file_system::default_path(DIRECTORY, name)
 }
 
 pub fn write(path: &str, mixer: &MixerConfig) -> Result<(), String> {

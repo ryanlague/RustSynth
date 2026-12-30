@@ -107,7 +107,7 @@ pub const MAX_LIBRARY_NAME_BYTES: usize = 64;
 pub const MAX_CHARACTER_NAME_BYTES: usize = 32;
 /// Directory used to resolve project names relative to the working directory.
 pub const PROJECT_DIRECTORY: &str = "data/songs";
-/// Full filename suffix for a saved song.
+/// Filename suffix shared by songs, mixer profiles, and library entries.
 pub const PROJECT_FILE_SUFFIX: &str = ".json";
 /// Song files with track-owned instrument descriptions.
 pub const SONG_FILE_VERSION: u32 = 3;
@@ -176,3 +176,14 @@ pub const OUTPUT_DRIFT_LIMIT: f64 = 0.005;
 pub const OUTPUT_DRIFT_GAIN: f64 = 0.001;
 /// Maximum Bluetooth connection handles retained by the optional macOS diagnostics monitor.
 pub const MAX_BLUETOOTH_LINKS: usize = 16;
+
+// These nonzero counts must fit the IDs and counters used by the engine.
+const _: () = {
+    assert!(MAX_INPUTS > 0 && MAX_INPUTS <= u8::MAX as usize);
+    assert!(MAX_SYNTHS_PER_INPUT > 0 && MAX_SYNTHS_PER_INPUT <= u8::MAX as usize);
+    assert!(MAX_OSCILLATORS > 0 && MAX_OSCILLATORS <= u8::MAX as usize);
+    assert!(MAX_SYLLABLES > 0 && MAX_SYLLABLES <= u8::MAX as usize);
+    assert!(MAX_BAND_MEMBERS > 0 && MAX_BAND_MEMBERS <= u8::MAX as usize);
+    assert!(MAX_MIXER_BUSES > 0 && MAX_MIXER_BUSES <= u8::MAX as usize);
+    assert!(MAX_OUTPUT_CHANNELS > 0 && MAX_OUTPUT_CHANNELS <= u8::MAX as usize);
+};

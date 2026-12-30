@@ -273,9 +273,6 @@ impl From<Waveform> for OscillatorBank {
 
 impl OscillatorBank {
     pub fn new(first: OscillatorSettings) -> Self {
-        const {
-            assert!(MAX_OSCILLATORS > 0 && MAX_OSCILLATORS <= u8::MAX as usize);
-        }
         let mut slots = [OscillatorSettings::default(); MAX_OSCILLATORS];
         slots[0] = first;
         Self {

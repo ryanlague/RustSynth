@@ -28,12 +28,8 @@ impl Page {
             Self::Audio => unreachable!("Audio settings have no file actions"),
         }
     }
-    fn files(self) -> Option<(&'static str, &'static str)> {
-        match self {
-            Self::Main => Some((mixers::DIRECTORY, ".json")),
-            Self::Edit(Tab::Song) => Some((songs::DIRECTORY, config::PROJECT_FILE_SUFFIX)),
-            _ => None,
-        }
+    fn uses_file_path(self) -> bool {
+        matches!(self, Self::Main | Self::Edit(Tab::Song))
     }
 }
 
@@ -71,9 +67,9 @@ impl FileDialog {
             Page::Audio => unreachable!(),
         });
         ui.separator();
-        let file = self.page.files();
+        let uses_path = self.page.uses_file_path();
         let saving = self.operation == Operation::Save;
-        if let Some((dir, suffix)) = file {
+        if uses_path {
             let label = if self.page == Page::Main {
                 "Browse mixer profiles"
             } else {
@@ -87,7 +83,7 @@ impl FileDialog {
                     }
                     for name in &self.choices {
                         let path = if self.page == Page::Main {
-                            format!("{dir}/{name}{suffix}")
+                            mixers::default_path(name)
                         } else {
                             songs::default_path(name)
                         };
@@ -119,14 +115,14 @@ impl FileDialog {
             }
             ui.label("Name");
         }
-        if saving || file.is_some() {
+        if saving || uses_path {
             ui.add(egui::TextEdit::singleline(&mut self.value).desired_width(f32::INFINITY));
         }
         if saving && self.page == Page::Edit(Tab::Sound) {
             ui.weak("Save a reusable copy. This does not save the character.");
         }
         if saving {
-            let exists = if file.is_some() {
+            let exists = if uses_path {
                 std::path::Path::new(self.value.trim()).exists()
             } else {
                 self.choices
@@ -260,7 +256,7 @@ impl SynthApp {
                     &self.project_path
                 };
                 (if page == Page::Main {
-                    mixers::names()
+                    mixers::file_names()
                 } else {
                     songs::file_names()
                 })
@@ -270,7 +266,7 @@ impl SynthApp {
         match items {
             Ok((choices, mut value)) => {
                 if page == Page::Edit(Tab::Sound)
-                    || (operation == Operation::Load && page.files().is_none())
+                    || (operation == Operation::Load && !page.uses_file_path())
                 {
                     value.clear();
                 }
