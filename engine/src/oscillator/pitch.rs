@@ -35,14 +35,28 @@ impl PitchMotion {
     }
 
     pub(super) fn validate(self) -> Result<(), String> {
-        if self.vibrato_cents > Self::MAX_VIBRATO
-            || !Self::RATE.contains(&self.rate_hz)
-            || self.delay_ms > Self::MAX_DELAY
-        {
-            return Err("Vibrato needs 0–100 cents, 0.5–12 Hz and 0–1500 ms delay".into());
+        if self.vibrato_cents > Self::MAX_VIBRATO {
+            return Err(format!(
+                "Vibrato depth must be 0–{} cents",
+                Self::MAX_VIBRATO
+            ));
         }
-        if self.scoop_cents > Self::MAX_SCOOP || !Self::SCOOP_TIME.contains(&self.scoop_ms) {
-            return Err("Pitch scoop needs 0–300 cents and 10–500 ms duration".into());
+        if !Self::RATE.contains(&self.rate_hz) {
+            let (min, max) = Self::RATE.into_inner();
+            return Err(format!("Vibrato rate must be {min}–{max} Hz"));
+        }
+        if self.delay_ms > Self::MAX_DELAY {
+            return Err(format!("Vibrato delay must be 0–{} ms", Self::MAX_DELAY));
+        }
+        if self.scoop_cents > Self::MAX_SCOOP {
+            return Err(format!(
+                "Pitch scoop depth must be 0–{} cents",
+                Self::MAX_SCOOP
+            ));
+        }
+        if !Self::SCOOP_TIME.contains(&self.scoop_ms) {
+            let (min, max) = Self::SCOOP_TIME.into_inner();
+            return Err(format!("Pitch scoop duration must be {min}–{max} ms"));
         }
         Ok(())
     }

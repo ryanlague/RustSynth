@@ -2,7 +2,7 @@
 use super::{MAX_OSCILLATORS, OscillatorBank, OscillatorSettings, StringCount};
 use crate::{
     audio_error::AudioError,
-    constants::{MIDDLE_C_HZ, SEMITONES_PER_OCTAVE},
+    constants::{MIDDLE_C_HZ, MIDI_MIDDLE_C, SEMITONES_PER_OCTAVE},
     looper::Velocity,
     waveform::{Noise, Waveform},
 };
@@ -97,7 +97,7 @@ impl OscillatorMixer {
                 &mut self.layers,
                 settings,
                 strings,
-                60. + f64::from(SEMITONES_PER_OCTAVE) * distance,
+                f64::from(MIDI_MIDDLE_C) + f64::from(SEMITONES_PER_OCTAVE) * distance,
             );
         }
 

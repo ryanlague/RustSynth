@@ -55,21 +55,24 @@ impl Formants {
         if self.mix > 100 {
             return Err("Formant mix must be 0–100%".into());
         }
-        if let Some(art) = self.articulation
-            && !Articulation::DURATION.contains(&art.transition_ms)
-        {
-            return Err("Consonant transition must be 20–150 ms".into());
+        if let Some(art) = self.articulation {
+            Articulation::validate_transition(art.transition_ms)?;
         }
         for (index, band) in self.bands.iter().enumerate() {
             let number = index + 1;
             if !Formant::FREQUENCY.contains(&band.frequency_hz) {
-                return Err(format!("Formant {number} frequency must be 50–10000 Hz"));
+                let (min, max) = Formant::FREQUENCY.into_inner();
+                return Err(format!("Formant {number} frequency must be {min}–{max} Hz"));
             }
             if !Formant::BANDWIDTH.contains(&band.bandwidth_hz) {
-                return Err(format!("Formant {number} bandwidth must be 20–2000 Hz"));
+                let (min, max) = Formant::BANDWIDTH.into_inner();
+                return Err(format!("Formant {number} bandwidth must be {min}–{max} Hz"));
             }
             if !Formant::LEVEL.contains(&band.level_db) {
-                return Err(format!("Formant {number} level must be -60 to +12 dB"));
+                let (min, max) = Formant::LEVEL.into_inner();
+                return Err(format!(
+                    "Formant {number} level must be {min} to {max:+} dB"
+                ));
             }
         }
         Ok(())

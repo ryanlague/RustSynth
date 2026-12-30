@@ -1,5 +1,5 @@
 use crate::{
-    constants::MIDI_MAX_PITCH,
+    constants::{MIDI_MAX_PITCH, MIDI_PITCH_COUNT},
     instrument_type::{Family, InstrumentType, TrackRole},
     presets::InstrumentKind,
 };
@@ -52,7 +52,7 @@ impl Instrument {
         {
             return Err("a drum map needs a percussion instrument".into());
         }
-        let mut mapped = [false; MIDI_MAX_PITCH as usize + 1];
+        let mut mapped = [false; MIDI_PITCH_COUNT];
         for range in &self.drum_map {
             if !(0.0..=1.0).contains(&range.gain) {
                 return Err("drum range gain must be between 0 and 1".into());
@@ -100,6 +100,20 @@ impl Instrument {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drum_map_can_cover_the_full_midi_range() {
+        let mut range = DrumRange {
+            first: 0,
+            last: MIDI_MAX_PITCH,
+            kind: InstrumentKind::Snare,
+            play_pitch: Some(MIDI_MAX_PITCH),
+            gain: 1.,
+        };
+        assert!(Instrument::drum_kit(1, "Kit".into(), vec![range]).is_ok());
+        range.last += 1;
+        assert!(Instrument::drum_kit(1, "Kit".into(), vec![range]).is_err());
+    }
 
     #[test]
     fn a_drum_kit_rejects_overlapping_ranges_and_pitched_components() {

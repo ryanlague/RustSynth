@@ -1,5 +1,5 @@
 //! A normalized rotary control paired with a precise numeric editor.
-use crate::theme;
+use crate::{synth::ToneFilter, theme};
 use eframe::egui::{self, Color32, Vec2, vec2};
 
 fn dial(ui: &mut egui::Ui, position: &mut f64, color: Color32, label: &str) -> egui::Response {
@@ -69,16 +69,18 @@ fn dial(ui: &mut egui::Ui, position: &mut f64, color: Color32, label: &str) -> e
 }
 
 pub(crate) fn cutoff(ui: &mut egui::Ui, hz: &mut f64) {
-    let mut position = (*hz / 20.).log10() / 3.;
+    let (min, max) = ToneFilter::CUTOFF_HZ.into_inner();
+    let decades = (max / min).log10();
+    let mut position = (*hz / min).log10() / decades;
     if dial(ui, &mut position, theme::TUNING, "Cutoff").changed() {
-        *hz = 20. * 10f64.powf(3. * position);
+        *hz = (min * 10f64.powf(decades * position)).clamp(min, max);
     }
     ui.vertical(|ui| {
         ui.set_width(68.);
         ui.colored_label(theme::TUNING, "Cutoff");
         ui.add(
             egui::DragValue::new(hz)
-                .range(20.0..=20000.)
+                .range(ToneFilter::CUTOFF_HZ)
                 .suffix(" Hz")
                 .speed(1.),
         );

@@ -4,6 +4,7 @@ use crate::{
     synth::{ToneFilter, VoiceMode},
     synth_ui::{LayerMonitor, envelope, knob, oscillators},
 };
+use engine::constants::MIDI_MAX_PITCH;
 use storage::sounds::Patches;
 #[cfg(test)]
 use storage::sounds::{patches, save};
@@ -287,7 +288,7 @@ impl Designer {
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label("MIDI");
-                ui.add(egui::DragValue::new(&mut self.pitch).range(0..=127));
+                ui.add(egui::DragValue::new(&mut self.pitch).range(0..=MIDI_MAX_PITCH));
                 ui.label(pitch_name(self.pitch));
                 let mut velocity = self.velocity.value();
                 if ui

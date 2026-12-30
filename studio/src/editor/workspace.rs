@@ -1,5 +1,6 @@
 //! The character owns its pitched patches and references a named drum kit.
 use super::*;
+use engine::constants::MIDI_MAX_PITCH;
 use engine::{
     instrument_set::{KitFile, PitchedVoice},
     storage::characters::Profile,
@@ -182,7 +183,7 @@ impl Workspace {
         ui.horizontal(|ui| {
             ui.label("Trigger pitch");
             if ui
-                .add(egui::DragValue::new(&mut pitch).range(0..=127))
+                .add(egui::DragValue::new(&mut pitch).range(0..=MIDI_MAX_PITCH))
                 .changed()
             {
                 kit.pitches.insert(self.component, pitch);

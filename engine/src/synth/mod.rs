@@ -33,10 +33,17 @@ pub enum ToneFilter {
 }
 
 impl ToneFilter {
+    /// Accepted cutoff frequencies for low-pass and high-pass filters.
+    pub const CUTOFF_HZ: std::ops::RangeInclusive<f64> = 20.0..=20_000.0;
+
     pub fn validate(self) -> Result<(), String> {
         match self {
-            Self::LowPass(hz) | Self::HighPass(hz) if !(20.0..=20_000.0).contains(&hz) => {
-                Err("Filter cutoff must be between 20 and 20000 Hz".into())
+            Self::LowPass(hz) | Self::HighPass(hz) if !Self::CUTOFF_HZ.contains(&hz) => {
+                Err(format!(
+                    "Filter cutoff must be between {} and {} Hz",
+                    Self::CUTOFF_HZ.start(),
+                    Self::CUTOFF_HZ.end()
+                ))
             }
             _ => Ok(()),
         }
@@ -619,6 +626,18 @@ impl Synth {
 mod tests {
     use super::*;
     use crate::config;
+
+    #[test]
+    fn both_filters_accept_only_finite_cutoffs_in_range() {
+        let (min, max) = ToneFilter::CUTOFF_HZ.into_inner();
+        for filter in [ToneFilter::LowPass, ToneFilter::HighPass] {
+            assert!(filter(min).validate().is_ok());
+            assert!(filter(max).validate().is_ok());
+            for hz in [min - 1., max + 1., f64::NAN, f64::INFINITY] {
+                assert!(filter(hz).validate().is_err());
+            }
+        }
+    }
 
     #[test]
     fn removing_vocals_clears_held_syllables_even_when_returning_to_a_previous_key() {

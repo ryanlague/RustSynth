@@ -107,7 +107,7 @@ impl OscillatorSettings {
             return Err("Velocity sensitivity must be 0–100%".into());
         }
         if !(0.0..=Self::MAX_LEVEL).contains(&self.level) {
-            return Err("Oscillator level must be 0–100%".into());
+            return Err(format!("Oscillator level must be 0–{}%", Self::MAX_LEVEL));
         }
         if !(config::MIN_OCTAVE_SHIFT..=config::MAX_OCTAVE_SHIFT).contains(&self.octave) {
             return Err(format!(

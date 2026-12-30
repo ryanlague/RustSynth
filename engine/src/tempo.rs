@@ -28,12 +28,17 @@ impl TimeSignature {
     pub const MAX_NUMERATOR: u8 = 32;
 
     pub fn validate(self) -> Result<(), String> {
-        if !(1..=Self::MAX_NUMERATOR).contains(&self.numerator)
-            || !Self::DENOMINATORS.contains(&self.denominator)
-        {
-            return Err(
-                "Time signature needs 1–32 beats and a note value of 1, 2, 4, 8 or 16".into(),
-            );
+        if !(1..=Self::MAX_NUMERATOR).contains(&self.numerator) {
+            return Err(format!(
+                "Time signature needs 1–{} beats",
+                Self::MAX_NUMERATOR
+            ));
+        }
+        if !Self::DENOMINATORS.contains(&self.denominator) {
+            let choices = Self::DENOMINATORS.map(|d| d.to_string()).join(", ");
+            return Err(format!(
+                "Choose a time signature denominator from {choices}"
+            ));
         }
         if self.pickup >= self.numerator {
             return Err("Pickup must be shorter than a full bar".into());

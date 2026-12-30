@@ -93,7 +93,7 @@ fn gesture_transport_and_song_selection() {
 #[test]
 fn full_band_link_loss_during_playback_and_power_cycle() {
     let mut b = start();
-    for id in 2..=LIMIT {
+    for id in 2..=MAX_BAND_MEMBERS {
         b.handle(Action::Add {
             character: "Wren".into(),
         })

@@ -119,7 +119,7 @@ struct NoteSound {
 
 /// Keep the oscillator bank once per drum component, even for wide key ranges.
 struct DrumMap {
-    keys: [Option<DrumKey>; constants::MIDI_MAX_PITCH as usize + 1],
+    keys: [Option<DrumKey>; constants::MIDI_PITCH_COUNT],
     components: Vec<VoiceSettings>,
 }
 
@@ -134,7 +134,7 @@ struct DrumKey {
 impl DrumMap {
     fn new(ranges: &[DrumRange], kit: &KitFile) -> Box<Self> {
         let mut map = Box::new(Self {
-            keys: [None; constants::MIDI_MAX_PITCH as usize + 1],
+            keys: [None; constants::MIDI_PITCH_COUNT],
             components: Vec::with_capacity(kit.sounds.len()),
         });
         for (kind, settings) in &kit.sounds {

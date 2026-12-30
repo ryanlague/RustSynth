@@ -68,7 +68,7 @@ impl KitFile {
             }
         }
         for (k, v) in &self.pitches {
-            if !self.sounds.contains_key(k) || *v > 127 {
+            if !self.sounds.contains_key(k) || *v > crate::constants::MIDI_MAX_PITCH {
                 return Err(format!("Invalid pitch for {k:?}"));
             }
         }

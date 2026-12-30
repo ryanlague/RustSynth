@@ -3,6 +3,7 @@ use crate::device::{Airspace, Device};
 use controller::Controller;
 use engine::{
     character::Character,
+    config::MAX_BAND_MEMBERS,
     storage::{characters, songs},
 };
 use figurine::{input::Edge, status::ConnectionState};
@@ -13,7 +14,6 @@ use std::{
     time::Instant,
 };
 
-const LIMIT: usize = 8;
 type Result<T> = std::result::Result<T, String>;
 
 #[derive(Deserialize)]
@@ -167,7 +167,7 @@ impl Band {
         json!({
             "song": self.song, "queued": info.queued,
             "pending": info.pending || self.command.is_some(),
-            "silent": self.silent, "limit": LIMIT, "log": self.log,
+            "silent": self.silent, "limit": MAX_BAND_MEMBERS, "log": self.log,
             "devices": self.slots.iter().map(|s| s.view(host == Some(s.id), seconds)).collect::<Vec<_>>()
         })
     }
@@ -204,11 +204,11 @@ impl Band {
         Ok(())
     }
     pub fn add_bandmate(&mut self, character: Character, power: bool) -> Result<()> {
-        if self.slots.len() + self.retiring.len() >= LIMIT && !self.retiring.is_empty() {
+        if self.slots.len() + self.retiring.len() >= MAX_BAND_MEMBERS && !self.retiring.is_empty() {
             return Err("Wait for the previous figurine to leave".into());
         }
-        if self.slots.len() >= LIMIT {
-            return Err(format!("Maximum {LIMIT} figurines"));
+        if self.slots.len() >= MAX_BAND_MEMBERS {
+            return Err(format!("Maximum {MAX_BAND_MEMBERS} figurines"));
         }
 
         let id = self.next;

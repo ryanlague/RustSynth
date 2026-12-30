@@ -6,7 +6,12 @@ use crate::looper::{
     RecordedEvent,
 };
 use egui::{Color32, Rect, pos2, vec2};
+use engine::constants::{MIDI_MAX_PITCH, SEMITONES_PER_OCTAVE};
 use engine::tempo::{TempoChange, TimeSignature};
+
+// The pitched roll shows two octaves, including both end rows.
+const VISIBLE_KEYS: u8 = 2 * SEMITONES_PER_OCTAVE;
+const MAX_LOW_KEY: u8 = MIDI_MAX_PITCH - (VISIBLE_KEYS - 1);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Note {
@@ -153,7 +158,7 @@ impl Roll {
         if self.tempo_beat == 0.0 {
             self.tempo_beat = 4.0;
         }
-        self.low = first.map_or(48, |n| n.pitch.saturating_sub(10).min(104));
+        self.low = first.map_or(48, |n| n.pitch.saturating_sub(10).min(MAX_LOW_KEY));
         if self.span == 0 {
             self.span = 8;
         }
@@ -226,7 +231,7 @@ impl Roll {
                 ui.selectable_value(&mut self.span, width, format!("{width} beats"));
             }
             ui.label("Lowest key");
-            ui.add(egui::DragValue::new(&mut self.low).range(0..=104));
+            ui.add(egui::DragValue::new(&mut self.low).range(0..=MAX_LOW_KEY));
             if ui.button("Fit pitch").clicked() {
                 self.focus(track);
             }
@@ -254,7 +259,7 @@ impl Roll {
                 ui.strong(pitch_name(n.pitch));
                 ui.label("Pitch");
                 changed |= ui
-                    .add(egui::DragValue::new(&mut n.pitch).range(0..=127))
+                    .add(egui::DragValue::new(&mut n.pitch).range(0..=MIDI_MAX_PITCH))
                     .changed();
                 ui.label("Beat");
                 let mut start = n.start;
@@ -351,9 +356,9 @@ impl Roll {
         } = view;
         let mut changed = false;
         let keys: Vec<_> = if map.is_empty() {
-            (self.low..=self.low + 23).rev().collect()
+            (self.low..=self.low + (VISIBLE_KEYS - 1)).rev().collect()
         } else {
-            (0..=127)
+            (0..=MIDI_MAX_PITCH)
                 .rev()
                 .filter(|p| map.iter().any(|r| (r.first..=r.last).contains(p)))
                 .collect()
@@ -385,7 +390,7 @@ impl Roll {
                         pos2(rect.left(), y(i)),
                         pos2(rect.right(), y(i + 1) - 1.),
                     );
-                    let black = matches!(pitch % 12, 1 | 3 | 6 | 8 | 10);
+                    let black = matches!(pitch % SEMITONES_PER_OCTAVE, 1 | 3 | 6 | 8 | 10);
                     p.rect_filled(lane, 0., Color32::from_gray(if black { 28 } else { 39 }));
                     let label = map
                         .iter()
@@ -399,7 +404,7 @@ impl Roll {
                         egui::Align2::LEFT_CENTER,
                         label,
                         egui::FontId::monospace(11.),
-                        if pitch % 12 == 0 {
+                        if pitch % SEMITONES_PER_OCTAVE == 0 {
                             ACCENT
                         } else {
                             Color32::LIGHT_GRAY
@@ -556,7 +561,7 @@ impl Roll {
                     let shift = snap(f64::from(delta.x / bw), g);
                     let dy = (delta.y / row).round() as i32;
                     if map.is_empty() {
-                        let pitches: Vec<_> = (0..=127).rev().collect();
+                        let pitches: Vec<_> = (0..=MIDI_MAX_PITCH).rev().collect();
                         self.drag_notes(ns, original, *resize, (shift, dy), &pitches, last);
                     } else {
                         self.drag_notes(ns, original, *resize, (shift, dy), &keys, last);

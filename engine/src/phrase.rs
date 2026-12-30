@@ -115,12 +115,8 @@ impl Phrase {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self
-            .steps()
-            .iter()
-            .any(|s| !Articulation::DURATION.contains(&s.transition_ms))
-        {
-            return Err("Syllable transitions must be 20–150 ms".into());
+        for step in self.steps() {
+            Articulation::validate_transition(step.transition_ms)?;
         }
         Ok(())
     }

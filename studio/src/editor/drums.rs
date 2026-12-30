@@ -1,5 +1,6 @@
 use super::*;
 use crate::instrument::{DrumRange, Instrument};
+use engine::constants::MIDI_MAX_PITCH;
 use engine::{instrument_set::DrumKit, instrument_type::TrackRole};
 use storage::drum_kits;
 
@@ -50,12 +51,6 @@ impl Drums {
     }
     pub fn save(&self, draft: &Draft, path: &str, name: &str) -> Result<(), String> {
         let selected = self.current(&draft.song).ok_or("Add a drum track first")?;
-        if name.is_empty() || name.len() > config::MAX_SYNTH_NAME_BYTES {
-            return Err(format!(
-                "Use a kit name of 1–{} bytes",
-                config::MAX_SYNTH_NAME_BYTES
-            ));
-        }
         let mut kit = draft.kit.definition();
         kit.name = name.into();
         kit.mappings = selected.drum_map.clone();
@@ -184,9 +179,11 @@ impl Drums {
                         ui.end_row();
                         for (i, r) in map.iter_mut().enumerate() {
                             ui.push_id(i, |ui| {
-                                ui.add(egui::DragValue::new(&mut r.first).range(0..=127))
+                                ui.add(egui::DragValue::new(&mut r.first).range(0..=MIDI_MAX_PITCH))
                             });
-                            ui.add(egui::DragValue::new(&mut r.last).range(r.first..=127));
+                            ui.add(
+                                egui::DragValue::new(&mut r.last).range(r.first..=MIDI_MAX_PITCH),
+                            );
                             egui::ComboBox::from_id_salt(("component", i))
                                 .width(100.)
                                 .selected_text(r.kind.preset().name)
@@ -205,7 +202,7 @@ impl Drums {
                                 r.play_pitch = fixed.then(|| resolve(r.kind, r.first).1);
                             }
                             if let Some(p) = &mut r.play_pitch {
-                                ui.add(egui::DragValue::new(p).range(0..=127));
+                                ui.add(egui::DragValue::new(p).range(0..=MIDI_MAX_PITCH));
                             } else {
                                 ui.weak("Auto");
                             }
@@ -227,7 +224,7 @@ impl Drums {
             map.remove(i);
         }
         if ui.button("+ Mapping").clicked() {
-            let key = (36..=127)
+            let key = (36..=MIDI_MAX_PITCH)
                 .chain(0..36)
                 .find(|p| !map.iter().any(|r| (r.first..=r.last).contains(p)))
                 .ok_or("All MIDI keys are mapped")?;

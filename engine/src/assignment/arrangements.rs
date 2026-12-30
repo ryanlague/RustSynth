@@ -89,7 +89,7 @@ fn bundled_songs_share_featured_lines_before_doubling() {
                 "{name} has a silent part"
             );
         }
-        for count in 1..=8 {
+        for count in 1..=crate::config::MAX_BAND_MEMBERS {
             for family in Family::ALL.into_iter().map(Some).chain([None]) {
                 let players: Vec<_> = (0..count)
                     .map(|i| {

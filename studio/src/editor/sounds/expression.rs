@@ -65,7 +65,7 @@ fn edit_steps(
             Syllable {
                 vowel: Vowel::Ah,
                 consonant: None,
-                transition_ms: 65,
+                transition_ms: Articulation::DEFAULT_TRANSITION_MS,
             },
         );
         add("Duplicate", i + 1, phrase_step);

@@ -14,11 +14,16 @@ pub(crate) struct BandPass {
 }
 
 impl BandPass {
+    // Keep noise and resonance filters below 90% of the Nyquist frequency.
+    fn upper_limit_hz(rate: u32) -> f64 {
+        f64::from(rate) * 0.45
+    }
+
     /// Invalid parameters leave coefficients and filter history unchanged.
     pub(crate) fn tune(&mut self, frequency: f64, sample_rate: u32) -> Result<(), AudioError> {
         AudioError::validate(frequency, sample_rate)?;
         let rate = sample_rate;
-        let frequency = frequency.clamp(0.001, f64::from(rate) * 0.45);
+        let frequency = frequency.clamp(0.001, Self::upper_limit_hz(rate));
         if self.frequency == frequency && self.sample_rate == rate {
             return Ok(());
         }
@@ -36,7 +41,7 @@ impl BandPass {
     }
 
     pub(crate) fn retune(&mut self, hz: f64, bandwidth: f64, rate: u32) {
-        if hz < f64::from(rate) * 0.45 {
+        if hz < Self::upper_limit_hz(rate) {
             self.configure(hz, rate, hz / bandwidth);
         } else {
             *self = Self::default();

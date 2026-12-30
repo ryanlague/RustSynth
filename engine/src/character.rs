@@ -53,7 +53,7 @@ pub struct CharacterName {
 
 impl CharacterName {
     pub fn available(character: Character, used: impl Iterator<Item = Self>) -> Self {
-        let mut taken = [false; 256];
+        let mut taken = [false; u8::MAX as usize + 1];
         for name in used.filter(|name| name.character == character) {
             taken[usize::from(name.number)] = true;
         }

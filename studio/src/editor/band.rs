@@ -1,6 +1,7 @@
 use super::*;
 
 use engine::assignment::{Assignment, AssignmentTrack};
+use engine::config::MAX_BAND_MEMBERS;
 use storage::{
     bands::{self, Lineup},
     characters::{self as profiles, Profile},
@@ -72,9 +73,6 @@ impl Band {
             .ok_or("Select a character".into())
     }
     pub fn save(&mut self, path: &str, name: &str) -> Result<(), String> {
-        if name.is_empty() || name.len() > 64 {
-            return Err("Use a band name of 1–64 bytes".into());
-        }
         bands::save(
             path,
             &Lineup {
@@ -129,7 +127,10 @@ impl Band {
         let mut remove = None;
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(self.members.len() < 8, egui::Button::new("+ Player"))
+                .add_enabled(
+                    self.members.len() < MAX_BAND_MEMBERS,
+                    egui::Button::new("+ Player"),
+                )
                 .clicked()
             {
                 self.members.push(self.members[self.selected].clone());
@@ -143,7 +144,10 @@ impl Band {
                 *action = Action::Refresh(Tab::Band);
                 self.reset();
             }
-            ui.weak(format!("{} / 8 players", self.members.len()));
+            ui.weak(format!(
+                "{} / {MAX_BAND_MEMBERS} players",
+                self.members.len()
+            ));
         });
         if playable {
             self.ensure_parts(song)?;
@@ -277,7 +281,7 @@ mod tests {
         ))
         .unwrap();
         let mut band = Band::default();
-        for count in 1..=8 {
+        for count in 1..=MAX_BAND_MEMBERS {
             band.distribute(&song).unwrap();
             assert_eq!(band.parts.len(), count);
             let all = band.players(None);

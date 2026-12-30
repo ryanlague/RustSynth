@@ -1,6 +1,7 @@
 //! Files own their wire IDs. Directory order never changes a character's identity.
 use super::file_system;
 use crate::{
+    config::MAX_CHARACTER_NAME_BYTES,
     instrument_set::{self, InstrumentSet},
     instrument_type::Family,
 };
@@ -18,8 +19,10 @@ pub struct Profile {
 
 impl Profile {
     pub fn validate(&self) -> Result<(), String> {
-        if self.id == 0 || self.name.len() > 32 {
-            return Err("Use a nonzero character ID and a name of 1–32 bytes".into());
+        if self.id == 0 || self.name.len() > MAX_CHARACTER_NAME_BYTES {
+            return Err(format!(
+                "Use a nonzero character ID and a name of 1–{MAX_CHARACTER_NAME_BYTES} bytes"
+            ));
         }
         file_system::filename(&self.name)?;
         for voice in [

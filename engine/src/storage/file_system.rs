@@ -1,4 +1,5 @@
 //! Filesystem details shared by the typed storage modules.
+use crate::config::MAX_LIBRARY_NAME_BYTES;
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 
@@ -22,11 +23,13 @@ pub(super) fn filename(name: &str) -> Result<String, String> {
         .collect::<String>();
     if name.is_empty()
         || name.trim() != name
-        || name.len() > 64
+        || name.len() > MAX_LIBRARY_NAME_BYTES
         || name.chars().any(char::is_control)
         || !slug.chars().any(char::is_alphanumeric)
     {
-        return Err("Use a name of 1–64 bytes containing a letter or number".into());
+        return Err(format!(
+            "Use a name of 1–{MAX_LIBRARY_NAME_BYTES} bytes containing a letter or number"
+        ));
     }
     Ok(format!("{slug}.json"))
 }

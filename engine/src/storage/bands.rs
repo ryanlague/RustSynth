@@ -1,4 +1,5 @@
 use super::{characters::Profile, file_system};
+use crate::config::MAX_BAND_MEMBERS;
 
 pub const DIRECTORY: &str = "data/bands";
 
@@ -24,8 +25,8 @@ pub fn load(dir: &str) -> Result<Vec<Lineup>, String> {
 
 impl Lineup {
     fn validate(&self) -> Result<(), String> {
-        if !(1..=8).contains(&self.members.len()) {
-            return Err(format!("{} needs 1–8 players", self.name));
+        if !(1..=MAX_BAND_MEMBERS).contains(&self.members.len()) {
+            return Err(format!("{} needs 1–{MAX_BAND_MEMBERS} players", self.name));
         }
         for member in &self.members {
             member.validate()?;
@@ -45,4 +46,20 @@ pub fn find(dir: &str, name: &str) -> Result<Option<Lineup>, String> {
 
 pub fn get(name: &str) -> Result<Lineup, String> {
     find(DIRECTORY, name)?.ok_or_else(|| format!("Unknown band {name:?}"))
+}
+
+#[test]
+fn lineup_accepts_one_through_the_band_limit() {
+    let member = super::characters::catalog()[0].clone();
+    let mut band = Lineup {
+        name: "Test".into(),
+        members: Vec::new(),
+    };
+    assert!(band.validate().is_err());
+    band.members.push(member.clone());
+    band.validate().unwrap();
+    band.members.resize(MAX_BAND_MEMBERS, member.clone());
+    band.validate().unwrap();
+    band.members.push(member);
+    assert!(band.validate().is_err());
 }

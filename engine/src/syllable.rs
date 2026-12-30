@@ -20,7 +20,21 @@ pub struct Articulation {
 }
 
 impl Articulation {
+    /// Transition used when adding a syllable without a consonant.
+    pub const DEFAULT_TRANSITION_MS: u8 = 65;
+    /// Allowed transition duration in milliseconds.
     pub const DURATION: std::ops::RangeInclusive<u8> = 20..=150;
+
+    pub(crate) fn validate_transition(ms: u8) -> Result<(), String> {
+        if !Self::DURATION.contains(&ms) {
+            return Err(format!(
+                "Syllable transitions must be {}–{} ms",
+                Self::DURATION.start(),
+                Self::DURATION.end()
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,7 +104,9 @@ impl Syllable {
         Self {
             vowel: Vowel::identify(&f.bands),
             consonant: f.articulation.map(|a| a.consonant),
-            transition_ms: f.articulation.map_or(65, |a| a.transition_ms),
+            transition_ms: f
+                .articulation
+                .map_or(Articulation::DEFAULT_TRANSITION_MS, |a| a.transition_ms),
         }
     }
 

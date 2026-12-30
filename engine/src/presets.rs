@@ -64,7 +64,7 @@ impl InstrumentKind {
         }
     }
 }
-pub fn synth_presets() -> [SynthPreset; 14] {
+pub fn synth_presets() -> [SynthPreset; InstrumentKind::ALL.len()] {
     InstrumentKind::ALL.map(InstrumentKind::preset)
 }
 
