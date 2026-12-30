@@ -49,7 +49,7 @@ impl StoredPairing {
             .or_else(|| contents.strip_suffix('\n'))
             .unwrap_or(&contents)
             .strip_prefix(SECRET_PREFIX)
-            .ok_or_else(|| Error::other("Expected one 802-11-wireless-security.psk entry"))?;
+            .ok_or_else(|| Error::other(format!("Expected one {SECRET_PREFIX} entry")))?;
         WifiCredentials::new(ssid, key)
     }
 

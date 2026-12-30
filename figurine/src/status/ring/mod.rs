@@ -7,7 +7,7 @@ pub use battery::BatteryStatus;
 mod spi;
 use super::{ConnectionState, FigurineStatus, PlaybackState, StatusReporter};
 use crate::config::ring::{self, AMBER, BANDMATE_COLOR, Color, WHITE};
-pub use crate::config::ring::{CONDUCTOR_COLOR, COUNT};
+pub use crate::config::ring::{CONDUCTOR_COLOR, COUNT, LOW_BATTERY_PERCENT};
 use std::{io, thread, time::Instant};
 const SWEEP_SEC: f32 = crate::config::SKIP_SWEEP.as_secs_f32();
 pub type Frame = [Color; COUNT];
@@ -140,7 +140,7 @@ impl Confirmation {
                 (COUNT - i) % COUNT
             };
             let behind = (head - pixel as f32).rem_euclid(COUNT as f32);
-            shade(WHITE, (1. - behind / 8.).max(0.).powi(2))
+            shade(WHITE, (1. - behind / ring::SWEEP_TRAIL).max(0.).powi(2))
         }))
     }
 }
@@ -159,7 +159,13 @@ impl LightAnimator {
             } else {
                 AMBER
             };
-            return std::array::from_fn(|i| if i < lit { color } else { shade(color, 0.06) });
+            return std::array::from_fn(|i| {
+                if i < lit {
+                    color
+                } else {
+                    shade(color, ring::COUNTDOWN_BACKGROUND)
+                }
+            });
         }
         if status.presses > 0 {
             self.confirmation = None;
@@ -237,7 +243,10 @@ impl LightAnimator {
                 let head = (progress * COUNT as f32) as usize;
                 return std::array::from_fn(|i| {
                     let behind = (head + COUNT - i) % COUNT;
-                    shade(CONDUCTOR_COLOR, (1. - behind as f32 / 7.).max(0.))
+                    shade(
+                        CONDUCTOR_COLOR,
+                        (1. - behind as f32 / ring::LEADERSHIP_TRAIL).max(0.),
+                    )
                 });
             }
             self.transfer_start = None;
@@ -251,14 +260,19 @@ impl LightAnimator {
             self.error_until = seconds + ring::ERROR_LINGER_SEC;
         }
         if seconds < self.error_until {
-            return [shade(ring::ERROR_COLOR, 0.6 + 0.4 * (seconds * 10.).cos()); COUNT];
+            let pulse = (1. - ring::ERROR_AMPLITUDE)
+                + ring::ERROR_AMPLITUDE * (seconds * ring::ERROR_RATE).cos();
+            return [shade(ring::ERROR_COLOR, pulse); COUNT];
         }
         if status.connection == ConnectionState::Connecting {
             self.level = 0.;
             let head = (seconds * ring::SEARCH_SPEED) as usize % COUNT;
             return std::array::from_fn(|i| {
                 let distance = (head + COUNT - i) % COUNT;
-                shade(ring::CONNECTING_COLOR, (1. - distance as f32 / 8.).max(0.))
+                shade(
+                    ring::CONNECTING_COLOR,
+                    (1. - distance as f32 / ring::SWEEP_TRAIL).max(0.),
+                )
             });
         }
         let color = if status.leader {
@@ -369,8 +383,11 @@ mod tests {
             let mut flashes = 0;
             let mut was_white = false;
             let mut swept = false;
-            for frame in 0..40 {
-                let pixels = animator.frame(&sample(), frame as f32 / 30.);
+            let interval = ring::FRAME_INTERVAL.as_secs_f32();
+            let mut time = 0.;
+            while time < 2. * SWEEP_SEC + ring::TAP_FLASH_SEC {
+                let pixels = animator.frame(&sample(), time);
+                time += interval;
                 swept |= pixels[0] != pixels[COUNT / 2];
                 let white = pixels == [WHITE; COUNT];
                 if white && !was_white {
@@ -392,16 +409,24 @@ mod tests {
         let mut animator = LightAnimator::default();
         report(ButtonEvent::Pressed);
         assert_eq!(animator.frame(&sample(), 0.), [WHITE; COUNT]);
-        for (time, gap) in [(0.29, 0.39), (0.49, 0.59), (0.69, 0.79)] {
+        let countdown = crate::config::button::HOLD.as_secs_f32();
+        let period = ring::HOLD_PULSE_PERIOD_SEC;
+        let mut time = ring::HOLD_PULSE_DELAY_SEC + period / 4.;
+        assert!(time < countdown);
+        while time < countdown {
             assert_eq!(animator.frame(&sample(), time), [WHITE; COUNT]);
-            assert_ne!(animator.frame(&sample(), gap), [WHITE; COUNT]);
+            let gap = time + period / 2.;
+            if gap < countdown {
+                assert_ne!(animator.frame(&sample(), gap), [WHITE; COUNT]);
+            }
+            time += period;
         }
         report(ButtonEvent::Hold(1));
-        assert_eq!(animator.frame(&sample(), 0.89)[0], AMBER);
+        assert_eq!(animator.frame(&sample(), countdown)[0], AMBER);
         report(ButtonEvent::Released);
         report(ButtonEvent::Hold(0));
         assert_eq!(
-            animator.frame(&sample(), 1.09),
+            animator.frame(&sample(), countdown + period),
             [shade(BANDMATE_COLOR, ring::BANDMATE_READY); COUNT]
         );
     }
@@ -410,14 +435,14 @@ mod tests {
     fn leader_color_and_battery_coexist_but_errors_and_holds_take_priority() {
         let (feed, sample) = crate::status::StatusFeed::monitor();
         let mut animator = LightAnimator {
-            battery: BatteryStatus::from_level(10, false),
+            battery: BatteryStatus::from_level(LOW_BATTERY_PERCENT, false),
             ..Default::default()
         };
         feed.connected();
         feed.leadership(true);
         animator.frame(&sample(), 0.);
         assert_eq!(
-            animator.frame(&sample(), SWEEP_SEC / 4.)[6],
+            animator.frame(&sample(), SWEEP_SEC / 4.)[COUNT / 4],
             CONDUCTOR_COLOR
         );
         for i in 1..=3 {
@@ -429,19 +454,22 @@ mod tests {
             }
             let frame = animator.frame(&sample(), i as f32);
             assert!(
-                frame[..12]
+                frame[..COUNT / 2]
                     .iter()
                     .all(|&[r, g, b]| r == 255 && g > 200 && b == 0)
             );
-            let [r, g, b] = frame[12];
+            let [r, g, b] = frame[COUNT / 2];
             assert!(g > b && b > r);
-            assert!(frame[12..].iter().all(|p| p == &frame[12]));
+            assert!(frame[COUNT / 2..].iter().all(|p| p == &frame[COUNT / 2]));
         }
         feed.audio_error();
         let error = animator.frame(&sample(), 4.);
         assert!(error.iter().all(|p| p == &error[0]));
         feed.button_feedback()(crate::input::ButtonEvent::Claim(50));
-        assert_eq!(animator.frame(&sample(), 4.1)[..12], [CONDUCTOR_COLOR; 12]);
+        assert_eq!(
+            animator.frame(&sample(), 4.1)[..COUNT / 2],
+            [CONDUCTOR_COLOR; COUNT / 2]
+        );
     }
     #[test]
     fn sweep_ready_rest_sound_hold_and_error_are_distinct() {

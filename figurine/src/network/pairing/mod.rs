@@ -26,13 +26,19 @@ impl WifiCredentials {
             || ssid.len() > MAX_SSID_BYTES
             || ssid.contains(['\n', '\r', '\0'])
         {
-            return Err(Error::other("Provide a 1–32 byte SSID"));
+            return Err(Error::other(format!(
+                "Provide a 1–{MAX_SSID_BYTES} byte SSID"
+            )));
         }
         if !PASSPHRASE_LENGTH.contains(&password.len())
             || password.trim() != password
             || !password.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
         {
-            return Err(Error::other("Expected an 8–63 character ASCII passphrase"));
+            return Err(Error::other(format!(
+                "Expected an {}–{} character ASCII passphrase",
+                PASSPHRASE_LENGTH.start(),
+                PASSPHRASE_LENGTH.end()
+            )));
         }
         Ok(Self {
             ssid,

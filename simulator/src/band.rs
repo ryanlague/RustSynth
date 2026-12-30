@@ -173,7 +173,11 @@ impl Band {
     }
 
     pub fn catalog() -> Result<Value> {
-        Ok(json!({"characters": characters::names()?, "songs": songs::names()?}))
+        Ok(json!({
+            "characters": characters::names()?,
+            "songs": songs::names()?,
+            "lowBatteryPercent": figurine::status::ring::LOW_BATTERY_PERCENT,
+        }))
     }
 
     fn command(&mut self, action: Action) -> Result<()> {

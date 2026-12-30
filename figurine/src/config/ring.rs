@@ -28,6 +28,12 @@ pub const WHITE: Color = [255; 3];
 pub const CHARGING_COLOR: Color = [6, 255, 48];
 /// Green added to full red from 1% up to the low battery threshold.
 pub const LOW_BATTERY_GREEN: [u8; 10] = [0, 1, 2, 4, 8, 23, 52, 96, 154, 225];
+/// Last percentage shown on the low battery meter.
+pub const LOW_BATTERY_PERCENT: u8 = LOW_BATTERY_GREEN.len() as u8;
+/// Seconds for one full charging pulse.
+pub const CHARGE_PERIOD_SEC: f32 = 2.0;
+/// Brightness swing around the midpoint of a charging pulse.
+pub const CHARGE_AMPLITUDE: f32 = 0.42;
 
 /// Ready conductor brightness, from 0 to 1.
 pub const CONDUCTOR_READY: f32 = 0.38;
@@ -44,13 +50,29 @@ pub const ERROR_LINGER_SEC: f32 = 1.0;
 /// Clockwise search speed in pixels per second.
 pub const SEARCH_SPEED: f32 = 16.0;
 
+/// Trail length in pixels for discovery and song changes.
+pub const SWEEP_TRAIL: f32 = 8.0;
+/// Trail length in pixels when taking over as conductor.
+pub const LEADERSHIP_TRAIL: f32 = 7.0;
+/// Angular frequency of the error pulse in radians per second.
+pub const ERROR_RATE: f32 = 10.0;
+/// Brightness swing around the midpoint of an error pulse.
+pub const ERROR_AMPLITUDE: f32 = 0.4;
+/// Background brightness of the unfilled countdown pixels.
+pub const COUNTDOWN_BACKGROUND: f32 = 0.06;
+
 /// Duration of a single or final tap flash.
 pub const TAP_FLASH_SEC: f32 = 0.165;
 /// Shorter flash when another tap is queued.
 pub const REPEAT_FLASH_SEC: f32 = 0.065;
-/// Dark interval separating consecutive tap flashes.
+/// Minimum pause between consecutive tap flashes.
 pub const FLASH_GAP_SEC: f32 = 0.06;
 /// Delay before white pulses begin on a held button.
 pub const HOLD_PULSE_DELAY_SEC: f32 = 0.25;
 /// Time per white pulse before the countdown.
 pub const HOLD_PULSE_PERIOD_SEC: f32 = 0.20;
+
+// Invalid timing would stall animations or spin the reporting thread.
+const _: () = assert!(!FRAME_INTERVAL.is_zero() && SHUTDOWN_FRAMES > 0);
+const _: () = assert!(HOLD_PULSE_PERIOD_SEC > 0. && CHARGE_PERIOD_SEC > 0.);
+const _: () = assert!(COUNT >= 2 && LOW_BATTERY_PERCENT > 0 && LOW_BATTERY_PERCENT < 100);

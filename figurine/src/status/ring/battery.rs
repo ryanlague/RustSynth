@@ -1,8 +1,8 @@
 //! Battery indicators shared by physical and simulated rings.
 use super::{COUNT, Frame, shade};
-
-use crate::config::ring::{CHARGING_COLOR, LOW_BATTERY_GREEN};
-const LOW_BATTERY_PERCENT: u8 = LOW_BATTERY_GREEN.len() as u8;
+use crate::config::ring::{
+    CHARGE_AMPLITUDE, CHARGE_PERIOD_SEC, CHARGING_COLOR, LOW_BATTERY_GREEN, LOW_BATTERY_PERCENT,
+};
 
 #[derive(Clone, Copy, Default)]
 pub enum BatteryStatus {
@@ -36,7 +36,7 @@ impl BatteryStatus {
                 let right = &mut frame[..COUNT / 2];
                 let level = percent.min(LOW_BATTERY_PERCENT);
                 let lit = right.len() * usize::from(level) / usize::from(LOW_BATTERY_PERCENT);
-                let start = right.len() - lit;
+                let start = right.len() - lit.max(1);
 
                 let green = LOW_BATTERY_GREEN[usize::from(level - 1)];
                 right[start..].fill([255, green, 0]);
@@ -45,7 +45,8 @@ impl BatteryStatus {
             Self::Charging { percent } => {
                 // Show a heartbeat even at zero. Reserve the last LED for a full charge.
                 let lit = (COUNT * usize::from(percent) / 100).max(1);
-                let pulse = 0.58 - 0.42 * (seconds * std::f32::consts::PI).cos();
+                let phase = seconds * (std::f32::consts::TAU / CHARGE_PERIOD_SEC);
+                let pulse = (1. - CHARGE_AMPLITUDE) - CHARGE_AMPLITUDE * phase.cos();
                 frame[..lit].fill(shade(CHARGING_COLOR, pulse));
             }
         }
@@ -59,18 +60,19 @@ mod tests {
 
     #[test]
     fn low_battery_meter_drains_down_the_right_side() {
-        for (percent, start, green) in [
-            (11, 12, 0),
-            (10, 0, 225),
-            (9, 2, 154),
-            (5, 6, 8),
-            (1, 11, 0),
-            (0, 12, 0),
+        let half = COUNT / 2;
+        for (percent, lit, green) in [
+            (11, 0, 0),
+            (10, half, 225),
+            (9, half * 9 / 10, 154),
+            (5, half / 2, 8),
+            (1, (half / 10).max(1), 0),
+            (0, 0, 0),
         ] {
             let mut frame = [BANDMATE_COLOR; COUNT];
             BatteryStatus::from_level(percent, false).indicate(&mut frame, 0.);
             let mut expected = [BANDMATE_COLOR; COUNT];
-            expected[start..12].fill([255, green, 0]);
+            expected[half - lit..half].fill([255, green, 0]);
             assert_eq!(frame, expected, "at {percent}%");
         }
     }
@@ -108,7 +110,14 @@ mod tests {
 
     #[test]
     fn charging_arc_tracks_charge_and_preserves_the_remaining_pixels() {
-        for (percent, lit) in [(0, 1), (25, 6), (50, 12), (75, 18), (99, 23), (100, 24)] {
+        for (percent, lit) in [
+            (0, 1),
+            (25, COUNT / 4),
+            (50, COUNT / 2),
+            (75, COUNT * 3 / 4),
+            (99, COUNT * 99 / 100),
+            (100, COUNT),
+        ] {
             let meter = BatteryStatus::from_level(percent, true);
             let mut frame = [BANDMATE_COLOR; COUNT];
             meter.indicate(&mut frame, 0.);
@@ -116,7 +125,7 @@ mod tests {
             assert!(dim[1] > dim[2]);
             assert!(frame[..lit].iter().all(|&p| p == dim));
             assert!(frame[lit..].iter().all(|&p| p == BANDMATE_COLOR));
-            meter.indicate(&mut frame, 1.);
+            meter.indicate(&mut frame, CHARGE_PERIOD_SEC / 2.);
             assert_eq!(frame[0] == dim, percent == 100);
         }
     }

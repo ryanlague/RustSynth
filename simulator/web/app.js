@@ -297,6 +297,7 @@ async function readJson(path) {
 
 async function loadCatalog() {
   const catalog = await readJson('/catalog');
+  $('lowBattery').dataset.charge = catalog.lowBatteryPercent;
   $('song').replaceChildren(...catalog.songs.map((name) => new Option(title(name), name)));
   $('characters').replaceChildren(
     ...catalog.characters.map((character) => {
