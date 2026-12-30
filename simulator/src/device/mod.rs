@@ -72,11 +72,8 @@ impl SessionObserver for Panel {
     }
 }
 
-struct Ring(Arc<Panel>, Arc<Mutex<[u8; 3]>>);
+struct Ring(Arc<Panel>);
 impl LightRing for Ring {
-    fn conductor_color(&self) -> [u8; 3] {
-        *self.1.lock().unwrap()
-    }
     fn battery_status(&self) -> BatteryStatus {
         *self.0.battery.lock().unwrap()
     }
@@ -131,7 +128,6 @@ impl Device {
         song: String,
         silent: bool,
         offline: bool,
-        conductor_color: Arc<Mutex<[u8; 3]>>,
     ) -> io::Result<Self> {
         let panel = Arc::new(Panel {
             silent,
@@ -159,10 +155,7 @@ impl Device {
                         panel: shared.clone(),
                     }),
                 )
-                .with_reporter(LightRingReporter::new(Ring(
-                    shared.clone(),
-                    conductor_color,
-                )))
+                .with_reporter(LightRingReporter::new(Ring(shared.clone())))
                 .with_observer(shared.clone())
                 .with_audio(Arc::new(move || audio::open(shared.clone())));
                 tx.send(device.exit_callback())

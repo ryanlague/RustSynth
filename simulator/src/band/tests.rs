@@ -161,7 +161,10 @@ fn hot_join_battery_audio_failure_and_removal() {
     assert!(tracks(&b) < initial);
     b.handle(Action::Battery { id: 2, percent: 10 }).unwrap();
     wait(&mut b, |b| {
-        b.slots[1].device.as_ref().unwrap().snapshot().pixels[12] == [255, 96, 0]
+        let pixels = b.slots[1].device.as_ref().unwrap().snapshot().pixels;
+        let (right, left) = pixels.split_at(pixels.len() / 2);
+        right.iter().all(|&[r, g, b]| r == 255 && g > 200 && b == 0)
+            && left.iter().all(|&[r, g, b]| b > g && g > r)
     });
     b.handle(Action::Audio {
         id: 2,
@@ -519,12 +522,12 @@ fn check_interrupted_change(schedule: impl FnOnce(Controller)) {
     controller.play().unwrap();
     wait(&mut b, all_playing);
     schedule(controller.at(controller::Schedule::LoopBoundary));
-    wait(&mut b, |b| b.host_snapshot().pending);
+    wait(&mut b, |b| b.host_snapshot().1.pending);
     let start = Instant::now();
     b.handle(Action::Power { id: 2, on: false }).unwrap();
     wait(&mut b, |b| {
         b.leader == Some(1)
-            && !b.host_snapshot().pending
+            && !b.host_snapshot().1.pending
             && b.state()["devices"][0]["playback"] == "Ready"
     });
     assert!(start.elapsed() < Duration::from_secs(4));
@@ -537,17 +540,13 @@ fn check_interrupted_change(schedule: impl FnOnce(Controller)) {
 }
 
 #[test]
-fn color_preview_follows_leadership_without_interrupting_playback() {
+fn ring_colors_follow_leadership_without_interrupting_playback() {
     let mut b = start();
-    let default_color = figurine::status::ring::CONDUCTOR_COLOR;
-    assert_eq!(b.state()["conductorColor"], json!(default_color));
-    let pink = [255, 0, 100];
-    b.handle(Action::ConductorColor { rgb: pink }).unwrap();
     b.add_bandmate("Wren".parse().unwrap(), true).unwrap();
     wait(&mut b, settled);
     b.handle(Action::Play).unwrap();
     wait(&mut b, all_playing);
-    let pink_ring = |b: &Band, i: usize| {
+    let role_color = |b: &Band, i: usize, leader: bool| {
         b.slots[i]
             .device
             .as_ref()
@@ -555,26 +554,22 @@ fn color_preview_follows_leadership_without_interrupting_playback() {
             .snapshot()
             .pixels
             .iter()
-            .all(|&[r, g, b]| r > b && b > 0 && g == 0)
+            .all(|&[r, g, b]| {
+                if leader {
+                    g > b && b > r
+                } else {
+                    b > g && g > r
+                }
+            })
     };
-    wait(&mut b, |b| pink_ring(b, 0));
-    assert!(!pink_ring(&b, 1));
+    wait(&mut b, |b| {
+        role_color(b, 0, true) && role_color(b, 1, false)
+    });
     Controller::new(b.air.current().unwrap().1)
         .transfer_leadership(2)
         .unwrap();
-    wait(&mut b, |b| pink_ring(b, 1) && !pink_ring(b, 0));
-    assert!(all_playing(&b));
-    b.handle(Action::ConductorColor { rgb: default_color })
-        .unwrap();
     wait(&mut b, |b| {
-        b.slots[1]
-            .device
-            .as_ref()
-            .unwrap()
-            .snapshot()
-            .pixels
-            .iter()
-            .all(|&[r, g, b]| r > g && g > b)
+        role_color(b, 1, true) && role_color(b, 0, false)
     });
     assert!(all_playing(&b));
 }
@@ -613,20 +608,26 @@ fn charging_replaces_low_battery_warning_without_stopping_playback() {
     b.handle(Action::Charging { id: 1, on: true }).unwrap();
     wait(&mut b, |b| {
         let pixels = b.slots[0].device.as_ref().unwrap().snapshot().pixels;
-        pixels[0][1] > pixels[0][0] && pixels[12][0] > pixels[12][1] && pixels[12] == pixels[18]
+        // The charging arc is greener than the mint conductor ring.
+        let [_, green, blue] = pixels[0];
+        let [r, g, b] = pixels[12];
+        blue < green / 2 && g > b && b > r && pixels[12] == pixels[18]
     });
     assert!(all_playing(&b));
     b.handle(Action::ResetFaults).unwrap();
     assert_eq!(b.state()["devices"][0]["charging"], true);
     assert_eq!(b.state()["devices"][0]["lowBattery"], false);
     b.handle(Action::Pause).unwrap();
-    wait(&mut b, |b| b.state()["devices"][0]["playback"] == "Held");
+    wait(&mut b, |b| {
+        settled(b) && b.state()["devices"][0]["playback"] == "Held"
+    });
     assert_eq!(b.state()["devices"][0]["charging"], true);
     b.handle(Action::Play).unwrap();
     wait(&mut b, all_playing);
     b.handle(Action::Charging { id: 1, on: false }).unwrap();
     wait(&mut b, |b| {
-        b.slots[0].device.as_ref().unwrap().snapshot().pixels[12] == [255, 96, 0]
+        let pixel = b.slots[0].device.as_ref().unwrap().snapshot().pixels[11];
+        matches!(pixel, [255, _, 0])
     });
     assert!(all_playing(&b));
 }
@@ -639,7 +640,8 @@ fn playback_drain_only_powers_down_the_selected_bandmate() {
     b.handle(Action::Drain { id: 2, on: true }).unwrap();
     b.handle(Action::Play).unwrap();
     wait(&mut b, all_playing);
-    b.handle(Action::Battery { id: 2, percent: 16 }).unwrap();
+    b.handle(Action::Battery { id: 2, percent: 11 }).unwrap();
+    assert_eq!(b.state()["devices"][1]["lowBattery"], false);
     let now = Instant::now();
     for slot in &mut b.slots {
         slot.tick_battery(now + Duration::from_secs(1));
@@ -647,9 +649,9 @@ fn playback_drain_only_powers_down_the_selected_bandmate() {
     let devices = &b.state()["devices"];
     assert_eq!(devices[0]["battery"], 100);
     assert_eq!(devices[0]["drain"], false);
-    assert_eq!(devices[1]["battery"], 15);
+    assert_eq!(devices[1]["battery"], 10);
     assert_eq!(devices[1]["lowBattery"], true);
-    b.slots[1].tick_battery(now + Duration::from_secs(16));
+    b.slots[1].tick_battery(now + Duration::from_secs(11));
     wait(&mut b, |b| b.slots[1].device.is_none());
     let devices = &b.state()["devices"];
     assert_eq!(devices[1]["state"], "Off");

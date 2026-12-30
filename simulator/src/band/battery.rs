@@ -24,11 +24,7 @@ impl Default for Battery {
 
 impl Battery {
     pub fn status(&self) -> BatteryStatus {
-        match (self.charging, self.percent) {
-            (true, percent) => BatteryStatus::Charging { percent },
-            (false, 0..=15) => BatteryStatus::Low,
-            _ => BatteryStatus::Normal,
-        }
+        BatteryStatus::from_level(self.percent, self.charging)
     }
 
     pub fn set_charging(&mut self, on: bool) {

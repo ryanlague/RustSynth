@@ -9,7 +9,6 @@ use figurine::{input::Edge, status::ConnectionState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    sync::{Arc, Mutex},
     thread::{self, JoinHandle},
     time::Instant,
 };
@@ -34,7 +33,6 @@ pub enum Action {
     Play,
     Pause,
     Stop,
-    ConductorColor { rgb: [u8; 3] },
     ResetFaults,
 }
 
@@ -48,7 +46,6 @@ pub struct Band {
     next: u64,
     air: Airspace,
     leader: Option<u64>,
-    conductor_color: Arc<Mutex<[u8; 3]>>,
     song: String,
     silent: bool,
     started: Instant,
@@ -66,7 +63,6 @@ impl Band {
             next: 2,
             air: Airspace::default(),
             leader: None,
-            conductor_color: Arc::new(Mutex::new(figurine::status::ring::CONDUCTOR_COLOR)),
             song,
             silent,
             started: Instant::now(),
@@ -116,7 +112,6 @@ impl Band {
                     self.song.clone(),
                     self.silent,
                     offline,
-                    self.conductor_color.clone(),
                 ) {
                     Ok(device) => {
                         slot.device = Some(device);
@@ -140,7 +135,7 @@ impl Band {
                 self.record(format!("#{id} · Conductor"));
             }
         }
-        let snapshot = self.host_snapshot();
+        let (_, snapshot) = self.host_snapshot();
         let playback = snapshot.status.map(|s| s.playback);
         if self.playback != playback {
             self.playback = playback;
@@ -154,36 +149,31 @@ impl Band {
         }
     }
 
-    fn host_snapshot(&self) -> crate::device::Snapshot {
-        self.air
-            .current()
-            .and_then(|(id, _)| {
-                self.slots
-                    .iter()
-                    .find(|s| s.id == id)?
-                    .device
-                    .as_ref()
-                    .map(Device::snapshot)
-            })
-            .unwrap_or_default()
-    }
-    pub fn state(&self) -> Value {
+    fn host_snapshot(&self) -> (Option<u64>, crate::device::Snapshot) {
         let host = self.air.current().map(|(id, _)| id);
-        let info = self.host_snapshot();
+        let snapshot = self
+            .slots
+            .iter()
+            .find(|slot| Some(slot.id) == host)
+            .and_then(|slot| slot.device.as_ref())
+            .map(Device::snapshot)
+            .unwrap_or_default();
+        (host, snapshot)
+    }
+
+    pub fn state(&self) -> Value {
+        let (host, info) = self.host_snapshot();
         let seconds = self.started.elapsed().as_secs_f32();
         json!({
-            "conductorColor": *self.conductor_color.lock().unwrap(),
             "song": self.song, "queued": info.queued,
             "pending": info.pending || self.command.is_some(),
             "silent": self.silent, "limit": LIMIT, "log": self.log,
-            "devices": self.slots.iter().map(|s|s.view(host == Some(s.id), seconds)).collect::<Vec<_>>()
+            "devices": self.slots.iter().map(|s| s.view(host == Some(s.id), seconds)).collect::<Vec<_>>()
         })
     }
 
-    pub fn catalog(&self) -> Result<Value> {
-        Ok(
-            json!({"defaultColor":figurine::status::ring::CONDUCTOR_COLOR,"characters":characters::names()?,"songs":songs::names()?}),
-        )
+    pub fn catalog() -> Result<Value> {
+        Ok(json!({"characters": characters::names()?, "songs": songs::names()?}))
     }
 
     fn command(&mut self, action: Action) -> Result<()> {
@@ -308,9 +298,6 @@ impl Band {
                     "#{id} · Charger {}",
                     if on { "connected" } else { "disconnected" }
                 ));
-            }
-            Action::ConductorColor { rgb } => {
-                *self.conductor_color.lock().unwrap() = rgb;
             }
             Action::ResetFaults => {
                 for slot in &mut self.slots {

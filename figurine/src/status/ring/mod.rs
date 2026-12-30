@@ -1,5 +1,8 @@
 //! The animation produces one RGB frame for either output.
 
+mod battery;
+pub use battery::BatteryStatus;
+
 #[cfg(any(target_os = "linux", test))]
 mod spi;
 use super::{ConnectionState, FigurineStatus, PlaybackState, StatusReporter};
@@ -11,7 +14,7 @@ use std::{
 pub const COUNT: usize = 24;
 type Color = [u8; 3];
 const AMBER: Color = [255, 96, 0];
-pub const CONDUCTOR_COLOR: Color = [255, 54, 2];
+pub const CONDUCTOR_COLOR: Color = [12, 240, 184];
 const BANDMATE_COLOR: Color = [8, 78, 255];
 const WHITE: Color = [255; 3];
 const SWEEP_SEC: f32 = crate::config::SKIP_SWEEP.as_secs_f32();
@@ -21,37 +24,7 @@ pub type Frame = [Color; COUNT];
 #[cfg(target_os = "linux")]
 const DARK: Frame = [[0; 3]; COUNT];
 
-#[derive(Clone, Copy, Default)]
-pub enum BatteryStatus {
-    #[default]
-    Normal,
-    Low,
-    Charging {
-        percent: u8,
-    },
-}
-
-impl BatteryStatus {
-    pub fn indicate(self, frame: &mut Frame, seconds: f32) {
-        const GREEN: Color = [6, 255, 48];
-        match self {
-            Self::Normal => {}
-            Self::Low => frame[11..14].fill(AMBER),
-            Self::Charging { percent: 100.. } => frame.fill(GREEN),
-            Self::Charging { percent } => {
-                // Show a heartbeat even at zero. Reserve the last LED for a full charge.
-                let lit = (COUNT * usize::from(percent) / 100).max(1);
-                let pulse = 0.58 - 0.42 * (seconds * std::f32::consts::PI).cos();
-                frame[..lit].fill(shade(GREEN, pulse));
-            }
-        }
-    }
-}
-
 pub trait LightRing: Send {
-    fn conductor_color(&self) -> Color {
-        CONDUCTOR_COLOR
-    }
     fn battery_status(&self) -> BatteryStatus {
         BatteryStatus::Normal
     }
@@ -93,7 +66,6 @@ impl<R: LightRing> StatusReporter for LightRingReporter<R> {
     }
 
     fn update(&mut self, status: &FigurineStatus) -> io::Result<()> {
-        self.animator.conductor_color = self.ring.conductor_color();
         self.animator.battery = self.ring.battery_status();
         let frame = self
             .animator
@@ -102,8 +74,8 @@ impl<R: LightRing> StatusReporter for LightRingReporter<R> {
     }
 }
 
+#[derive(Default)]
 struct LightAnimator {
-    conductor_color: Color,
     level: f32,
     battery: BatteryStatus,
     was_leader: bool,
@@ -112,22 +84,6 @@ struct LightAnimator {
     confirmation: Option<Confirmation>,
     pressed_at: Option<f32>,
     flashes: TapFlashes,
-}
-
-impl Default for LightAnimator {
-    fn default() -> Self {
-        Self {
-            conductor_color: CONDUCTOR_COLOR,
-            level: 0.,
-            battery: BatteryStatus::Normal,
-            was_leader: false,
-            transfer_start: None,
-            error_until: 0.,
-            confirmation: None,
-            pressed_at: None,
-            flashes: TapFlashes::default(),
-        }
-    }
 }
 
 /// Keep fast taps distinct without adding a separate confirmation pulse.
@@ -203,7 +159,7 @@ impl LightAnimator {
             self.confirmation = None;
             let lit = (COUNT * usize::from(status.hold_percent)).div_ceil(100);
             let color = if status.claiming {
-                self.conductor_color
+                CONDUCTOR_COLOR
             } else {
                 AMBER
             };
@@ -283,7 +239,7 @@ impl LightAnimator {
                 let head = (progress * COUNT as f32) as usize;
                 return std::array::from_fn(|i| {
                     let behind = (head + COUNT - i) % COUNT;
-                    shade(self.conductor_color, (1. - behind as f32 / 7.).max(0.))
+                    shade(CONDUCTOR_COLOR, (1. - behind as f32 / 7.).max(0.))
                 });
             }
             self.transfer_start = None;
@@ -308,7 +264,7 @@ impl LightAnimator {
             });
         }
         let color = if status.leader {
-            self.conductor_color
+            CONDUCTOR_COLOR
         } else {
             BANDMATE_COLOR
         };
@@ -332,21 +288,6 @@ impl LightAnimator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn charging_arc_tracks_charge_and_preserves_the_remaining_pixels() {
-        for (percent, lit) in [(0, 1), (25, 6), (50, 12), (75, 18), (99, 23), (100, 24)] {
-            let meter = BatteryStatus::Charging { percent };
-            let mut frame = [BANDMATE_COLOR; COUNT];
-            meter.indicate(&mut frame, 0.);
-            let dim = frame[0];
-            assert!(dim[1] > dim[2]);
-            assert!(frame[..lit].iter().all(|&p| p == dim));
-            assert!(frame[lit..].iter().all(|&p| p == BANDMATE_COLOR));
-            meter.indicate(&mut frame, 1.);
-            assert_eq!(frame[0] == dim, percent == 100);
-        }
-    }
-
     #[test]
     fn shutdown_fades_amber_to_black_before_releasing_the_ring() {
         struct Capture(std::sync::mpsc::Sender<Color>);
@@ -471,7 +412,7 @@ mod tests {
     fn leader_color_and_battery_coexist_but_errors_and_holds_take_priority() {
         let (feed, sample) = crate::status::StatusFeed::monitor();
         let mut animator = LightAnimator {
-            battery: BatteryStatus::Low,
+            battery: BatteryStatus::from_level(10, false),
             ..Default::default()
         };
         feed.connected();
@@ -489,14 +430,14 @@ mod tests {
                 feed.hold();
             }
             let frame = animator.frame(&sample(), i as f32);
-            assert!(frame[0][0] > frame[0][1] && frame[0][1] > frame[0][2]);
             assert!(
-                frame[..11]
+                frame[..12]
                     .iter()
-                    .chain(&frame[14..])
-                    .all(|p| p == &frame[0])
+                    .all(|&[r, g, b]| r == 255 && g > 200 && b == 0)
             );
-            assert_eq!(frame[11..14], [AMBER; 3]);
+            let [r, g, b] = frame[12];
+            assert!(g > b && b > r);
+            assert!(frame[12..].iter().all(|p| p == &frame[12]));
         }
         feed.audio_error();
         let error = animator.frame(&sample(), 4.);

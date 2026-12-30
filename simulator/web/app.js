@@ -94,6 +94,21 @@ function newCard(d) {
   $('cards').append(node);
   return { node, find, drawRing, cancel };
 }
+function cardStatus(d) {
+  if (d.hold) {
+    if (d.claiming) return ['Taking lead', 'leader'];
+    return [d.hold === 100 ? 'Powering off' : 'Release to cancel', 'warn'];
+  }
+  if (d.state === 'Off') return ['Off', 'off'];
+  if (d.state === 'Connecting' || d.state === 'Waiting') return [d.state, 'blue'];
+  if (d.state !== 'Connected') return [d.state, 'warn'];
+
+  const tone = d.leader ? 'leader' : 'blue';
+  if (d.playback === 'Held') return ['On hold', tone];
+  if (d.playback === 'Playing') return [d.amplitude > 0.001 ? 'Playing' : 'Resting', tone];
+  return ['Ready', tone];
+}
+
 function display(d) {
   if (!cards.has(d.id)) cards.set(d.id, newCard(d));
   const { node, find, drawRing, cancel } = cards.get(d.id);
@@ -103,44 +118,14 @@ function display(d) {
       ' · ' +
       String(d.id).padStart(2, '0'),
   );
-  find('name').firstElementChild.style.color = d.leader
-    ? 'color-mix(in srgb, var(--leader) 60%, white)'
-    : '';
+  node.classList.toggle('leader', d.leader);
   node.classList.toggle('selected', selected === d.id);
   const ready = d.state === 'Connected',
     playing = d.playback === 'Playing';
-  const status = ready
-    ? playing
-      ? d.amplitude > 0.001
-        ? 'Playing'
-        : 'Resting'
-      : d.playback === 'Held'
-        ? 'On hold'
-        : 'Ready'
-    : d.state;
-  setText(
-    find('pill'),
-    d.hold
-      ? d.claiming
-        ? 'Taking lead'
-        : d.hold === 100
-          ? 'Powering off'
-          : 'Release to cancel'
-      : status,
-  );
-  find('pill').dataset.tone = ready
-    ? playing
-      ? d.leader
-        ? 'leader'
-        : 'blue'
-      : d.playback === 'Held'
-        ? 'warn'
-        : 'blue'
-    : ['Connecting', 'Waiting'].includes(status)
-      ? 'blue'
-      : status === 'Off'
-        ? 'off'
-        : 'warn';
+  const [status, tone] = cardStatus(d);
+  const pill = find('pill');
+  setText(pill, status);
+  if (pill.dataset.tone !== tone) pill.dataset.tone = tone;
   const wake = d.state === 'Off' && d.battery > 0;
   const reconnect = d.state === 'Disconnected';
   const available = d.state !== 'Stopping' && (d.power || wake);
@@ -199,7 +184,6 @@ function draw(next) {
   const changed =
     !state || state.devices.map((d) => d.id).join() !== next.devices.map((d) => d.id).join();
   state = next;
-  if (!savingColor) showColor(displayHex(next.conductorColor));
   if (changed) {
     for (const [id, card] of cards)
       if (!state.devices.some((d) => d.id === id)) {
@@ -295,51 +279,10 @@ window.onpagehide = window.onblur = () => {
   batteryEdit = null;
   cards.forEach((c) => c.cancel());
 };
-const displayHex = (rgb) =>
-  '#' + rgb.map((v) => displayChannel(v).toString(16).padStart(2, '0')).join('');
-const picker = $('conductorColor');
-const swatches = document.querySelectorAll('.swatches button');
-let savingColor = false;
-function showColor(hex) {
-  if (picker.value !== hex) picker.value = hex;
-  if ($('hex').value === hex.toUpperCase()) return;
-  $('hex').value = hex.toUpperCase();
-  document.documentElement.style.setProperty('--leader', hex);
-  for (const button of swatches) button.setAttribute('aria-pressed', button.dataset.color === hex);
-}
-// Send the latest choice after each response so rapid drags cannot reorder updates.
-async function chooseColor(hex) {
-  showColor(hex);
-  if (savingColor) return;
-  savingColor = true;
-  try {
-    do {
-      hex = picker.value;
-      const rgb = hex
-        .slice(1)
-        .match(/../g)
-        .map((c) => Math.round(parseInt(c, 16) ** 2 / 255));
-      await post('conductor_color', { rgb });
-    } while (hex !== picker.value);
-  } catch (error) {
-    warn(error);
-  } finally {
-    savingColor = false;
-  }
-}
-picker.oninput = () => chooseColor(picker.value);
 async function load() {
   const response = await fetch('/catalog');
   if (!response.ok) throw new Error(await response.text());
   const catalog = await response.json();
-  const defaultColor = displayHex(catalog.defaultColor);
-  $('defaultColor').dataset.color = defaultColor;
-  $('resetColor').onclick = () => chooseColor(defaultColor);
-  for (const button of swatches) {
-    const color = button.dataset.color;
-    button.style.setProperty('--color', color);
-    button.onclick = () => chooseColor(color);
-  }
   $('song').replaceChildren(...catalog.songs.map((name) => new Option(title(name), name)));
   for (const character of catalog.characters) {
     const item = document.createElement('button');

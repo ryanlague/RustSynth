@@ -149,7 +149,7 @@ impl Slot {
             "power": self.power, "member": self.member, "online": self.online,
             "failed": self.failed, "battery": self.battery.percent,
             "charging": self.battery.charging, "drain": self.battery.drain,
-            "lowBattery": matches!(battery, BatteryStatus::Low),
+            "lowBattery": matches!(battery, BatteryStatus::Low { .. }),
             "leader":assigned && status.is_some_and(|s|s.leader),
             "host":host,
             "claiming":status.is_some_and(|s|s.claiming),

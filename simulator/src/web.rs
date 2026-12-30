@@ -18,7 +18,7 @@ pub fn serve(mut request: Request, origin: &str, band: &mut Band) {
         ),
         (Method::Get, "/style.css") => (200, "text/css", include_str!("../web/style.css").into()),
         (Method::Get, "/state") => (200, "application/json", band.state().to_string()),
-        (Method::Get, "/catalog") => match band.catalog() {
+        (Method::Get, "/catalog") => match Band::catalog() {
             Ok(v) => (200, "application/json", v.to_string()),
             Err(e) => (500, "text/plain", e),
         },

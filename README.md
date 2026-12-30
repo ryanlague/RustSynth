@@ -387,7 +387,7 @@ the network can issue commands. Keep the same song library on every device.
 `--song` chooses the initial song if this device starts the band (default
 `clockwork_march`). Joining players follow the band’s selection.
 
-The conductor’s whole ring glows tangerine. The network host stays put when
+The conductor’s whole ring glows mint. The network host stays put when
 leadership moves. Losing the conductor stops playback at beat zero and
 elects a replacement. Losing the network host also interrupts playback.
 Automatic players discover one another again and restore the last confirmed
@@ -504,7 +504,7 @@ GPIO switches and browser buttons share one Rust gesture handler.
 | Triple tap | Previous song |
 | Tap, then hold the second press for 2 s | Take the lead without changing the music |
 | Hold for 3 s | Shut down this figurine |
-| Release during a tangerine or amber countdown | Cancel the hold |
+| Release during a mint or amber countdown | Cancel the hold |
 
 Each press flashes the full ring white once. Releasing the
 button and confirming playback produce no additional flash.
@@ -514,8 +514,8 @@ During playback the old song continues until the sweep ends, when all
 players start the new song together at beat zero.
 Holding the button produces quick white pulses until the amber ring starts
 filling at 0.8 seconds. It fades to black at shutdown. Start a second press
-within 300 ms of a tap to fill tangerine instead. A successful transfer sweeps tangerine
-and turns the whole ring tangerine. It dims when paused and pulses during playback. A battery warning occupies the bottom.
+within 300 ms of a tap to fill mint instead. A successful transfer sweeps mint
+and turns the whole ring mint. It dims when paused and pulses during playback.
 Stop and rewind is available from the controller and simulator toolbar.
 On the Pi the gesture exits the figurine process. The board stays powered.
 Restart the program manually until a hardware power controller is available.
@@ -539,13 +539,13 @@ Use `--character` to choose the first figurine or `--silent` to render without s
   above. Space and Enter work too. Players supplied with `--bandmate` start on.
   The song picker switches at the earliest synchronized handoff. Button skips
   switch at the end of the sweep.
-- **Conductor color** previews a different ring color across the band. Reset returns to tangerine. The preview lasts until the simulator exits.
 - Watch the assigned parts, activity, beat, ring and audio meter. **Disconnect**
   keeps the player out until it rejoins. **Network loss** cuts the loopback connection
   and exercises automatic recovery. Test either on the network host to trigger a new election.
 - Choose **Test** on a card to mute its output with a stream fault, change
-  its battery level, force power loss, or remove a bandmate. A simulated low battery turns
-  three pixels amber at 15% or below. An empty battery powers down the device.
+  its battery level, force power loss, or remove a bandmate. At 10%, the right half
+  of the ring turns yellow. The meter drains from top to bottom, turning red by
+  5% and shrinking to one red LED at 1%. The left half shows playback until shutdown at 0%.
   **Charging** connects a simulated charger to the selected figurine. The battery
   gains 1% per second even while powered off. A pulsing green arc fills clockwise
   from twelve o’clock. The entire ring turns solid green at 100%.
@@ -574,9 +574,9 @@ without `--dev`. With `--dev`, Space in the terminal works too.
 | Ring | Meaning |
 | --- | --- |
 | Blue sweep | Connecting or reconnecting |
-| Steady tangerine or dim blue | Conductor or bandmate ready |
-| Pulsing tangerine or blue | Conductor or bandmate playing. The beat stays visible through rests and local audio makes the ring brighter. |
-| Dim tangerine or very dim blue | Conductor or bandmate paused |
+| Steady mint or dim blue | Conductor or bandmate ready |
+| Pulsing mint or blue | Conductor or bandmate playing. The beat stays visible through rests and local audio makes the ring brighter. |
+| Dim mint or very dim blue | Conductor or bandmate paused |
 | Red pulse | Audio stream error within the last second |
 
 `--status terminal` logs state changes at info level. The default
