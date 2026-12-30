@@ -2,6 +2,7 @@
 use std::time::Duration;
 
 pub type Color = [u8; 3];
+
 /// Number of pixels clockwise from twelve o'clock.
 pub const COUNT: usize = 24;
 /// Update interval for animation and shutdown.
@@ -21,13 +22,13 @@ pub const CONNECTING_COLOR: Color = [32, 140, 255];
 /// Connection error.
 pub const ERROR_COLOR: Color = [255, 16, 8];
 /// Power-off countdown and fade.
-pub const AMBER: Color = [255, 96, 0];
+pub const POWER_OFF_COLOR: Color = [255, 96, 0];
 /// Button flashes and song sweeps.
-pub const WHITE: Color = [255; 3];
+pub const FEEDBACK_COLOR: Color = [255; 3];
 /// Charging meter and full charge.
 pub const CHARGING_COLOR: Color = [6, 255, 48];
 /// Green added to full red from 1% up to the low battery threshold.
-pub const LOW_BATTERY_GREEN: [u8; 10] = [0, 1, 2, 4, 8, 23, 52, 96, 154, 225];
+pub const LOW_BATTERY_GREEN: &[u8] = &[0, 1, 2, 4, 8, 23, 52, 96, 154, 225];
 /// Last percentage shown on the low battery meter.
 pub const LOW_BATTERY_PERCENT: u8 = LOW_BATTERY_GREEN.len() as u8;
 /// Seconds for one full charging pulse.
@@ -54,8 +55,8 @@ pub const SEARCH_SPEED: f32 = 16.0;
 pub const SWEEP_TRAIL: f32 = 8.0;
 /// Trail length in pixels when taking over as conductor.
 pub const LEADERSHIP_TRAIL: f32 = 7.0;
-/// Angular frequency of the error pulse in radians per second.
-pub const ERROR_RATE: f32 = 10.0;
+/// Angular speed of the error pulse in radians per second.
+pub const ERROR_RADIANS_PER_SEC: f32 = 10.0;
 /// Brightness swing around the midpoint of an error pulse.
 pub const ERROR_AMPLITUDE: f32 = 0.4;
 /// Background brightness of the unfilled countdown pixels.
@@ -75,4 +76,4 @@ pub const HOLD_PULSE_PERIOD_SEC: f32 = 0.20;
 // Invalid timing would stall animations or spin the reporting thread.
 const _: () = assert!(!FRAME_INTERVAL.is_zero() && SHUTDOWN_FRAMES > 0);
 const _: () = assert!(HOLD_PULSE_PERIOD_SEC > 0. && CHARGE_PERIOD_SEC > 0.);
-const _: () = assert!(COUNT >= 2 && LOW_BATTERY_PERCENT > 0 && LOW_BATTERY_PERCENT < 100);
+const _: () = assert!(COUNT >= 2 && !LOW_BATTERY_GREEN.is_empty() && LOW_BATTERY_GREEN.len() < 100);

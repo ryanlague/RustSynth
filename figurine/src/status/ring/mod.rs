@@ -6,9 +6,10 @@ pub use battery::BatteryStatus;
 #[cfg(any(target_os = "linux", test))]
 mod spi;
 use super::{ConnectionState, FigurineStatus, PlaybackState, StatusReporter};
-use crate::config::ring::{self, AMBER, BANDMATE_COLOR, Color, WHITE};
+use crate::config::ring::{self, BANDMATE_COLOR, Color, FEEDBACK_COLOR, POWER_OFF_COLOR};
 pub use crate::config::ring::{CONDUCTOR_COLOR, COUNT, LOW_BATTERY_PERCENT};
 use std::{io, thread, time::Instant};
+
 const SWEEP_SEC: f32 = crate::config::SKIP_SWEEP.as_secs_f32();
 pub type Frame = [Color; COUNT];
 #[cfg(target_os = "linux")]
@@ -46,10 +47,9 @@ impl<R: LightRing> StatusReporter for LightRingReporter<R> {
     fn power_off(&mut self, status: &FigurineStatus) -> io::Result<()> {
         // Only this device's output worker waits for the fade.
         for step in (0..ring::SHUTDOWN_FRAMES).rev() {
-            self.ring.display(
-                &[shade(AMBER, step as f32 / ring::SHUTDOWN_FRAMES as f32); COUNT],
-                status,
-            )?;
+            let level = step as f32 / ring::SHUTDOWN_FRAMES as f32;
+            self.ring
+                .display(&[shade(POWER_OFF_COLOR, level); COUNT], status)?;
             if step > 0 {
                 thread::sleep(ring::FRAME_INTERVAL);
             }
@@ -87,7 +87,7 @@ struct TapFlashes {
 }
 
 impl TapFlashes {
-    fn white(&mut self, presses: u8, seconds: f32) -> bool {
+    fn flash(&mut self, presses: u8, seconds: f32) -> bool {
         self.pending = self.pending.saturating_add(presses).min(3);
         if let Some(start) = self.started {
             let duration = if self.pending > 0 {
@@ -112,6 +112,14 @@ impl TapFlashes {
 
 fn shade(rgb: Color, level: f32) -> Color {
     rgb.map(|v| (f32::from(v) * level).round() as u8)
+}
+
+/// Clockwise trail shared by discovery and leadership changes.
+fn clockwise_trail(head: usize, color: Color, length: f32) -> Frame {
+    std::array::from_fn(|i| {
+        let distance = (head + COUNT - i) % COUNT;
+        shade(color, (1. - distance as f32 / length).max(0.))
+    })
 }
 
 struct Confirmation {
@@ -140,7 +148,10 @@ impl Confirmation {
                 (COUNT - i) % COUNT
             };
             let behind = (head - pixel as f32).rem_euclid(COUNT as f32);
-            shade(WHITE, (1. - behind / ring::SWEEP_TRAIL).max(0.).powi(2))
+            shade(
+                FEEDBACK_COLOR,
+                (1. - behind / ring::SWEEP_TRAIL).max(0.).powi(2),
+            )
         }))
     }
 }
@@ -157,7 +168,7 @@ impl LightAnimator {
             let color = if status.claiming {
                 CONDUCTOR_COLOR
             } else {
-                AMBER
+                POWER_OFF_COLOR
             };
             return std::array::from_fn(|i| {
                 if i < lit {
@@ -182,8 +193,8 @@ impl LightAnimator {
         } else {
             self.pressed_at = None;
         }
-        if self.flashes.white(status.presses, seconds) {
-            return [WHITE; COUNT];
+        if self.flashes.flash(status.presses, seconds) {
+            return [FEEDBACK_COLOR; COUNT];
         }
         if let Some(start) = self.pressed_at {
             self.confirmation = None;
@@ -194,7 +205,7 @@ impl LightAnimator {
             if (elapsed - ring::HOLD_PULSE_DELAY_SEC) % ring::HOLD_PULSE_PERIOD_SEC
                 < ring::HOLD_PULSE_PERIOD_SEC / 2.
             {
-                return [WHITE; COUNT];
+                return [FEEDBACK_COLOR; COUNT];
             }
             return base;
         }
@@ -241,13 +252,7 @@ impl LightAnimator {
             let progress = (seconds - start) / SWEEP_SEC;
             if progress < 1. {
                 let head = (progress * COUNT as f32) as usize;
-                return std::array::from_fn(|i| {
-                    let behind = (head + COUNT - i) % COUNT;
-                    shade(
-                        CONDUCTOR_COLOR,
-                        (1. - behind as f32 / ring::LEADERSHIP_TRAIL).max(0.),
-                    )
-                });
+                return clockwise_trail(head, CONDUCTOR_COLOR, ring::LEADERSHIP_TRAIL);
             }
             self.transfer_start = None;
         }
@@ -260,20 +265,14 @@ impl LightAnimator {
             self.error_until = seconds + ring::ERROR_LINGER_SEC;
         }
         if seconds < self.error_until {
-            let pulse = (1. - ring::ERROR_AMPLITUDE)
-                + ring::ERROR_AMPLITUDE * (seconds * ring::ERROR_RATE).cos();
+            let phase = seconds * ring::ERROR_RADIANS_PER_SEC;
+            let pulse = (1. - ring::ERROR_AMPLITUDE) + ring::ERROR_AMPLITUDE * phase.cos();
             return [shade(ring::ERROR_COLOR, pulse); COUNT];
         }
         if status.connection == ConnectionState::Connecting {
             self.level = 0.;
             let head = (seconds * ring::SEARCH_SPEED) as usize % COUNT;
-            return std::array::from_fn(|i| {
-                let distance = (head + COUNT - i) % COUNT;
-                shade(
-                    ring::CONNECTING_COLOR,
-                    (1. - distance as f32 / ring::SWEEP_TRAIL).max(0.),
-                )
-            });
+            return clockwise_trail(head, ring::CONNECTING_COLOR, ring::SWEEP_TRAIL);
         }
         let color = if status.leader {
             CONDUCTOR_COLOR
@@ -332,9 +331,9 @@ mod tests {
             let start = 0.;
             for quarter in 0..4 {
                 let frame = animator.frame(&sample(), start + quarter as f32 * SWEEP_SEC / 4.);
-                assert_ne!(frame, [WHITE; COUNT]);
+                assert_ne!(frame, [FEEDBACK_COLOR; COUNT]);
                 let brightest = (0..COUNT).max_by_key(|&i| frame[i][0]).unwrap();
-                let clockwise = quarter * COUNT / 4;
+                let clockwise = (quarter as f32 * COUNT as f32 / 4.).round() as usize;
                 assert_eq!(
                     brightest,
                     if taps == 2 {
@@ -381,7 +380,7 @@ mod tests {
                 report(ButtonEvent::AcceptedTaps(taps));
             }
             let mut flashes = 0;
-            let mut was_white = false;
+            let mut was_flashing = false;
             let mut swept = false;
             let interval = ring::FRAME_INTERVAL.as_secs_f32();
             let mut time = 0.;
@@ -389,11 +388,11 @@ mod tests {
                 let pixels = animator.frame(&sample(), time);
                 time += interval;
                 swept |= pixels[0] != pixels[COUNT / 2];
-                let white = pixels == [WHITE; COUNT];
-                if white && !was_white {
+                let flashing = pixels == [FEEDBACK_COLOR; COUNT];
+                if flashing && !was_flashing {
                     flashes += 1;
                 }
-                was_white = white;
+                was_flashing = flashing;
             }
             assert_eq!(flashes, taps);
             assert_eq!(swept, taps > 1);
@@ -408,21 +407,21 @@ mod tests {
         feed.connected();
         let mut animator = LightAnimator::default();
         report(ButtonEvent::Pressed);
-        assert_eq!(animator.frame(&sample(), 0.), [WHITE; COUNT]);
+        assert_eq!(animator.frame(&sample(), 0.), [FEEDBACK_COLOR; COUNT]);
         let countdown = crate::config::button::HOLD.as_secs_f32();
         let period = ring::HOLD_PULSE_PERIOD_SEC;
         let mut time = ring::HOLD_PULSE_DELAY_SEC + period / 4.;
         assert!(time < countdown);
         while time < countdown {
-            assert_eq!(animator.frame(&sample(), time), [WHITE; COUNT]);
+            assert_eq!(animator.frame(&sample(), time), [FEEDBACK_COLOR; COUNT]);
             let gap = time + period / 2.;
             if gap < countdown {
-                assert_ne!(animator.frame(&sample(), gap), [WHITE; COUNT]);
+                assert_ne!(animator.frame(&sample(), gap), [FEEDBACK_COLOR; COUNT]);
             }
             time += period;
         }
         report(ButtonEvent::Hold(1));
-        assert_eq!(animator.frame(&sample(), countdown)[0], AMBER);
+        assert_eq!(animator.frame(&sample(), countdown)[0], POWER_OFF_COLOR);
         report(ButtonEvent::Released);
         report(ButtonEvent::Hold(0));
         assert_eq!(
@@ -453,14 +452,11 @@ mod tests {
                 feed.hold();
             }
             let frame = animator.frame(&sample(), i as f32);
-            assert!(
-                frame[..COUNT / 2]
-                    .iter()
-                    .all(|&[r, g, b]| r == 255 && g > 200 && b == 0)
-            );
-            let [r, g, b] = frame[COUNT / 2];
+            let (meter, playback) = frame.split_at(COUNT / 2);
+            assert!(meter.iter().all(|&[r, g, b]| r == 255 && g > 200 && b == 0));
+            let [r, g, b] = playback[0];
             assert!(g > b && b > r);
-            assert!(frame[COUNT / 2..].iter().all(|p| p == &frame[COUNT / 2]));
+            assert!(playback.iter().all(|&pixel| pixel == playback[0]));
         }
         feed.audio_error();
         let error = animator.frame(&sample(), 4.);

@@ -26,6 +26,7 @@ pub const MAX_PENDING_REQUESTS: usize = 16;
 
 /// Use the shortest round trip from this many clock samples.
 pub const CLOCK_PROBES: usize = 8;
+const _: () = assert!(CLOCK_PROBES > 0, "Clock sync needs at least one sample");
 /// Minimum lead time before a synchronized change, in microseconds.
 pub const SCHEDULE_LEAD_US: u64 = 500_000;
 /// Time for one revolution of the song skip indicator.

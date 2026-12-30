@@ -60,17 +60,18 @@ mod tests {
 
     #[test]
     fn low_battery_meter_drains_down_the_right_side() {
-        let half = COUNT / 2;
-        for (percent, lit, green) in [
-            (11, 0, 0),
-            (10, half, 225),
-            (9, half * 9 / 10, 154),
-            (5, half / 2, 8),
-            (1, (half / 10).max(1), 0),
-            (0, 0, 0),
-        ] {
+        for percent in 0..=LOW_BATTERY_PERCENT + 1 {
             let mut frame = [BANDMATE_COLOR; COUNT];
             BatteryStatus::from_level(percent, false).indicate(&mut frame, 0.);
+            if percent == 0 || percent > LOW_BATTERY_PERCENT {
+                assert_eq!(frame, [BANDMATE_COLOR; COUNT]);
+                continue;
+            }
+
+            let half = COUNT / 2;
+            let fraction = f32::from(percent) / f32::from(LOW_BATTERY_PERCENT);
+            let lit = (half as f32 * fraction).floor().max(1.) as usize;
+            let green = LOW_BATTERY_GREEN[usize::from(percent - 1)];
             let mut expected = [BANDMATE_COLOR; COUNT];
             expected[half - lit..half].fill([255, green, 0]);
             assert_eq!(frame, expected, "at {percent}%");
@@ -100,6 +101,9 @@ mod tests {
             let [red, green, blue] = frame[COUNT / 2 - 1];
             assert_eq!((red, blue), (255, 0));
             assert!(green < previous);
+            if percent == LOW_BATTERY_PERCENT {
+                assert!(green > 200);
+            }
             if percent <= 5 {
                 assert!(green <= 10);
             }
