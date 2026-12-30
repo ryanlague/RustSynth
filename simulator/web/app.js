@@ -81,7 +81,8 @@ function select(id, scroll = false) {
 }
 function newCard(d) {
   const node = $('card').content.firstElementChild.cloneNode(true);
-  const find = (cls) => node.querySelector('.' + cls);
+  const parts = {};
+  const find = (cls) => (parts[cls] ??= node.querySelector('.' + cls));
   const { id } = d;
   const button = find('bird');
   button.innerHTML = bird(d.character);
@@ -91,8 +92,7 @@ function newCard(d) {
   node.onclick = (event) => select(id, event.target === find('test'));
   const cancel = bindButton(button, (edge) => post('button', { id, edge }), warn);
   const drawRing = bindRing(find('ring'), 10);
-  $('cards').append(node);
-  return { node, find, drawRing, cancel };
+  return { node, find, drawRing, cancel, character: d.character };
 }
 function cardStatus(d) {
   if (d.hold) {
@@ -109,8 +109,29 @@ function cardStatus(d) {
   return ['Ready', tone];
 }
 
+function syncCards(devices) {
+  // After a restart, an existing ID can refer to a different character.
+  const matches = (d) => cards.get(d.id)?.character === d.character;
+  if (cards.size === devices.length && devices.every(matches)) return;
+
+  for (const [id, card] of cards) {
+    if (devices.some((d) => d.id === id && d.character === card.character)) continue;
+    card.cancel();
+    card.node.remove();
+    cards.delete(id);
+  }
+  let anchor = $('invite');
+  for (const d of devices) {
+    if (!cards.has(d.id)) cards.set(d.id, newCard(d));
+    const { node } = cards.get(d.id);
+    if (anchor.nextElementSibling !== node) anchor.after(node);
+    anchor = node;
+  }
+  $('target').replaceChildren(...devices.map((d) => new Option(label(d), d.id)));
+  if (!cards.has(selected)) select(devices[0].id);
+}
+
 function display(d) {
-  if (!cards.has(d.id)) cards.set(d.id, newCard(d));
   const { node, find, drawRing, cancel } = cards.get(d.id);
   setText(
     find('name').firstElementChild,
@@ -181,19 +202,8 @@ function tools() {
   $('remove').hidden = state.devices.length === 1;
 }
 function draw(next) {
-  const changed =
-    !state || state.devices.map((d) => d.id).join() !== next.devices.map((d) => d.id).join();
   state = next;
-  if (changed) {
-    for (const [id, card] of cards)
-      if (!state.devices.some((d) => d.id === id)) {
-        card.cancel();
-        card.node.remove();
-        cards.delete(id);
-      }
-    $('target').replaceChildren(...state.devices.map((d) => new Option(label(d), d.id)));
-    if (!target()) select(state.devices[0].id);
-  }
+  syncCards(state.devices);
   const host = state.devices.find((d) => d.host) || { state: 'Waiting' },
     playing = host.playback === 'Playing';
   const ok = ['Connected', 'Audio error'].includes(host.state);
@@ -279,32 +289,39 @@ window.onpagehide = window.onblur = () => {
   batteryEdit = null;
   cards.forEach((c) => c.cancel());
 };
-async function load() {
-  const response = await fetch('/catalog');
+async function readJson(path) {
+  const response = await fetch(path, { signal: AbortSignal.timeout(2500) });
   if (!response.ok) throw new Error(await response.text());
-  const catalog = await response.json();
+  return response.json();
+}
+
+async function loadCatalog() {
+  const catalog = await readJson('/catalog');
   $('song').replaceChildren(...catalog.songs.map((name) => new Option(title(name), name)));
-  for (const character of catalog.characters) {
-    const item = document.createElement('button');
-    item.innerHTML = bird(character);
-    item.append(character);
-    item.onclick = () => {
-      $('chooser').close();
-      act('add', { character });
-    };
-    $('characters').append(item);
-  }
+  $('characters').replaceChildren(
+    ...catalog.characters.map((character) => {
+      const item = document.createElement('button');
+      item.innerHTML = bird(character);
+      item.append(character);
+      item.onclick = () => {
+        $('chooser').close();
+        act('add', { character });
+      };
+      return item;
+    }),
+  );
 }
 async function poll() {
   try {
-    const response = await fetch('/state', { signal: AbortSignal.timeout(2500) });
-    draw(await response.json());
+    if (!alive) await loadCatalog();
+    draw(await readJson('/state'));
     alive = true;
   } catch (error) {
     if (alive) {
       cards.forEach((c) => c.cancel());
       warn(error);
     }
+    batteryEdit = null;
     alive = false;
     $('connection').textContent = 'Disconnected';
     $('connection').dataset.tone = 'warn';
@@ -312,4 +329,5 @@ async function poll() {
   document.querySelector('main').inert = !alive;
   setTimeout(poll, alive ? 40 : 1000);
 }
-load().then(poll).catch(warn);
+document.querySelector('main').inert = true;
+poll();
