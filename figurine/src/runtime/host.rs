@@ -1,6 +1,6 @@
 //! Run the conductor and its local player on separate threads.
 use super::{Figurine, Result};
-use crate::{conductor::Conductor, player::PlayerSession};
+use crate::{conductor::Conductor, config::DEFAULT_TEMPO_PERCENT, player::PlayerSession};
 use std::thread;
 
 impl Figurine {
@@ -13,9 +13,7 @@ impl Figurine {
             return Ok(());
         }
         let endpoint = self.connector.listen_for_connections()?;
-        self.serve(endpoint, song, crate::config::DEFAULT_TEMPO_PERCENT, || {
-            true
-        })
+        self.serve(endpoint, song, DEFAULT_TEMPO_PERCENT, || true)
     }
 
     pub(super) fn serve(
@@ -25,8 +23,8 @@ impl Figurine {
         tempo: u8,
         mut advertise: impl FnMut() -> bool,
     ) -> Result<()> {
-        let mut conductor = Conductor::new(endpoint.listener, song, self.network_provider.name())?;
-        conductor.restore_tempo(tempo);
+        let mut conductor =
+            Conductor::new(endpoint.listener, song, tempo, self.network_provider.name())?;
         conductor.observer = self.devices.observer.clone();
         self.controls
             .attach(protocol::LOCAL_PLAYER_ID, endpoint.controller);

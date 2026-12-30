@@ -47,7 +47,7 @@ fn rejects_positional_song_and_controller_commands() {
         .unwrap()
         .into_startup()
         .unwrap();
-    assert!(matches!(role, Role::Auto { .. }));
+    assert!(matches!(role, Role::Auto { song } if song == figurine::DEFAULT_SONG));
     for command in ["play", "pause", "stop", "change-song"] {
         assert!(Args::try_parse_from(["figurine", command]).is_err());
     }
@@ -64,7 +64,7 @@ fn hotspot_never_falls_back_to_the_existing_network() {
         let parsed = Args::try_parse_from(&args).unwrap();
         assert_eq!(
             parsed.network.address(parsed.address).unwrap(),
-            "192.168.50.1:9000".parse().unwrap()
+            SocketAddr::from((HOTSPOT_IP, DEFAULT_CONDUCTOR.port()))
         );
         #[cfg(not(target_os = "linux"))]
         assert!(
@@ -75,7 +75,8 @@ fn hotspot_never_falls_back_to_the_existing_network() {
                 .to_string()
                 .contains("requires Linux")
         );
-        args.extend(["--address", "127.0.0.1:9000"]);
+        let address = DEFAULT_CONDUCTOR.to_string();
+        args.extend(["--address", &address]);
         let error = Args::try_parse_from(args)
             .unwrap()
             .into_startup()
@@ -105,7 +106,7 @@ fn bandmate_can_join_a_remote_conductor() {
     assert!(matches!(
         role,
         Role::Bandmate {
-            schedule: Schedule::NextNote
+            schedule: Schedule::DEFAULT_MEMBERSHIP
         }
     ));
 }

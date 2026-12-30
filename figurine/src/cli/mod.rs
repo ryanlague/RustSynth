@@ -36,9 +36,9 @@ impl CliRole {
             Self::Conductor => Ok(Role::Conductor {
                 song: song.expect("--song is required for conductors"),
             }),
-            Self::Bandmate if song.is_some() => Err(Args::conflict(
-                "--song is only available with --role conductor",
-            )),
+            Self::Bandmate if song.is_some() => {
+                Err(Args::conflict("--song is unavailable with --role bandmate"))
+            }
             Self::Bandmate => Ok(Role::Bandmate {
                 schedule: schedule.unwrap_or(Schedule::DEFAULT_MEMBERSHIP),
             }),
@@ -136,21 +136,21 @@ impl StatusMode {
 #[command(about = "Run a figurine")]
 pub(crate) struct Args {
     /// Discover a band on a trusted LAN, or explicitly host or join.
-    #[arg(long, value_enum, default_value = "auto")]
+    #[arg(long, value_enum, default_value_t = CliRole::Auto)]
     role: CliRole,
 
     #[arg(long, help = format!("Figurine character. Choose from {}", Character::names()))]
     character: Character,
 
-    /// Saved song ID, such as hey_jude. Required for conductors only.
-    #[arg(long, required_if_eq("role", "conductor"))]
+    #[arg(long, required_if_eq("role", "conductor"),
+          help = format!("Saved song ID. Required for conductors, defaults to {} in auto mode.", figurine::DEFAULT_SONG))]
     song: Option<String>,
 
     #[arg(long, help = format!("Existing network listen or destination address (default {DEFAULT_CONDUCTOR})"))]
     address: Option<SocketAddr>,
 
     /// Use the current network or host/join the figurine Wi-Fi on Linux.
-    #[arg(long, value_enum, default_value = "existing")]
+    #[arg(long, value_enum, default_value_t = NetworkMode::Existing)]
     network: NetworkMode,
 
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..),
@@ -167,7 +167,7 @@ pub(crate) struct Args {
     #[arg(
         long,
         value_enum,
-        default_value = "remote",
+        default_value_t = InputMode::Remote,
         default_value_if("dev", ArgPredicate::IsPresent, "terminal"),
         conflicts_with = "dev"
     )]
@@ -178,7 +178,7 @@ pub(crate) struct Args {
     dev: bool,
 
     /// Report local status.
-    #[arg(long, value_enum, default_value = "off")]
+    #[arg(long, value_enum, default_value_t = StatusMode::Off)]
     status: StatusMode,
 
     /// Minimum log level: off, error, warn, info, debug, or trace.
@@ -209,7 +209,7 @@ impl Args {
                     "Automatic discovery uses the existing LAN. Use an explicit role for --address or --network hotspot",
                 ));
             }
-            SocketAddr::from(([0, 0, 0, 0], DEFAULT_CONDUCTOR.port()))
+            SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, DEFAULT_CONDUCTOR.port()))
         } else {
             self.network.address(self.address)?
         };

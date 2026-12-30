@@ -16,7 +16,7 @@ type Header = [u8; 6];
 const QUERY: &Header = b"BAND1?";
 const HOST: &Header = b"BAND1!";
 const HEADER_LEN: usize = QUERY.len();
-const PACKET_LEN: usize = HEADER_LEN + 16;
+const PACKET_LEN: usize = HEADER_LEN + size_of::<uuid::Bytes>();
 
 fn packet(kind: &Header, id: Uuid) -> [u8; PACKET_LEN] {
     let mut bytes = [0; PACKET_LEN];

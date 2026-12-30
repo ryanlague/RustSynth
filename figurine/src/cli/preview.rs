@@ -89,6 +89,7 @@ impl SimulatedRing {
         client.set_nonblocking(false)?;
         let deadline = Instant::now() + CLIENT_TIMEOUT;
         client.set_write_timeout(Some(CLIENT_TIMEOUT))?;
+        const HEADER_END: &[u8] = b"\r\n\r\n";
         let mut request = [0; MAX_HEADER_BYTES];
         let mut size = 0;
         let headers = loop {
@@ -104,7 +105,10 @@ impl SimulatedRing {
                 return Ok(());
             }
             size += n;
-            if let Some(end) = request[..size].windows(4).position(|w| w == b"\r\n\r\n") {
+            if let Some(end) = request[..size]
+                .windows(HEADER_END.len())
+                .position(|w| w == HEADER_END)
+            {
                 break &request[..end];
             }
         };

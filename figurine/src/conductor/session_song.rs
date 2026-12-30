@@ -5,6 +5,10 @@ use super::{
 };
 use engine::{assignment::AssignmentTrack, song::Song};
 use protocol::Schedule;
+use std::time::Duration;
+
+// Sampling the tempo map at this rate gives offsets in conductor microseconds.
+const CLOCK_RATE: u32 = Duration::from_secs(1).as_micros() as u32;
 
 pub(super) struct QueuedSong {
     pub song: SessionSong,
@@ -22,19 +26,21 @@ pub(super) struct SessionSong {
 
 impl SessionSong {
     pub(super) fn loop_length_us(&self) -> u64 {
-        self.tempo.length_samples(self.score.settings, 1_000_000) as u64
+        self.tempo.length_samples(self.score.settings, CLOCK_RATE) as u64
     }
 
     pub(super) fn offset_us(&self, beat: f64) -> u64 {
         (self
             .tempo
-            .sample_at(beat, self.score.settings.bpm, 1_000_000) as u64)
+            .sample_at(beat, self.score.settings.bpm, CLOCK_RATE) as u64)
             .min(self.loop_length_us() - 1)
     }
 
     pub(super) fn beat_at(&self, offset_us: u64) -> f64 {
-        self.tempo
-            .beat_at(offset_us as f64 / 1_000_000.0, self.score.settings.bpm)
+        self.tempo.beat_at(
+            offset_us as f64 / f64::from(CLOCK_RATE),
+            self.score.settings.bpm,
+        )
     }
 
     pub(super) fn load(name: &str) -> Result<Self> {
@@ -61,7 +67,7 @@ impl Conductor {
         &mut self,
         name: &str,
         schedule: Schedule,
-        lead: std::time::Duration,
+        lead: Duration,
     ) -> Result<()> {
         if self.next_song.is_some() {
             return Err("A song change is already queued".into());

@@ -20,8 +20,16 @@ impl crate::network::Listener for NoListener {
     }
 }
 
+#[test]
+fn recovered_tempo_is_announced_before_the_first_handoff() {
+    let tempo = 85;
+    let conductor = Conductor::new(Box::new(NoListener), "hey_jude", tempo, "existing").unwrap();
+    assert_eq!(conductor.song.tempo.percent(), tempo);
+    assert_eq!(conductor.announcement.state.tempo.value(), tempo);
+}
+
 fn playing() -> Conductor {
-    let mut conductor = Conductor::new(Box::new(NoListener), "hey_jude", "existing").unwrap();
+    let mut conductor = Conductor::for_test(Box::new(NoListener));
     conductor.playback = Playback::running(0, 0);
     conductor
 }
@@ -282,7 +290,7 @@ fn connect_players(
         .listen_for_connections()
         .unwrap();
     let address = endpoint.listener.to_string().parse().unwrap();
-    let mut conductor = Conductor::new(endpoint.listener, "hey_jude", "existing").unwrap();
+    let mut conductor = Conductor::for_test(endpoint.listener);
     let workers = (0..count)
         .map(|_| {
             thread::spawn(move || {

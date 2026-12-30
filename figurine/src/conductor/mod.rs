@@ -38,17 +38,21 @@ impl Conductor {
     pub(crate) fn new(
         listener: Box<dyn Listener>,
         song: &str,
+        tempo: u8,
         network: &'static str,
     ) -> Result<Self> {
+        let tempo = protocol::transport::TempoPercent::new(tempo)?;
+        let mut session = SessionSong::load(song)?;
+        session.tempo.set_percent(tempo.value());
         Ok(Self {
             listener,
             network,
 
             observer: None,
-            song: SessionSong::load(song)?,
+            song: session,
             next_song: None,
             epoch: Instant::now(),
-            announcement: leadership::Announcement::new(song)?,
+            announcement: leadership::Announcement::new(song, tempo),
             band: Band::default(),
             next_heartbeat: Instant::now(),
             scheduled_handoff: None,
@@ -56,9 +60,17 @@ impl Conductor {
         })
     }
 
-    pub(crate) fn restore_tempo(&mut self, tempo: u8) {
-        self.song.tempo.set_percent(tempo);
+    #[cfg(test)]
+    fn for_test(listener: Box<dyn Listener>) -> Self {
+        Self::new(
+            listener,
+            "hey_jude",
+            crate::config::DEFAULT_TEMPO_PERCENT,
+            "existing",
+        )
+        .unwrap()
     }
+
     pub(crate) fn host(
         mut self,
         local_player: ConductorStream,

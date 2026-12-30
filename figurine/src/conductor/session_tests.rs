@@ -1,5 +1,6 @@
 //! Exercise the real TCP controller, listener and conductor without an audio device.
 use super::*;
+use crate::config::DEFAULT_TEMPO_PERCENT;
 use crate::network::{FigurineConnector, Stream, TcpConnector};
 use protocol::Command;
 use std::time::Duration;
@@ -39,7 +40,7 @@ fn remote_controls_handle_duplicate_players_and_orderly_departure() {
     let endpoint = connector.listen_for_connections().unwrap();
     let address = endpoint.listener.to_string().parse().unwrap();
     let controller = endpoint.controller;
-    let conductor = Conductor::new(endpoint.listener, "hey_jude", "existing").unwrap();
+    let conductor = Conductor::for_test(endpoint.listener);
     let (client, local) = connector.connect_local_player().unwrap();
     let local_worker = thread::spawn(move || player(client, true));
     let remote = TcpConnector::new(address).connect_to_conductor().unwrap();
@@ -56,7 +57,7 @@ fn remote_controls_handle_duplicate_players_and_orderly_departure() {
         for field in [
             "hey_jude",
             "Stopped",
-            "100%",
+            &format!("{}%", DEFAULT_TEMPO_PERCENT),
             "existing",
             "Conductor",
             "Bandmate",
@@ -97,7 +98,7 @@ fn controller_reports_silent_player_after_shutdown_deadline() {
     let connector = TcpConnector::new("127.0.0.1:0".parse().unwrap());
     let endpoint = connector.listen_for_connections().unwrap();
     let controller = endpoint.controller;
-    let conductor = Conductor::new(endpoint.listener, "hey_jude", "existing").unwrap();
+    let conductor = Conductor::for_test(endpoint.listener);
     let (client, local) = connector.connect_local_player().unwrap();
     let worker = thread::spawn(move || player(client, false));
     let address = conductor.listener.to_string().parse().unwrap();

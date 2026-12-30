@@ -8,18 +8,16 @@ pub(super) struct Announcement {
 }
 
 impl Announcement {
-    pub fn new(song: &str) -> Result<Self> {
-        Ok(Self {
+    pub fn new(song: &str, tempo: protocol::transport::TempoPercent) -> Self {
+        Self {
             revision: 1,
             state: protocol::BandState {
                 leader: protocol::LOCAL_PLAYER_ID,
                 song: song.to_owned(),
-                tempo: protocol::transport::TempoPercent::new(
-                    crate::config::DEFAULT_TEMPO_PERCENT,
-                )?,
+                tempo,
                 stopped: true,
             },
-        })
+        }
     }
     pub fn invalidate(&mut self) {
         self.revision += 1;

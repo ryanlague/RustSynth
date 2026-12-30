@@ -26,10 +26,11 @@ fn host_uses_shared_subnet_and_restores_previous_connection() {
         let mut radio = state.lock().unwrap();
         assert_eq!(radio.active, "ours");
         let add = &radio.commands[1];
+        let subnet = format!("{HOTSPOT_IP}/{}", config::HOTSPOT_PREFIX);
         for pair in [
             ["wifi.mode", "ap"],
             ["ipv4.method", "shared"],
-            ["ipv4.addresses", "192.168.50.1/24"],
+            ["ipv4.addresses", &subnet],
         ] {
             assert!(add.windows(2).any(|w| w == pair));
         }
