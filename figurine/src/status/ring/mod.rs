@@ -27,6 +27,29 @@ pub fn neopixel() -> io::Result<Box<dyn StatusReporter>> {
     Ok(LightRingReporter::new(spi::NeoPixelRing::open()?))
 }
 
+/// Check channel order and pixel positions through the normal SPI brightness cap.
+#[cfg(target_os = "linux")]
+pub fn check_ring(stop: &std::sync::atomic::AtomicBool) -> io::Result<()> {
+    let mut ring = spi::NeoPixelRing::open()?;
+    for (name, color) in [
+        ("Red", [255, 0, 0]),
+        ("Green", [0, 255, 0]),
+        ("Blue", [0, 0, 255]),
+    ] {
+        println!("{name} · clockwise from pixel 1");
+        for pixel in 0..COUNT {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return ring.set_pixels(&DARK);
+            }
+            let mut frame = DARK;
+            frame[pixel] = color;
+            ring.set_pixels(&frame)?;
+            thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    ring.set_pixels(&DARK)
+}
+
 pub struct LightRingReporter<R> {
     ring: R,
     start: Instant,

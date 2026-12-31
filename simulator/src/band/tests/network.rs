@@ -12,6 +12,7 @@ fn independent_simulators_share_one_band_and_recover_after_host_loss() {
         true,
         host.network,
         true,
+        None,
     )
     .unwrap();
     wait(&mut guest, |b| settled(b) && b.song == "ode_to_joy");
@@ -174,6 +175,7 @@ fn simultaneous_boots_converge_and_private_bands_stay_separate() {
         true,
         Network::isolated().unwrap(),
         true,
+        None,
     )
     .unwrap();
     let mut second = Band::new(
@@ -182,6 +184,7 @@ fn simultaneous_boots_converge_and_private_bands_stay_separate() {
         true,
         Network::isolated().unwrap(),
         true,
+        None,
     )
     .unwrap();
     for band in [&mut first, &mut second] {

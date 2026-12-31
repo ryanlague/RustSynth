@@ -27,7 +27,19 @@ enum Command {
     Status,
     /// End playback and release the session network on all connected figurines.
     EndSession,
-    /// Make a connected player the conductor without interrupting the music.
+    /// Set master volume, or adjust a single player's relative level.
+    Volume {
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
+        percent: u8,
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..))]
+        id: Option<u8>,
+    },
+    /// Cap the band master volume.
+    VolumeLimit {
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
+        percent: u8,
+    },
+    /// Make a connected player the conductor.
     TransferLeadership {
         #[arg(long, value_parser = clap::value_parser!(u8).range(1..))]
         id: u8,
@@ -90,6 +102,12 @@ fn run() -> Result<()> {
             println!("All connected players acknowledged the end of the session.");
             return Ok(());
         }
+        Command::Volume { percent, id: None } => controller.volume(percent),
+        Command::Volume {
+            percent,
+            id: Some(id),
+        } => controller.player_volume(id, percent),
+        Command::VolumeLimit { percent } => controller.volume_limit(percent),
         Command::TransferLeadership { id } => controller.transfer_leadership(id),
         Command::RemovePlayer { id } => {
             controller.remove_player(id)?;

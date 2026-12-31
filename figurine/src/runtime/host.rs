@@ -30,6 +30,7 @@ impl Figurine {
             self.network_provider.name(),
             (!self.unrestricted).then_some(self.character),
         )?;
+        conductor.volume = self.devices.volume.levels().band;
         conductor.observer = self.devices.observer.clone();
         self.controls
             .attach(protocol::LOCAL_PLAYER_ID, endpoint.controller);
@@ -45,6 +46,7 @@ impl Figurine {
                     player_stream,
                     character,
                     protocol::Schedule::DEFAULT_MEMBERSHIP,
+                    devices.volume.levels().player,
                 )
                 .map_err(|e| e.to_string())?;
                 player

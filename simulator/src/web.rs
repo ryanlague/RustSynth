@@ -74,6 +74,7 @@ mod tests {
             true,
             crate::network::Network::isolated().unwrap(),
             true,
+            None,
         )
         .unwrap();
         let server = tiny_http::Server::http(("127.0.0.1", 0)).unwrap();

@@ -1,4 +1,5 @@
 //! Parse launch options and assemble the dependencies for one figurine.
+mod diagnostics;
 use clap::{CommandFactory, Parser, ValueEnum, builder::ArgPredicate, error::ErrorKind};
 use controller::{DEFAULT_CONDUCTOR, Schedule};
 use engine::character::Character;
@@ -175,6 +176,14 @@ pub(crate) struct Args {
     #[arg(long, value_enum, default_value_t = StatusMode::Off)]
     status: StatusMode,
 
+    /// Persistent settings for this device. Give simultaneous instances separate paths.
+    #[arg(long, default_value = figurine::volume::DEFAULT_VOLUME_FILE)]
+    volume_file: std::path::PathBuf,
+
+    /// Write device health to a new CSV file once per second.
+    #[arg(long)]
+    diagnostics_log: Option<std::path::PathBuf>,
+
     /// Minimum log level: off, error, warn, info, debug, or trace.
     #[arg(long, default_value_t = log::LevelFilter::Info)]
     pub(crate) log_level: log::LevelFilter,
@@ -216,7 +225,24 @@ impl Args {
         })?;
         let mut figurine =
             Figurine::new(self.character, network_provider, Box::new(connector), input)
-                .with_unrestricted(self.unrestricted);
+                .with_unrestricted(self.unrestricted)
+                .with_volume(
+                    figurine::volume::Volume::open(self.volume_file.clone()).map_err(|e| {
+                        Self::command().error(
+                            ErrorKind::Io,
+                            format!("Cannot read {}: {e}", self.volume_file.display()),
+                        )
+                    })?,
+                );
+        let reporter = match self.diagnostics_log {
+            Some(path) => Some(diagnostics::record(&path, reporter).map_err(|e| {
+                Self::command().error(
+                    ErrorKind::Io,
+                    format!("Cannot start diagnostics at {}: {e}", path.display()),
+                )
+            })?),
+            None => reporter,
+        };
         if let Some(reporter) = reporter {
             figurine = figurine.with_reporter(reporter);
         }

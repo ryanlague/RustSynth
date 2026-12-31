@@ -24,6 +24,7 @@ pub(crate) struct Conductor {
     network: &'static str,
 
     pub(crate) observer: Option<std::sync::Arc<dyn crate::status::SessionObserver>>,
+    pub(crate) volume: protocol::volume::BandVolume,
     announcement: leadership::Announcement,
     transfer: Option<leadership::Transfer>,
     band: Band,
@@ -54,6 +55,7 @@ impl Conductor {
             network,
 
             observer: None,
+            volume: Default::default(),
             song: session,
             next_song: None,
             epoch: Instant::now(),

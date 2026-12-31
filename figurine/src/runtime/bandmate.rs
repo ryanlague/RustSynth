@@ -85,7 +85,12 @@ impl Figurine {
             return Ok(());
         }
         self.check_recovery_window(*recovering_since)?;
-        let player = PlayerSession::join(connection.stream, self.character, schedule)?;
+        let player = PlayerSession::join(
+            connection.stream,
+            self.character,
+            schedule,
+            self.devices.volume.levels().player,
+        )?;
         let name = player.name;
         self.controls.attach(player.id, connection.controller);
         // A handshake followed by a truncated song is still a failed attempt.

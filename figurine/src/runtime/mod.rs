@@ -61,6 +61,11 @@ impl Figurine {
         self
     }
 
+    pub fn with_volume(mut self, volume: crate::volume::Volume) -> Self {
+        self.devices.volume = volume;
+        self
+    }
+
     pub fn with_audio(mut self, open: crate::output::OpenOutput) -> Self {
         self.devices.audio = open;
         self

@@ -135,6 +135,7 @@ impl Device {
         silent: bool,
         unrestricted: bool,
         offline: bool,
+        volume: figurine::volume::Volume,
     ) -> io::Result<Self> {
         let panel = Arc::new(Panel {
             silent,
@@ -162,6 +163,7 @@ impl Device {
                     }),
                 )
                 .with_unrestricted(unrestricted)
+                .with_volume(volume)
                 .with_reporter(LightRingReporter::new(Ring(shared.clone())))
                 .with_observer(shared.clone())
                 .with_audio(Arc::new(move || audio::open(shared.clone())));

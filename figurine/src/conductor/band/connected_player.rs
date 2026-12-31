@@ -28,6 +28,7 @@ pub(in crate::conductor) enum Membership {
 
 pub(in crate::conductor) struct ConnectedPlayer {
     pub id: u8,
+    pub level: protocol::volume::Level,
     pub name: CharacterName,
     pub membership: Membership,
     pub leave_requested: bool,
@@ -46,6 +47,7 @@ impl ConnectedPlayer {
         mut stream: ConductorStream,
         id: u8,
         wire_id: u8,
+        level: protocol::volume::Level,
         schedule: protocol::Schedule,
         used_names: impl Iterator<Item = CharacterName>,
     ) -> io::Result<Self> {
@@ -56,6 +58,7 @@ impl ConnectedPlayer {
         Ok(Self {
             id,
             name,
+            level,
             schedule_preference: schedule,
             membership: Membership::Waiting,
             leave_requested: false,
@@ -226,9 +229,26 @@ impl ConnectedPlayer {
         self.stream.peer_ip()
     }
 
+    // Unacknowledged messages can be sent while waiting for a reply. Keep
+    // that exchange's original deadline, even if a slider changes repeatedly.
+    fn begin_notification(&mut self) {
+        if !self.heartbeat_pending && self.assignment != AssignmentState::AwaitingReply {
+            self.stream.set_deadline(Instant::now() + CONTROL_TIMEOUT);
+        }
+    }
+
+    pub fn send_volume(&mut self, band: protocol::volume::BandVolume) -> io::Result<()> {
+        self.begin_notification();
+        Command::Volume(protocol::volume::Levels {
+            band,
+            player: self.level,
+        })
+        .write(&mut self.stream)
+    }
+
     pub fn announce(&mut self, revision: u64, state: &protocol::BandState) -> io::Result<()> {
         if self.announced != revision {
-            self.stream.set_deadline(Instant::now() + CONTROL_TIMEOUT);
+            self.begin_notification();
             state.write(&mut self.stream)?;
             self.announced = revision;
         }
@@ -269,6 +289,46 @@ mod tests {
     use crate::network::{FigurineConnector, TcpConnector};
 
     #[test]
+    fn volume_does_not_reset_an_outstanding_reply_timeout() {
+        struct Stream(std::io::Sink);
+        impl std::io::Read for Stream {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                unreachable!()
+            }
+        }
+        impl std::io::Write for Stream {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.0.write(buf)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        impl crate::network::ConductorIo for Stream {
+            fn set_deadline(&mut self, _: Instant) {
+                panic!("unexpected deadline change")
+            }
+            fn has_reply(&mut self, _: usize) -> io::Result<bool> {
+                Ok(false)
+            }
+        }
+        let mut player = ConnectedPlayer::welcome(
+            Box::new(Stream(io::sink())),
+            2,
+            2,
+            Default::default(),
+            protocol::Schedule::NextNote,
+            std::iter::empty(),
+        )
+        .unwrap();
+        player.heartbeat_pending = true;
+        player.send_volume(Default::default()).unwrap();
+        player.heartbeat_pending = false;
+        player.assignment = AssignmentState::AwaitingReply;
+        player.send_volume(Default::default()).unwrap();
+    }
+
+    #[test]
     fn final_ack_follows_an_outstanding_clock_or_assignment_reply() {
         let connector = TcpConnector::new("127.0.0.1:0".parse().unwrap());
         for clock in [true, false] {
@@ -277,6 +337,7 @@ mod tests {
                 server,
                 2,
                 2,
+                Default::default(),
                 protocol::Schedule::NextNote,
                 std::iter::empty(),
             )

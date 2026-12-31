@@ -79,6 +79,40 @@ function select(id, scroll = false) {
   if (scroll && innerWidth <= 970)
     document.querySelector('.tools').scrollIntoView({ behavior: 'smooth' });
 }
+// Keep polling from overwriting a drag. Commit once on release to avoid repeated flash writes.
+function bindVolume(slider, action, params = {}) {
+  const output = slider.nextElementSibling;
+  let editing = false, keyboard = false, changed = false;
+  function commit() {
+    keyboard = editing = false;
+    if (!changed) return;
+    changed = false;
+    act(action, { ...params, percent: +slider.value });
+  }
+  slider.onkeydown = (event) => {
+    keyboard = /^(Arrow(Left|Right|Up|Down)|Home|End|Page(Up|Down))$/.test(event.key);
+  };
+  slider.oninput = () => {
+    editing = true;
+    setText(output, slider.value + '%');
+  };
+  slider.onchange = () => {
+    changed = true;
+    if (!keyboard) commit();
+  };
+  slider.onkeyup = slider.onblur = commit;
+  slider.onpointerup = slider.onpointercancel = () => { editing = false; };
+  return (value, connected) => {
+    slider.disabled = !connected;
+    if (!connected) keyboard = editing = changed = false;
+    if (editing) return;
+    slider.value = value ?? 0;
+    setText(output, value == null ? '—' : value + '%');
+  };
+}
+const masterVolume = bindVolume($('masterVolume'), 'master_volume');
+const volumeLimit = bindVolume($('volumeLimit'), 'volume_limit');
+
 function newCard(d) {
   const node = $('card').content.firstElementChild.cloneNode(true);
   const parts = {};
@@ -92,7 +126,10 @@ function newCard(d) {
   node.onclick = (event) => select(id, event.target === find('test'));
   const cancel = bindButton(button, (edge) => post('button', { id, edge }), warn);
   const drawRing = bindRing(find('ring'), 10);
-  return { node, find, drawRing, cancel, character: d.character };
+  const slider = find('playerVolume');
+  slider.setAttribute('aria-label', label(d) + ' volume');
+  const volume = bindVolume(slider, 'player_volume', { id });
+  return { node, find, drawRing, cancel, volume, character: d.character };
 }
 function cardStatus(d) {
   if (d.hold) {
@@ -132,7 +169,7 @@ function syncCards(devices) {
 }
 
 function display(d) {
-  const { node, find, drawRing, cancel } = cards.get(d.id);
+  const { node, find, drawRing, cancel, volume } = cards.get(d.id);
   setText(
     find('name').firstElementChild,
     (d.leader ? 'Conductor' : d.power ? 'Bandmate' : 'Figurine') +
@@ -143,6 +180,7 @@ function display(d) {
   node.classList.toggle('selected', selected === d.id);
   const ready = d.state === 'Connected',
     playing = d.playback === 'Playing';
+  volume(d.volume, ready || d.state === 'Audio error');
   const [status, tone] = cardStatus(d);
   const pill = find('pill');
   setText(pill, status);
@@ -228,6 +266,11 @@ function draw(next) {
   state = next;
   syncCards(state.devices);
   const player = transportPlayer();
+  masterVolume(state.masterVolume, !!player);
+  volumeLimit(state.volumeLimit, !!player);
+  const effective = Math.min(state.masterVolume, state.volumeLimit);
+  setText($('effectiveVolume'), !player ? 'Waiting for band' :
+    effective === 0 ? 'Band muted' : 'Band output · ' + effective + '%');
   const playing = player?.playback === 'Playing';
   const connection = $('connection');
   setText(connection, state.network);
@@ -240,7 +283,7 @@ function draw(next) {
   setText($('count'), state.devices.length + ' / ' + state.limit);
   $('invite').hidden = state.devices.length !== 1;
   $('add').disabled = state.devices.length >= state.limit;
-  $('play').disabled = $('stop').disabled = $('song').disabled = !player || state.pending;
+  $('play').disabled = $('stop').disabled = $('song').disabled = !player || state.pending || state.busy;
   const action = playing ? 'Pause' : 'Play';
   if ($('play').textContent.trim() !== action)
     $('play').innerHTML = icon(action.toLowerCase()) + action;

@@ -33,6 +33,8 @@ pub enum PlaybackState {
 pub struct FigurineStatus {
     pub connection: ConnectionState,
     pub playback: PlaybackState,
+    /// Total stream errors since this runtime started, including bursts between frames.
+    pub audio_errors: u64,
     pub amplitude: f32,
     pub beat_position: f64,
     /// A newly accepted tap sequence, zero between commands.
@@ -93,6 +95,7 @@ impl StatusReporter for TerminalReporter {
 struct Signals {
     connected: AtomicBool,
     audio_error: AtomicBool,
+    audio_errors: AtomicU64,
     playing: AtomicBool,
     held: AtomicBool,
     peak: AtomicU32,
@@ -133,6 +136,7 @@ impl Signals {
             hold_percent: self.hold_percent.load(Relaxed),
             connection,
             playback,
+            audio_errors: self.audio_errors.load(Relaxed),
             amplitude: f32::from_bits(self.peak.swap(0, Relaxed)),
             beat_position: f64::from_bits(self.beat.load(Relaxed)),
         }
@@ -207,6 +211,7 @@ impl StatusFeed {
 
     pub fn audio_error(&self) {
         if let Some(s) = &self.0 {
+            s.audio_errors.fetch_add(1, Relaxed);
             s.audio_error.store(true, Relaxed);
         }
     }
@@ -312,7 +317,9 @@ mod tests {
         assert_eq!(snapshot.beat_position, 1.6);
         assert_eq!(sample().amplitude, 0.);
         feed.audio_error();
+        feed.audio_error();
         assert_eq!(sample().connection, ConnectionState::Error);
+        assert_eq!(sample().audio_errors, 2);
         assert_eq!(sample().connection, ConnectionState::Connected);
         feed.hold();
         feed.rendered(&[0.9], || 2.);

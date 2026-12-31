@@ -33,6 +33,44 @@ pub trait Button: Send {
     fn wait(&mut self, timeout: Duration) -> io::Result<Option<(Edge, Instant)>>;
 }
 
+impl Gestures {
+    fn process(&mut self, event: Option<(Edge, Instant)>) -> Option<Gesture> {
+        match event {
+            Some((_, time)) if time.elapsed() > STALE => {
+                *self = Self::default();
+                None
+            }
+            Some((edge, time)) => self.edge(edge, time),
+            None => self.tick(Instant::now()),
+        }
+    }
+}
+
+/// Exercise the real switch and recognizer without dispatching band commands.
+#[cfg(target_os = "linux")]
+pub fn check_button(stop: &AtomicBool) -> io::Result<()> {
+    let mut button = gpio::GpioButton::open()?;
+    let mut gestures = Gestures::default();
+    let mut presses = 0;
+    println!("Press the button. Ctrl-C ends the check.");
+    while !stop.load(Ordering::Relaxed) {
+        let event = button.wait(POLL)?;
+        if let Some((edge, _)) = event {
+            if edge == Edge::Down {
+                presses += 1;
+            }
+            println!("{edge:?} · {presses} presses");
+        }
+        if let Some(gesture) = gestures.process(event) {
+            println!("Recognized {gesture:?}");
+        }
+    }
+    if presses == 0 {
+        return Err(io::Error::other("No presses detected"));
+    }
+    Ok(())
+}
+
 type Events = mpsc::Receiver<(Edge, Instant)>;
 
 impl Button for Events {
@@ -132,12 +170,7 @@ fn listen(
     while !stop.load(Ordering::Relaxed) {
         let previous = gestures.is_down();
         let gesture = match button.wait(POLL) {
-            Ok(Some((_, time))) if time.elapsed() > STALE => {
-                gestures = Gestures::default();
-                None
-            }
-            Ok(Some((edge, time))) => gestures.edge(edge, time),
-            Ok(None) => gestures.tick(Instant::now()),
+            Ok(event) => gestures.process(event),
             Err(error) => {
                 if !stop.load(Ordering::Relaxed) {
                     log::warn!("Button input stopped: {error}");

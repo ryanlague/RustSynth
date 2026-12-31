@@ -1,10 +1,12 @@
 [package]
 name = "figurine"
+default-run = "figurine"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
 engine.workspace = true
+serde_json.workspace = true
 cpal.workspace = true
 clap.workspace = true
 log = { version = "0.4.35", default-features = false }

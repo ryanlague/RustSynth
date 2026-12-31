@@ -24,6 +24,7 @@ impl AudioPlayer {
     pub(super) fn new(
         instruments: InstrumentSet,
         status: StatusFeed,
+        volume: &crate::volume::Volume,
         output: Box<dyn AudioOutput>,
     ) -> Result<Self, Box<dyn Error>> {
         // A leadership loss may supersede one scheduled change with a stop.
@@ -35,8 +36,14 @@ impl AudioPlayer {
         if channels == 0 || sample_rate == 0 {
             return Err("Invalid audio output configuration".into());
         }
-        let mut renderer =
-            Renderer::new(channels, sample_rate, incoming, completed, status.clone());
+        let mut renderer = Renderer::new(
+            channels,
+            sample_rate,
+            incoming,
+            completed,
+            status.clone(),
+            volume.ramp(sample_rate),
+        );
         let stream = output.start(
             Box::new(move |output, start_ns| renderer.render(output, start_ns)),
             Arc::new(move || status.audio_error()),

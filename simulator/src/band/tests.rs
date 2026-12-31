@@ -5,6 +5,7 @@ use std::{thread::sleep, time::Duration};
 
 mod network;
 mod ownership;
+mod volume;
 
 fn start() -> Band {
     characters::install().unwrap();
@@ -15,6 +16,7 @@ fn start() -> Band {
         true,
         Network::isolated().unwrap(),
         true,
+        None,
     )
     .unwrap();
     wait(&mut band, |b| settled(b) && b.leader == Some(1));

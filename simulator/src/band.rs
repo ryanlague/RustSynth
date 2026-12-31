@@ -30,6 +30,9 @@ pub enum Action {
     Drain { id: u64, on: bool },
     Button { id: u64, edge: String },
     Song { name: String },
+    MasterVolume { percent: u8 },
+    VolumeLimit { percent: u8 },
+    PlayerVolume { id: u64, percent: u8 },
     Play,
     Pause,
     Stop,
@@ -43,6 +46,7 @@ use slot::Slot;
 pub struct Band {
     slots: Vec<Slot>,
     retiring: Vec<Device>,
+    volume_dir: Option<std::path::PathBuf>,
     next: u64,
     network: Network,
     leader: Option<u64>,
@@ -62,6 +66,7 @@ impl Band {
         silent: bool,
         network: Network,
         unrestricted: bool,
+        volume_dir: Option<std::path::PathBuf>,
     ) -> Result<Self> {
         if !unrestricted {
             characters::validate_ownership()?;
@@ -69,9 +74,10 @@ impl Band {
         }
         songs::get(&song)?;
         let mut band = Self {
-            slots: vec![Slot::new(1, character, true)],
+            slots: Vec::new(),
+            volume_dir,
             retiring: Vec::new(),
-            next: 2,
+            next: 1,
             network,
             leader: None,
             song,
@@ -82,7 +88,7 @@ impl Band {
             command: None,
             playback: None,
         };
-        band.record(format!("{character} · Searching for band"));
+        band.add_bandmate(character, true)?;
         band.tick();
         Ok(band)
     }
@@ -158,16 +164,16 @@ impl Band {
 
     // Prefer the host for queued changes. When a Pi hosts, any connected player
     // can report the confirmed song and forward commands through its own controls.
-    fn transport_device(&self) -> Option<(u64, &Device)> {
+    fn transport_device(&self) -> Option<(&Slot, &Device)> {
         let mut fallback = None;
         for slot in &self.slots {
             let Some(device) = slot.connected_device() else {
                 continue;
             };
             if device.is_host() {
-                return Some((slot.id, device));
+                return Some((slot, device));
             }
-            fallback.get_or_insert((slot.id, device));
+            fallback.get_or_insert((slot, device));
         }
         fallback
     }
@@ -182,18 +188,21 @@ impl Band {
 
     pub fn state(&self) -> Value {
         let transport = self.transport_device();
-        let transport_id = transport.map(|(id, _)| id);
+        let transport_id = transport.map(|(slot, _)| slot.id);
         let (queued, pending, owner) = transport
             .map(|(_, device)| device.handoff())
             .unwrap_or_default();
+        let volume = transport.map(|(slot, _)| slot.volume.levels().band);
         let seconds = self.started.elapsed().as_secs_f32();
         json!({
             "network": self.network.label(), "transportId": transport_id,
+            "masterVolume": volume.map(|v| v.master.percent()),
+            "volumeLimit": volume.map(|v| v.limit.percent()),
             "song": &self.song,
             "owner": owner.map(|c| c.to_string()),
             "ownedSongs": owner.map(Character::songs),
             "queued": queued,
-            "pending": pending || self.command.is_some(),
+            "pending": pending, "busy": self.command.is_some(),
             "silent": self.silent, "limit": MAX_BAND_MEMBERS, "log": self.log,
             "devices": self.slots.iter().map(|s| s.view(seconds)).collect::<Vec<_>>()
         })
@@ -208,12 +217,35 @@ impl Band {
     }
 
     fn command(&mut self, action: Action) -> Result<()> {
-        let controller = self.controller()?;
+        if self.command.is_some() {
+            return Err("Another command is in progress".into());
+        }
+        let controller = match action {
+            Action::PlayerVolume { percent, .. }
+            | Action::MasterVolume { percent }
+            | Action::VolumeLimit { percent } => {
+                controller::Level::new(percent).map_err(|e| e.to_string())?;
+                // Volume can change while a musical handoff is pending.
+                let device = if let Action::PlayerVolume { id, .. } = action {
+                    self.slot(id)?.connected_device()
+                } else {
+                    self.transport_device().map(|(_, device)| device)
+                };
+                device
+                    .ok_or("Waiting for a connected player")?
+                    .controller
+                    .clone()
+            }
+            _ => self.controller()?,
+        };
         self.command = Some(
             thread::Builder::new()
                 .name("transport".into())
                 .spawn(move || {
                     match action {
+                        Action::MasterVolume { percent } => controller.volume(percent),
+                        Action::VolumeLimit { percent } => controller.volume_limit(percent),
+                        Action::PlayerVolume { percent, .. } => controller.own_volume(percent),
                         Action::Song { name } => controller.change_song(&name),
                         Action::Play => controller.play(),
                         Action::Pause => controller.pause(),
@@ -235,8 +267,14 @@ impl Band {
         }
 
         let id = self.next;
+        let mut slot = Slot::new(id, character, power);
+        if let Some(dir) = &self.volume_dir {
+            let path = dir.join(format!("{id}-{}.json", character.wire_id()));
+            slot.volume = figurine::volume::Volume::open(path.clone())
+                .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        }
         self.next += 1;
-        self.slots.push(Slot::new(id, character, power));
+        self.slots.push(slot);
         self.record(format!("Added {character} · #{id}"));
         Ok(())
     }

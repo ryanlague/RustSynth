@@ -20,8 +20,13 @@ A phone acting only as a remote can implement just this section.
 | Remove bandmate | `DROP1\n` followed by a one-byte player ID (2–255) |
 | End session | `ENDS1\n` |
 | List library | `LIST1\n` followed by a category tag |
+| Volume | `VOLM1\n` followed by a target tag, player ID and percentage |
 | Playback | `PLAY1\n` followed by one tag below |
 | Change song | `SONG1\n`, one unsigned byte for the UTF-8 byte count, then the song ID |
+
+Volume takes effect immediately. Send `M` for master or `L` for limit with ID
+zero, or `P` with a connected player's nonzero ID. The ID and percentage
+(0–100) are each one unsigned byte.
 
 For a timing override, replace `PLAY1\n` with `PLAY2\n` or `SONG1\n` with
 `SONG2\n`. Insert one schedule byte immediately after the greeting, before
@@ -63,12 +68,12 @@ one band per trusted broadcast domain and does not authenticate members.
 
 ## Join as a player
 
-1. Send `HELOF\n` followed by the one-byte character ID and one schedule byte
-   for joining and leaving (default `N`). The current
+1. Send `HEL10\n` followed by the one-byte character ID, one schedule byte
+   for joining and leaving (default `N`) and the saved player volume (u8, 0–100). The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
    7 Oriole, 8 Thrush and 9 Linnet. Each file in `data/characters/` assigns a
    unique ID from 1 through 255. Keep the same character, sound and drum kit
-   libraries on every participant. The handshake sends only the ID.
+   libraries on every participant. The character is identified by ID alone.
 2. Read `WELCOME\n`, then a player ID and a character instance number, both
    nonzero u8 values. Player 1 is local to the network host. The musical conductor can change.
 3. Read the initial song. Every song is a u32 byte length followed by UTF-8 JSON.
@@ -78,6 +83,7 @@ one band per trusted broadcast domain and does not authenticate members.
 
 | Tag | Payload | Player response |
 | --- | --- | --- |
+| `V` | Master, limit and player volume (three u8 percentages) | Apply and retain for recovery, no reply |
 | `L` | u8 leader ID, u8 owner character ID (0 for unrestricted), u8 stopped flag (0 or 1), u8 tempo percentage, u16 UTF-8 length and song ID | Retain for recovery, no reply |
 | `R` | None | Acknowledge as for `E`. Automatic players rediscover the band |
 | `N` | Replacement song | `READY\n` after loading |

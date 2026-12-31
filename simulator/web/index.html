@@ -35,6 +35,17 @@
         <div class="readout"><span>Beat</span><b id="beat">—</b></div>
         <div class="readout"><span>Output</span><b id="output">—</b></div>
       </div>
+      <section class="band-volume panel" aria-label="Band volume">
+        <label class="level">Master
+          <input id="masterVolume" type="range" min="0" max="100" disabled />
+          <output for="masterVolume">—</output>
+        </label>
+        <label class="level">Limit
+          <input id="volumeLimit" type="range" min="0" max="100" disabled />
+          <output for="volumeLimit">—</output>
+        </label>
+        <span id="effectiveVolume" class="hint">Waiting for band</span>
+      </section>
       <div class="heading">
         <h1>Simulated figurines</h1>
         <span id="count" title="Physical players also count toward the band limit"></span>
@@ -145,6 +156,10 @@
         <div class="ring"><button class="bird"></button></div>
         <div class="line status"><span class="pill"></span><span class="charge right"></span></div>
         <div class="meter"><i></i></div>
+        <label class="level">Volume
+          <input class="playerVolume" type="range" min="0" max="100" disabled />
+          <output>—</output>
+        </label>
         <div class="tracks"></div>
         <div class="error"></div>
         <div class="line actions">

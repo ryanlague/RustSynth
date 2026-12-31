@@ -5,3 +5,4 @@
 *.json.bak
 *.json.tmp
 /.studio/
+/.figurine/

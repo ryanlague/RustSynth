@@ -82,6 +82,7 @@ mod tests {
                     protocol::handshake(&mut client, 2, Schedule::NextNote).unwrap();
                 assert_eq!(assigned, id);
                 protocol::receive_song(&mut client, 16).unwrap();
+                assert!(matches!(protocol::Command::read(&mut client).unwrap(),protocol::Command::Volume(levels) if levels==Default::default()));
                 let protocol::Command::AssignTracks(tracks) =
                     protocol::Command::read(&mut client).unwrap()
                 else {
@@ -91,13 +92,23 @@ mod tests {
                 (id, tracks)
             }));
             let mut server: crate::network::ConductorStream = Box::new(server);
-            let protocol::Request::Join(character, schedule) =
+            let protocol::Request::Join(character, schedule, level) =
                 protocol::Request::read(&mut server).unwrap()
             else {
                 panic!("expected join")
             };
-            band.welcome(server, character, schedule, &[], b"{}")
-                .unwrap();
+            band.welcome(
+                server,
+                character,
+                protocol::volume::Levels {
+                    player: level,
+                    ..Default::default()
+                },
+                schedule,
+                &[],
+                b"{}",
+            )
+            .unwrap();
             band.players.last_mut().unwrap().membership = Membership::Playing;
         }
 

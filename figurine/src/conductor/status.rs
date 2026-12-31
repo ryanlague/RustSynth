@@ -22,6 +22,13 @@ impl Conductor {
             self.network,
             self.listener
         );
+        writeln!(
+            text,
+            "Master volume: {}% (limit {}%)",
+            self.volume.master.percent(),
+            self.volume.limit.percent()
+        )
+        .unwrap();
         if let Some(owner) = self.owner() {
             writeln!(text, "Song owner: {owner}").unwrap();
         } else {
@@ -32,7 +39,7 @@ impl Conductor {
         }
         writeln!(
             text,
-            "\n{:<3} {:<18} {:<10} {:<16} State",
+            "\n{:<3} {:<18} {:<10} {:<16} Volume  State",
             "ID", "Player", "Role", "Address"
         )
         .unwrap();
@@ -60,9 +67,10 @@ impl Conductor {
             };
             writeln!(
                 text,
-                "{:<3} {:<18} {role:<10} {address:<16} {state}",
+                "{:<3} {:<18} {role:<10} {address:<16} {:>3}%    {state}",
                 player.id,
-                player.name.to_string()
+                player.name.to_string(),
+                player.level.percent()
             )
             .unwrap();
         }

@@ -7,7 +7,8 @@ pub enum Request {
     Status,
     EndSession,
     RemovePlayer(u8),
-    Join(u8, Schedule),
+    Join(u8, Schedule, crate::volume::Level),
+    Volume(crate::volume::Change),
     List(catalog::Category),
     Song(String, Schedule),
     Transport(transport::Action, Schedule),
@@ -28,7 +29,10 @@ impl Request {
                 reader.read_exact(&mut id)?;
                 Ok(Self::RemovePlayer(id[0]))
             }
-            HELLO => receive_hello(reader).map(|(id, schedule)| Self::Join(id, schedule)),
+            crate::volume::GREETING => crate::volume::Change::read(reader).map(Self::Volume),
+            HELLO => {
+                receive_hello(reader).map(|(id, schedule, level)| Self::Join(id, schedule, level))
+            }
             catalog::GREETING => catalog::Category::read(reader).map(Self::List),
             song_change::GREETING | song_change::SCHEDULED_GREETING => {
                 song_change::read_request(reader, &greeting)

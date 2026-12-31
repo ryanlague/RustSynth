@@ -1,5 +1,5 @@
 //! One request per connection. The conductor owns playback state.
-pub use protocol::{Schedule, catalog::Category};
+pub use protocol::{Schedule, catalog::Category, volume::Level};
 use protocol::{
     song_change,
     transport::{Action, TempoPercent},
@@ -110,13 +110,37 @@ impl Controller {
         self.send(Action::TransferLeadership(id))
     }
 
-    pub fn claim_leadership(&self) -> Result<()> {
-        let (id, controller) = self
+    fn local_player(&self) -> Result<(u8, Controller)> {
+        Ok(self
             .local
             .as_ref()
             .ok_or("Missing local player")?
-            .target()?;
+            .target()?)
+    }
+
+    pub fn claim_leadership(&self) -> Result<()> {
+        let (id, controller) = self.local_player()?;
         controller.transfer_leadership(id)
+    }
+
+    pub fn volume(&self, percent: u8) -> Result<()> {
+        protocol::volume::Change::Master(Level::new(percent)?).request(&mut (self.connect)()?)
+    }
+
+    pub fn volume_limit(&self, percent: u8) -> Result<()> {
+        protocol::volume::Change::Limit(Level::new(percent)?).request(&mut (self.connect)()?)
+    }
+
+    pub fn player_volume(&self, id: u8, percent: u8) -> Result<()> {
+        if id == 0 {
+            return Err("Invalid player ID".into());
+        }
+        protocol::volume::Change::Player(id, Level::new(percent)?).request(&mut (self.connect)()?)
+    }
+
+    pub fn own_volume(&self, percent: u8) -> Result<()> {
+        let (id, controller) = self.local_player()?;
+        controller.player_volume(id, percent)
     }
 
     pub fn play(&self) -> Result<()> {

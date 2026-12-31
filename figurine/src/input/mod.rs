@@ -1,6 +1,8 @@
 //! Local controls send commands through the same controller as the remote CLI.
 mod button;
 pub use button::Edge;
+#[cfg(target_os = "linux")]
+pub use button::check_button;
 
 pub use button::{Button, ButtonInput, ButtonSender};
 

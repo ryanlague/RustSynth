@@ -8,6 +8,7 @@ fn pair() -> Band {
         true,
         Network::isolated().unwrap(),
         false,
+        None,
     )
     .unwrap();
     wait(&mut band, |b| settled(b) && b.leader == Some(1));

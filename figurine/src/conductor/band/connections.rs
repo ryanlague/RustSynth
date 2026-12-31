@@ -8,6 +8,7 @@ impl Band {
         &mut self,
         stream: ConductorStream,
         character: u8,
+        levels: protocol::volume::Levels,
         schedule: protocol::Schedule,
         scheduled: &[u8],
         song: &[u8],
@@ -20,8 +21,10 @@ impl Band {
             .iter()
             .filter(|(id, _)| self.id_in_use(**id, scheduled))
             .map(|(_, name)| *name);
-        let mut player = ConnectedPlayer::welcome(stream, id, character, schedule, used_names)?;
+        let mut player =
+            ConnectedPlayer::welcome(stream, id, character, levels.player, schedule, used_names)?;
         player.send_song(song)?;
+        player.send_volume(levels.band)?;
         self.names.insert(id, player.name);
         log::info!(
             "{} connected; join scheduled ({}).",
@@ -67,6 +70,32 @@ impl Band {
             Some(error) => Err(error.into()),
             None => Ok(()),
         }
+    }
+
+    pub(in crate::conductor) fn set_player_volume(
+        &mut self,
+        id: u8,
+        level: protocol::volume::Level,
+        band: protocol::volume::BandVolume,
+    ) -> Result<()> {
+        // Broadcasts tolerate a lost peer. A targeted command must reach its player.
+        let mut delivered = false;
+        self.contact_players("volume change", |player| {
+            if player.id != id || player.leave_requested || player.membership == Membership::Leaving
+            {
+                return Ok(());
+            }
+            if player.level != level {
+                player.level = level;
+                player.send_volume(band)?;
+            }
+            delivered = true;
+            Ok(())
+        })?;
+        if !delivered {
+            return Err(format!("Player {id} is not connected").into());
+        }
+        Ok(())
     }
 
     pub(in crate::conductor) fn has_local_player(&self) -> bool {
@@ -127,4 +156,34 @@ impl Band {
         log::info!("All connected players acknowledged session end.");
         Ok(())
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn targeted_volume_reports_a_lost_player_and_requests_redistribution() {
+    use std::os::unix::net::UnixStream;
+    let (peer, stream) = UnixStream::pair().unwrap();
+    let mut band = Band::default();
+    let mut player = ConnectedPlayer::welcome(
+        Box::new(stream),
+        2,
+        2,
+        Default::default(),
+        protocol::Schedule::NextNote,
+        std::iter::empty(),
+    )
+    .unwrap();
+    player.membership = Membership::Playing;
+    band.players.push(player);
+    drop(peer);
+    assert!(
+        band.set_player_volume(
+            2,
+            protocol::volume::Level::new(10).unwrap(),
+            Default::default()
+        )
+        .is_err()
+    );
+    assert!(band.players.is_empty());
+    assert!(band.needs_assignment);
 }

@@ -98,7 +98,7 @@ fn song_switch_uses_outgoing_beat_and_sends_zero_to_player() {
         protocol::receive_song(&mut client, MAX_PROJECT_FILE_BYTES).unwrap();
         loop {
             match Command::read(&mut client).unwrap() {
-                Command::BandState(_) | Command::Rediscover => {}
+                Command::Volume(_) | Command::BandState(_) | Command::Rediscover => {}
                 Command::ReplaceSong => {
                     protocol::receive_song(&mut client, MAX_PROJECT_FILE_BYTES).unwrap();
                     protocol::send_ready(&mut client).unwrap();
@@ -166,7 +166,7 @@ fn paused_departure_releases_the_player_id_without_an_audio_confirmation() {
     c.playback = Playback::Stopped;
     for _ in 0..2 {
         let mut bytes = protocol::HELLO.to_vec();
-        bytes.extend([2, b'N']);
+        bytes.extend([2, b'N', 100]);
         c.accept_connection(Box::new(io::Cursor::new(bytes)))
             .unwrap();
     }
@@ -235,6 +235,7 @@ fn bandmate_controls_both_boundaries_and_dropped_connections_redistribute() {
                         assert_eq!(held, id == 2);
                         return;
                     }
+                    Command::Volume(_) => {}
                     _ => panic!("Unexpected command"),
                 }
             }
@@ -327,7 +328,7 @@ fn connect_players(
                             protocol::session::acknowledge_end(&mut client).unwrap();
                             return assignments;
                         }
-                        Command::BandState(_) | Command::Rediscover => {}
+                        Command::Volume(_) | Command::BandState(_) | Command::Rediscover => {}
                         Command::ReplaceSong => panic!("Unexpected song change"),
                     }
                 }

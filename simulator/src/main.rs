@@ -72,6 +72,8 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         args.silent,
         network,
         args.unrestricted,
+        (args.port != 0)
+            .then(|| std::path::PathBuf::from(format!(".figurine/simulator-{}", args.port))),
     )?;
     for character in args.bandmate {
         band.add_bandmate(character, true)?;

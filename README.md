@@ -464,7 +464,7 @@ on the Pi. From your laptop, use the Pi's LAN address, for example
 ### Manage a session
 
 Update the conductor and every player together. The new player handshake
-uses version F for song ownership and recovery. Only expose the listener on a
+uses version 0x10 to carry the individual volume. Only expose the listener on a
 trusted network. Anyone who can reach it can issue these commands.
 
 ```sh
@@ -485,6 +485,76 @@ to confirm departure.
 the figurine processes and requests network cleanup. It leaves the Pis
 powered on. See the [hotspot instructions](docs/figurine-wifi.md) for remote
 commands and recovery timeouts.
+
+### Adjust the band volume
+
+```sh
+cargo run -p controller -- status
+cargo run -p controller -- volume --percent 80
+cargo run -p controller -- volume-limit --percent 60
+cargo run -p controller -- volume --id 2 --percent 50
+```
+
+Use the player IDs from `status`. In this example the band plays at 60%,
+and player 2 plays at 30%. Raising the limit restores the requested master
+level up to the new limit. All three controls default to 100%. Zero mutes
+without pausing. Changes during playback fade over 10 ms. These percentages
+scale digital samples and don't specify speaker loudness in decibels.
+
+The simulator has Master and Limit sliders above the cards and a Volume
+slider per connected figurine. Release a slider to apply it. The physical
+button gestures are unchanged.
+
+Each figurine stores its own level and the last band's master and limit in
+`.figurine/volume.json`. Use a different `--volume-file` for each figurine
+running in the same directory. Joining adopts the host's master and limit
+while retaining the device's individual level. A replacement host starts
+with its last received settings. The simulator remembers each slot and
+character under `.figurine/simulator-<port>/`. Use `--port 0` for a temporary
+session without disk storage.
+
+### Check a figurine on the bench
+
+Build both executables with `cargo build --release -p figurine --bins`.
+Stop the local player before using the same audio, GPIO or SPI devices.
+The check program runs without a character or song library.
+
+```sh
+target/release/figurine-check --test output
+target/release/figurine-check --test speaker
+target/release/figurine-check --test button
+target/release/figurine-check --test ring
+target/release/figurine-check --test network --address 127.0.0.1:9000
+```
+
+- **Output** checks the default audio format without playing anything.
+- **Speaker** sends a one-second 440 Hz tone with short fades, at 4% digital
+  peak scaled by saved volume. Pass the same `--volume-file` if using a custom
+  path. Listen for distortion or silence. A successful stream alone cannot
+  verify the speaker.
+- **Button** prints GPIO edges, press count and recognized gestures without
+  executing commands. Use Ctrl-C to finish. No detected presses means failure.
+- **Ring** walks a single pixel around the ring in red, green and blue with
+  the normal brightness cap. Check direction and color order by eye.
+  Button and ring checks require Linux and the configured Pi peripherals.
+- **Network** requests status from an already running conductor. Substitute
+  the host's LAN address when checking from another computer.
+
+For a longer run, add `--diagnostics-log` to the regular player command.
+Choose a new filename for each run. Existing files are never overwritten.
+
+```sh
+target/release/figurine --character Robin --input button --status neopixel \
+  --diagnostics-log robin-bench.csv
+```
+
+The CSV records elapsed seconds, connection, playback, leadership, interval
+peak level, cumulative button presses and cumulative stream errors approximately
+once per second. Stream errors include more than underruns. Linux adds
+cumulative process CPU seconds, resident memory in KiB, thermal zone 0 in °C
+and raw `vcgencmd get_throttled` flags when available. Empty fields mean
+unavailable. The external power sensors still use the separate bench logger.
+Diagnostics are off by default.
 
 ### Browse the conductor library
 

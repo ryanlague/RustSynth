@@ -64,7 +64,7 @@ mod driver {
             Ok(ring)
         }
 
-        fn set_pixels(&mut self, frame: &Frame) -> io::Result<()> {
+        pub(in crate::status::ring) fn set_pixels(&mut self, frame: &Frame) -> io::Result<()> {
             let bytes = encode(frame);
             if self.0.write(&bytes)? != bytes.len() {
                 return Err(io::Error::other("Partial NeoPixel SPI frame"));

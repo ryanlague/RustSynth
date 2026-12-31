@@ -116,7 +116,7 @@ dialog {
   box-shadow: 0 6px 16px #0001;
 }
 .transport {
-  margin: 27px 0 34px;
+  margin: 27px 0 10px;
   padding: 18px 24px;
   gap: clamp(16px, 3vw, 52px);
 }
@@ -661,5 +661,56 @@ dialog::backdrop {
 @media (min-width: 1480px) {
   #invite {
     grid-column: span 3;
+  }
+}
+
+.band-volume {
+  display: grid;
+  grid-template-columns: 1fr 1fr minmax(132px, auto);
+  align-items: center;
+  gap: 32px;
+  padding: 13px 24px;
+  margin-bottom: 28px;
+}
+.level {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.level input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.level input:disabled {
+  cursor: default;
+}
+.level output {
+  min-width: 4ch;
+  text-align: right;
+  color: #eef2fa;
+  font-variant-numeric: tabular-nums;
+}
+article .level {
+  margin-bottom: 12px;
+}
+#masterVolume {
+  accent-color: var(--mint);
+}
+#effectiveVolume {
+  text-align: right;
+}
+@media (max-width: 680px) {
+  .band-volume {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    padding: 15px;
+  }
+  #effectiveVolume {
+    text-align: left;
   }
 }

@@ -28,7 +28,7 @@ fn player(mut stream: Stream, acknowledge: bool) -> Vec<Vec<u8>> {
                 }
                 return assignments;
             }
-            Command::BandState(_) | Command::Rediscover => {}
+            Command::Volume(_) | Command::BandState(_) | Command::Rediscover => {}
             Command::ReplaceSong => panic!("unexpected song change"),
         }
     }
@@ -156,6 +156,7 @@ fn losing_the_candidate_during_song_delivery_keeps_the_previous_owner_and_song()
                         protocol::send_ready(&mut client).unwrap();
                     }
                     Command::AssignTracks(_) => protocol::send_ready(&mut client).unwrap(),
+                    Command::Volume(_) => {}
                     Command::BandState(state) => assert_eq!(state.owner, linnet.wire_id()),
                     _ => panic!("unexpected command while stopped"),
                 }

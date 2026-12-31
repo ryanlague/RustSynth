@@ -158,10 +158,10 @@ mod tests {
         assert!(
             matches!(next(&mut listener),Request::Song(name,protocol::Schedule::NextBeat) if name=="dammit")
         );
-        slow.write_all(&[2, b'N']).unwrap();
+        slow.write_all(&[2, b'N', 100]).unwrap();
         assert!(matches!(
             next(&mut listener),
-            Request::Join(2, protocol::Schedule::NextNote)
+            Request::Join(2, protocol::Schedule::NextNote, _)
         ));
     }
 

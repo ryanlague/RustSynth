@@ -12,6 +12,7 @@ pub(super) struct Slot {
     pub(super) online: bool,
     pub(super) failed: bool,
     pub(super) battery: Battery,
+    pub(super) volume: figurine::volume::Volume,
     pub(super) device: Option<Device>,
     pub(super) stopping: bool,
     pub(super) error: Option<String>,
@@ -27,6 +28,7 @@ impl Slot {
             online: true,
             failed: false,
             battery: Battery::default(),
+            volume: Default::default(),
             device: None,
             stopping: false,
             error: None,
@@ -69,6 +71,7 @@ impl Slot {
             silent,
             unrestricted,
             self.offline(),
+            self.volume.clone(),
         ) {
             Ok(device) => {
                 self.device = Some(device);
@@ -202,6 +205,7 @@ impl Slot {
         );
         json!({
             "id": self.id, "character": self.character.to_string(),
+            "volume": self.volume.levels().player.percent(),
             "power": self.power, "member": self.member, "online": self.online,
             "failed": self.failed, "battery": self.battery.percent,
             "charging": self.battery.charging, "drain": self.battery.drain,

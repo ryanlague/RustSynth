@@ -17,6 +17,7 @@ pub(super) struct Renderer {
     current: Option<Box<LiveEngine>>,
     pending: Option<EngineChange>,
     status: StatusFeed,
+    volume: crate::volume::Ramp,
 }
 
 impl Renderer {
@@ -26,6 +27,7 @@ impl Renderer {
         incoming: Receiver<EngineChange>,
         completed: SyncSender<Option<Box<LiveEngine>>>,
         status: StatusFeed,
+        volume: crate::volume::Ramp,
     ) -> Self {
         Self {
             channels,
@@ -35,10 +37,12 @@ impl Renderer {
             current: None,
             pending: None,
             status,
+            volume,
         }
     }
 
     pub fn render(&mut self, output: &mut [f32], start_ns: u128) {
+        self.volume.begin_block(self.current.is_none());
         // Only a stop can supersede a pending change. Return both engines to
         // the session thread in order, keeping deallocation off the audio thread.
         while let Ok(change) = self.incoming.try_recv() {
@@ -79,6 +83,7 @@ impl Renderer {
         if let Some(engine) = &mut self.current {
             for frame in output.chunks_exact_mut(self.channels) {
                 engine.next_frame(frame);
+                self.volume.apply(frame);
             }
             self.status.rendered(output, || engine.playback_beat());
         } else {
@@ -99,7 +104,14 @@ mod tests {
         let (completed, confirmations) = sync_channel(1);
         use crate::status::PlaybackState;
         let (feed, sample) = StatusFeed::monitor();
-        let mut renderer = Renderer::new(2, 48_000, incoming, completed, feed);
+        let mut renderer = Renderer::new(
+            2,
+            48_000,
+            incoming,
+            completed,
+            feed,
+            crate::volume::Volume::default().ramp(48_000),
+        );
         let song = songs::get("fur_elise").unwrap();
         let set = characters::get("Linnet").unwrap().instruments;
         let mut engine = song.prepare_playback(&[1], 48000, set).unwrap();

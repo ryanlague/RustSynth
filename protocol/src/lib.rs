@@ -7,6 +7,8 @@ pub use schedule::Schedule;
 pub mod session;
 pub mod song_change;
 pub mod transport;
+pub mod volume;
+use volume::Level;
 
 use std::{
     error::Error,
@@ -21,18 +23,23 @@ impl<T: Read + Write + Send> Connection for T {}
 /// The conductor reserves the first player ID for its local connection.
 pub const LOCAL_PLAYER_ID: u8 = 1;
 
-// The greeting uses one hexadecimal digit for the handshake version.
-pub const HELLO: &[u8; 6] = b"HELOF\n";
+// Keep the six-byte greeting as the hexadecimal version grows to two digits.
+pub const HELLO: &[u8; 6] = b"HEL10\n";
 
-fn send_hello(writer: &mut impl Write, character: u8, schedule: Schedule) -> io::Result<()> {
+fn send_hello(
+    writer: &mut impl Write,
+    character: u8,
+    schedule: Schedule,
+    level: Level,
+) -> io::Result<()> {
     writer.write_all(HELLO)?;
-    writer.write_all(&[character, schedule as u8])
+    writer.write_all(&[character, schedule as u8, level.percent()])
 }
 
-pub fn receive_hello(reader: &mut impl Read) -> io::Result<(u8, Schedule)> {
+pub fn receive_hello(reader: &mut impl Read) -> io::Result<(u8, Schedule, Level)> {
     let mut id = [0];
     reader.read_exact(&mut id)?;
-    Ok((id[0], Schedule::read(reader)?))
+    Ok((id[0], Schedule::read(reader)?, Level::read(reader)?))
 }
 
 pub const CLOCK_BYTES: usize = 1 + size_of::<u64>();
@@ -75,7 +82,16 @@ pub fn handshake(
     character: u8,
     schedule: Schedule,
 ) -> io::Result<(u8, u8)> {
-    send_hello(stream, character, schedule)?;
+    handshake_with_level(stream, character, schedule, Level::default())
+}
+
+pub fn handshake_with_level(
+    stream: &mut impl Connection,
+    character: u8,
+    schedule: Schedule,
+    level: Level,
+) -> io::Result<(u8, u8)> {
+    send_hello(stream, character, schedule, level)?;
     receive_welcome(stream)
 }
 
@@ -108,6 +124,7 @@ impl BandState {
 
 pub enum Command {
     BandState(BandState),
+    Volume(volume::Levels),
     Rediscover,
     ReplaceSong,
     AssignTracks(Vec<u8>),
@@ -129,6 +146,7 @@ impl Command {
         let mut tag = [0];
         reader.read_exact(&mut tag)?;
         Ok(match tag[0] {
+            b'V' => Self::Volume(volume::Levels::read(reader)?),
             b'R' => Self::Rediscover,
             b'L' => {
                 let mut ids = [0; 2];
@@ -172,6 +190,12 @@ impl Command {
 
     pub fn write(&self, writer: &mut impl Write) -> io::Result<()> {
         match self {
+            Self::Volume(v) => writer.write_all(&[
+                b'V',
+                v.band.master.percent(),
+                v.band.limit.percent(),
+                v.player.percent(),
+            ]),
             Self::Rediscover => writer.write_all(b"R"),
             Self::BandState(state) => state.write(writer),
             Self::ReplaceSong => writer.write_all(b"N"),
@@ -471,13 +495,19 @@ mod tests {
     fn hello_carries_character_and_schedule() {
         let character = 2;
         let mut bytes = Vec::new();
-        send_hello(&mut bytes, character, Schedule::NextBeat).unwrap();
+        send_hello(
+            &mut bytes,
+            character,
+            Schedule::NextBeat,
+            Level::new(42).unwrap(),
+        )
+        .unwrap();
         assert_eq!(&bytes[..HELLO.len()], HELLO);
-        assert_eq!(&bytes[HELLO.len()..], &[character, b'B']);
+        assert_eq!(&bytes[HELLO.len()..], &[character, b'B', 42]);
         let mut reader = &bytes[HELLO.len()..];
         assert_eq!(
             receive_hello(&mut reader).unwrap(),
-            (character, Schedule::NextBeat)
+            (character, Schedule::NextBeat, Level::new(42).unwrap())
         );
         assert!(reader.is_empty());
     }

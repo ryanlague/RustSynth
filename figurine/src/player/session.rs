@@ -69,9 +69,11 @@ impl PlayerSession {
         mut stream: Stream,
         character: Character,
         schedule: protocol::Schedule,
+        level: protocol::volume::Level,
     ) -> std::io::Result<Self> {
-        let (id, number) = protocol::handshake(&mut stream, character.wire_id(), schedule)
-            .map_err(connection_error)?;
+        let (id, number) =
+            protocol::handshake_with_level(&mut stream, character.wire_id(), schedule, level)
+                .map_err(connection_error)?;
         let name = CharacterName { character, number };
         if id != LOCAL_PLAYER_ID {
             log::info!("{name} connected.");
@@ -106,6 +108,7 @@ impl PlayerSession {
         loop {
             let was_pending = session.playback.pending();
             match Command::read(&mut session.player.stream).map_err(connection_error)? {
+                Command::Volume(levels) => devices.volume.apply(levels),
                 Command::BandState(state) => {
                     if state.stopped {
                         devices.status.rewind();
@@ -196,6 +199,7 @@ impl ActiveSession {
         let audio = AudioPlayer::new(
             player.name.character.instruments(),
             devices.status.clone(),
+            &devices.volume,
             (devices.audio)()?,
         )?;
         Ok(Self {

@@ -1207,6 +1207,7 @@ dependencies = [
  "nix 0.32.0",
  "protocol",
  "rust_synth_engine",
+ "serde_json",
  "spidev",
  "uuid",
 ]
