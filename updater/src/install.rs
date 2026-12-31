@@ -218,13 +218,14 @@ pub fn confirm(s: &mut State, mut pair: Pair) {
     s.trial = None;
 }
 
-pub fn reject(s: &mut State, kind: Kind) {
-    if let Some(p) = s.pending.remove(&kind) {
-        s.cache.remove(&kind);
-        s.rejected.push(p.signed.manifest.sha256);
-        if s.rejected.len() > 16 {
-            s.rejected.remove(0);
-        }
+/// Recovery may already have staged a replacement of the same kind.
+pub fn reject(s: &mut State, failed: &Manifest) {
+    s.pending
+        .retain(|_, p| p.signed.manifest.sha256 != failed.sha256);
+    s.cache
+        .retain(|_, signed| signed.manifest.sha256 != failed.sha256);
+    s.rejected.push(failed.sha256.clone());
+    if s.rejected.len() > 16 {
+        s.rejected.remove(0);
     }
-    s.trial = None;
 }

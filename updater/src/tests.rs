@@ -229,6 +229,32 @@ fn failed_start_and_interrupted_trial_restore_the_working_release() -> Result<()
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn interrupted_trial_does_not_reject_a_newer_staged_release() -> Result<()> {
+    let f = Fixture::new()?;
+    let mut s = f.provision()?;
+    let failed = f.working_release("1.1.0")?;
+    f.check(&mut s)?;
+    s.trial = install::next_pair(&s, "next", Default::default());
+    f.home.save(&s)?;
+
+    // A recovery check can fetch a newer release before the supervisor restarts.
+    let replacement = f.working_release("1.2.0")?;
+    f.check(&mut s)?;
+    let restored = f.boot("next")?;
+    assert_eq!(restored.rejected, [failed.manifest.sha256]);
+    assert_eq!(
+        restored.cache[&Kind::Software].manifest.sha256,
+        replacement.manifest.sha256
+    );
+    assert_eq!(
+        f.boot("later")?.active()?.software.manifest().sha256,
+        replacement.manifest.sha256
+    );
+    Ok(())
+}
+
 #[test]
 fn disabled_categories_and_dry_runs_preserve_state() -> Result<()> {
     let f = Fixture::new()?;

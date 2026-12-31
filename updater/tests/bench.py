@@ -80,13 +80,16 @@ sys.stdout.buffer.write(Path(__file__).with_name(name).read_bytes())
 
 
 def check_service(root):
-    def expect_failure(reason):
+    def expect_failure(reason, *command):
         try:
-            run(UPDATER, "--root", root, "verify-service")
+            run(UPDATER, "--root", root, *command)
         except RuntimeError as error:
             assert reason in str(error), error
         else:
-            raise AssertionError(f"expected service validation to fail with {reason!r}")
+            raise AssertionError(f"expected {command} to fail with {reason!r}")
+
+    expect_failure("verify-service", "run", "--", "--check-service")
+    expect_failure("run --help", "run", "--", "--help")
 
     config = root / ".figurine/device.json"
     original = json.loads(config.read_text())
@@ -96,13 +99,13 @@ def check_service(root):
         ({"status": "unknown"}, "unknown variant"),
     ]:
         config.write_text(json.dumps(dict(original, **overrides)))
-        expect_failure(reason)
+        expect_failure(reason, "verify-service")
     config.write_text(json.dumps(original))
 
     status = json.loads(run(UPDATER, "--root", root, "status"))
     slot = root / "slots" / status["content_digest"]
     with tempfile.NamedTemporaryFile(dir=slot):
-        expect_failure("installed files differ from signed inventory")
+        expect_failure("installed files differ from signed inventory", "verify-service")
     run(UPDATER, "--root", root, "verify-service")
 
 

@@ -137,7 +137,7 @@ fn offer(home: &Home, s: &mut State) -> Result<()> {
     };
     pair.content = Installed::staged(&p.signed);
     if let Err(e) = validate(home, &pair) {
-        install::reject(s, Kind::Content);
+        install::reject(s, pair.content.manifest());
         s.failures = s.failures.saturating_add(1);
         home.save(s)?;
         return Err(e);
@@ -266,7 +266,7 @@ pub(crate) fn start(home: &Home, boot: &str, args: &[String], exit: &AtomicBool)
     remove(home, device::OFFER)?;
     install::clean(home, &s)?;
     if let Some(interrupted) = s.trial.take() {
-        install::reject(&mut s, interrupted.software.manifest().kind);
+        install::reject(&mut s, interrupted.software.manifest());
         home.save(&s)?;
     } else if let Some(pair) = install::next_pair(&s, boot, home.options()?) {
         s.trial = Some(pair.clone());
@@ -282,12 +282,12 @@ pub(crate) fn start(home: &Home, boot: &str, args: &[String], exit: &AtomicBool)
             }
             Err(e) => {
                 eprintln!("Update startup failed, restoring previous installation: {e}");
+                s.trial = None;
                 if exit.load(Ordering::Relaxed) {
-                    s.trial = None;
                     home.save(&s)?;
                     return Err(e);
                 }
-                install::reject(&mut s, pair.software.manifest().kind);
+                install::reject(&mut s, pair.software.manifest());
                 s.failures = 3;
                 home.save(&s)?;
             }
@@ -370,13 +370,15 @@ pub fn watch(home: Arc<Home>) -> Result<()> {
 
 pub fn run(home: Arc<Home>, args: &[String]) -> Result<()> {
     for arg in args {
-        ensure!(
-            !matches!(
-                arg.split('=').next(),
-                Some("--config" | "--preferences" | "--volume-file")
-            ),
-            "managed devices use .figurine settings"
-        );
+        // Commands that exit before readiness would incorrectly fail a pending trial.
+        match arg.split('=').next().unwrap() {
+            "--help" | "-h" => anyhow::bail!("use updater run --help for managed startup"),
+            "--check-service" => anyhow::bail!("use updater verify-service"),
+            "--config" | "--preferences" | "--volume-file" => {
+                anyhow::bail!("managed devices use .figurine settings")
+            }
+            _ => {}
+        }
     }
     let _lock = home.lock("supervisor.lock")?;
     let exit = Arc::new(AtomicBool::new(false));
