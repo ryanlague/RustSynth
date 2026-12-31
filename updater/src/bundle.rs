@@ -105,10 +105,7 @@ impl Manifest {
             "missing targets"
         );
         ensure!(
-            self.bytes > 0
-                && self.bytes <= MAX_BUNDLE
-                && self.sha256.len() == 64
-                && self.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
+            self.bytes > 0 && self.bytes <= MAX_BUNDLE && device::valid_digest(&self.sha256),
             "invalid payload"
         );
         let mut seen = BTreeSet::new();
@@ -119,10 +116,7 @@ impl Manifest {
                 seen.insert(path) && file.bytes > 0 && file.bytes <= MAX_BUNDLE,
                 "duplicate or empty file"
             );
-            ensure!(
-                file.sha256.len() == 64 && file.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
-                "invalid file digest"
-            );
+            ensure!(device::valid_digest(&file.sha256), "invalid file digest");
             total = total.checked_add(file.bytes).context("invalid sizes")?;
             let valid = if self.kind.content() {
                 let parts = path.split('/').collect::<Vec<_>>();

@@ -58,29 +58,34 @@ fn signing_key() -> Result<ed25519_dalek::SigningKey> {
 }
 fn main() -> Result<()> {
     let args = Args::parse();
+    let home = || state::Home::open(&args.root);
     match args.command {
         Action::Pack(p) => {
             let signed = bundle::pack(p, &signing_key()?)?;
             println!("Packaged {}", signed.manifest.asset());
         }
         Action::PublicKey => println!("{}", hex::encode(signing_key()?.verifying_key().as_bytes())),
-        command => {
-            let home = Arc::new(state::Home::open(&args.root)?);
-            match command {
-                Action::Provision { from } => {
-                    runtime::check(&home, Some(&from), false, true, false)?
-                }
-                Action::Check { from, dry_run } => {
-                    runtime::check(&home, from.as_deref(), dry_run, false, true)?
-                }
-                Action::Watch => runtime::watch(home)?,
-                Action::Run { args } => runtime::run(home, &args)?,
-                Action::Status => println!(
-                    "{}",
-                    serde_json::to_string_pretty(&home.state()?.report(&home.hardware))?
-                ),
-                _ => unreachable!(),
-            }
+        Action::Provision { from } => {
+            runtime::check(&home()?, source::directory(from), runtime::Check::Provision)?
+        }
+        Action::Check { from, dry_run } => {
+            let home = home()?;
+            let sources = from.map_or_else(|| source::configured(&home, true), source::directory);
+            let mode = if dry_run {
+                runtime::Check::Preview
+            } else {
+                runtime::Check::Stage
+            };
+            runtime::check(&home, sources, mode)?;
+        }
+        Action::Watch => runtime::watch(Arc::new(home()?))?,
+        Action::Run { args } => runtime::run(Arc::new(home()?), &args)?,
+        Action::Status => {
+            let home = home()?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&home.state()?.report(&home.hardware))?
+            );
         }
     }
     Ok(())

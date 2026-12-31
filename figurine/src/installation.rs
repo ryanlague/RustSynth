@@ -19,7 +19,7 @@ pub(crate) fn hardware() -> device::Hardware {
 
 pub(crate) fn report() -> device::Report {
     let mut info: device::Report = device::home()
-        .and_then(|p| device::read(&p.join("report.json")).ok())
+        .and_then(|p| device::read(&p.join(device::REPORT)).ok())
         .unwrap_or_default();
     info.hardware = HARDWARE
         .get()
@@ -86,7 +86,7 @@ pub(crate) fn apply(digest: &str, song: &str) -> Result<(), String> {
     let offer = offer()
         .filter(|o| o.digest == digest)
         .ok_or("content offer changed")?;
-    engine::storage::reload::reload(root.join("slots").join(&offer.digest), Some(song))?;
+    engine::storage::reload::reload(root.join(device::SLOTS).join(&offer.digest), Some(song))?;
     let tmp = root.join("applied.tmp");
     std::fs::write(&tmp, digest)
         .and_then(|_| std::fs::rename(tmp, root.join(device::APPLIED)))

@@ -15,6 +15,28 @@ pub trait Source {
     fn fetch(&self, m: &Manifest, file: &mut File) -> Result<()>;
 }
 
+pub fn directory(path: PathBuf) -> Vec<Box<dyn Source>> {
+    vec![Box::new(Directory(path))]
+}
+
+pub fn configured(home: &crate::state::Home, internet: bool) -> Vec<Box<dyn Source>> {
+    use crate::peer;
+    let mut sources: Vec<Box<dyn Source>> = Vec::new();
+    if internet && let Some(repo) = &home.config.repository {
+        match Github::new(repo, &home.root.join("github.token")) {
+            Ok(source) => sources.push(Box::new(source)),
+            Err(e) => eprintln!("Private release credentials unavailable: {e}"),
+        }
+    }
+    if home.config.peers {
+        match peer::Tls::load(home).and_then(|tls| peer::discover(tls.client)) {
+            Ok(peers) => sources.extend(peers),
+            Err(e) => eprintln!("Peer discovery failed: {e}"),
+        }
+    }
+    sources
+}
+
 pub struct Directory(pub PathBuf);
 impl Source for Directory {
     fn list(&mut self) -> Result<Vec<Signed>> {

@@ -13,22 +13,22 @@ impl Character {
             .collect::<Vec<_>>()
             .join(", ")
     }
-    fn profile(self) -> profiles::Profile {
-        profiles::find(self.0).expect("registered character")
+
+    fn with_profile<T>(self, read: impl FnOnce(&profiles::Profile) -> T) -> T {
+        profiles::lookup(self.0, read).expect("registered character")
     }
+
     pub fn songs(self) -> Vec<String> {
-        self.profile().songs
+        self.with_profile(|p| p.songs.clone())
     }
 
     pub fn first_song(self) -> Result<String, String> {
-        self.songs()
-            .first()
-            .cloned()
+        self.with_profile(|p| p.songs.first().cloned())
             .ok_or_else(|| format!("{self} owns no songs. Assign a song or use --unrestricted."))
     }
 
     pub fn owns_song(self, song: &str) -> bool {
-        self.songs().iter().any(|s| s == song)
+        self.with_profile(|p| p.songs.iter().any(|s| s == song))
     }
 
     pub fn require_song(self, song: &str) -> Result<(), String> {
@@ -42,16 +42,16 @@ impl Character {
     }
 
     pub fn instruments(self) -> InstrumentSet {
-        self.profile().instruments
+        self.with_profile(|p| p.instruments)
     }
     pub fn preferred_family(self) -> Family {
-        self.profile().family
+        self.with_profile(|p| p.family)
     }
     pub fn wire_id(self) -> u8 {
         self.0
     }
     pub fn from_wire(id: u8) -> Option<Self> {
-        profiles::find(id).map(|_| Self(id))
+        profiles::lookup(id, |_| Self(id))
     }
 }
 impl FromStr for Character {
@@ -66,7 +66,7 @@ impl FromStr for Character {
 }
 impl fmt::Display for Character {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.profile().name)
+        self.with_profile(|p| f.write_str(&p.name))
     }
 }
 

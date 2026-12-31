@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const DEFAULT_PREFERENCES_FILE: &str = ".figurine/preferences.json";
+pub const DEFAULT_PREFERENCES_FILE: &str = device::PREFERENCES_FILE;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]

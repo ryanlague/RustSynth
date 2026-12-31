@@ -79,7 +79,7 @@ fn respond(home: &Home, config: Arc<ServerConfig>, socket: TcpStream) -> Result<
             tls.write_all(&bytes)?;
         }
         b'G' => {
-            let mut hash = [0; 64];
+            let mut hash = [0; device::DIGEST_LEN];
             tls.read_exact(&mut hash)?;
             if let Some(signed) = s
                 .cache

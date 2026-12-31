@@ -41,15 +41,11 @@ pub fn select(
             {
                 continue;
             }
-            if let Some(pair) = &s.active {
-                let installed = if m.kind.content() {
-                    &pair.content
-                } else {
-                    &pair.software
-                };
-                if m.version <= installed.manifest().version {
-                    continue;
-                }
+            if s.active
+                .as_ref()
+                .is_some_and(|pair| m.version <= pair.manifest(m.kind).version)
+            {
+                continue;
             }
             if s.pending
                 .get(&m.kind)

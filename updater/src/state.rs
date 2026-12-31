@@ -51,7 +51,7 @@ pub struct Home {
 impl Home {
     pub fn open(root: &Path) -> Result<Self> {
         let root = root.canonicalize()?;
-        let id: Identity = device::read(&root.join(".figurine/device.json"))
+        let id: Identity = device::read(&root.join(device::DEVICE_FILE))
             .context("device.json needs a hardware ID")?;
         let hardware = device::hardware(&id.hardware).map_err(anyhow::Error::msg)?;
         ensure!(
@@ -76,7 +76,7 @@ impl Home {
         Ok(device::Updates::load(&self.root)?)
     }
     pub fn slot(&self, m: &Manifest) -> PathBuf {
-        self.root.join("slots").join(&m.sha256)
+        self.root.join(device::SLOTS).join(&m.sha256)
     }
     pub fn cache(&self, m: &Manifest) -> PathBuf {
         self.root.join("cache").join(m.asset())
@@ -98,7 +98,7 @@ impl Home {
     }
     pub fn save(&self, s: &State) -> Result<()> {
         write(&self.root.join("state.json"), s)?;
-        write(&self.root.join("report.json"), &s.report(&self.hardware))
+        write(&self.root.join(device::REPORT), &s.report(&self.hardware))
     }
     pub fn lock(&self, name: &str) -> Result<File> {
         let lock = File::create(self.root.join(name))?;
@@ -113,6 +113,13 @@ pub struct Installed {
     pub activated: String,
 }
 impl Installed {
+    pub fn staged(signed: &Signed) -> Self {
+        Self {
+            signed: signed.clone(),
+            activated: String::new(),
+        }
+    }
+
     pub fn manifest(&self) -> &Manifest {
         &self.signed.manifest
     }
@@ -122,6 +129,16 @@ pub struct Pair {
     pub software: Installed,
     pub content: Installed,
 }
+impl Pair {
+    /// Security and feature releases update the same software installation.
+    pub fn manifest(&self, kind: Kind) -> &Manifest {
+        match kind {
+            Kind::Content => self.content.manifest(),
+            Kind::Security | Kind::Software => self.software.manifest(),
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Pending {
     pub signed: Signed,

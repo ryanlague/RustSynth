@@ -3,13 +3,12 @@
 use crate::{
     bundle::Kind,
     install, peer,
-    source::{Directory, Github, Source},
+    source::{self, Source},
     state::{Home, Installed, Pair, State, write},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
-    path::Path,
     process::{Child, Command},
     sync::{
         Arc,
@@ -49,7 +48,7 @@ fn application(home: &Home, pair: &Pair) -> Command {
         .current_dir(&home.root)
         .env(device::HOME, &home.root)
         .env(device::CONTENT_ROOT, home.slot(pair.content.manifest()))
-        .env_remove("BANDMATES_VALIDATE")
+        .env_remove(device::VALIDATE)
         .env_remove(device::PREVIOUS_ROOT)
         .env_remove(device::READY);
     command
@@ -76,7 +75,7 @@ fn validate(home: &Home, pair: &Pair) -> Result<()> {
             home.slot(previous.content.manifest()),
         );
     }
-    let mut child = command.env("BANDMATES_VALIDATE", "1").spawn()?;
+    let mut child = command.env(device::VALIDATE, "1").spawn()?;
     let until = Instant::now() + READY_TIMEOUT;
     loop {
         if let Some(status) = child.try_wait()? {
@@ -120,10 +119,7 @@ fn offer(home: &Home, s: &mut State) -> Result<()> {
         digest: m.sha256.clone(),
         version: m.version.to_string(),
     };
-    pair.content = Installed {
-        signed: p.signed.clone(),
-        activated: String::new(),
-    };
+    pair.content = Installed::staged(&p.signed);
     if let Err(e) = validate(home, &pair) {
         install::reject(s, Kind::Content);
         s.failures = s.failures.saturating_add(1);
@@ -133,13 +129,13 @@ fn offer(home: &Home, s: &mut State) -> Result<()> {
     write(&home.root.join(device::OFFER), &candidate)
 }
 
-fn acknowledge(home: &Home, s: &mut State) -> Result<bool> {
+fn acknowledge(home: &Home, s: &mut State) -> Result<()> {
     let path = home.root.join(device::APPLIED);
     if !path.try_exists()? {
-        return Ok(false);
+        return Ok(());
     }
     let digest = fs::read_to_string(&path)?;
-    ensure!(digest.len() == 64, "incomplete content receipt");
+    ensure!(device::valid_digest(&digest), "invalid content receipt");
     if let Some(p) = s.pending.get(&Kind::Content)
         && p.signed.manifest.sha256 == digest
     {
@@ -154,25 +150,25 @@ fn acknowledge(home: &Home, s: &mut State) -> Result<bool> {
     }
     remove(home, device::OFFER)?;
     remove(home, device::APPLIED)?;
-    Ok(true)
+    Ok(())
 }
 
-pub fn check(
-    home: &Home,
-    dir: Option<&Path>,
-    dry: bool,
-    initial: bool,
-    internet: bool,
-) -> Result<()> {
+pub enum Check {
+    Provision,
+    Preview,
+    Stage,
+}
+
+pub fn check(home: &Home, mut sources: Vec<Box<dyn Source>>, mode: Check) -> Result<()> {
     let _lock = home.lock("state.lock")?;
     let mut s = home.state()?;
-    if initial {
-        ensure!(s.active.is_none(), "already provisioned")
-    } else if !dry {
-        s.active()?;
-    }
-    if !dry {
-        acknowledge(home, &mut s)?;
+    match mode {
+        Check::Stage => {
+            s.active()?;
+            acknowledge(home, &mut s)?;
+        }
+        Check::Provision => ensure!(s.active.is_none(), "already provisioned"),
+        Check::Preview => {}
     }
     if let Some(pair) = &s.active {
         println!(
@@ -182,44 +178,24 @@ pub fn check(
             pair.content.manifest().version
         );
     }
-    let mut sources: Vec<Box<dyn Source>> = vec![];
-    if let Some(dir) = dir {
-        sources.push(Box::new(Directory(dir.into())));
-    } else {
-        if internet && let Some(repo) = &home.config.repository {
-            match Github::new(repo, &home.root.join("github.token")) {
-                Ok(source) => sources.push(Box::new(source)),
-                Err(e) => eprintln!("Private release credentials unavailable: {e}"),
+    match mode {
+        Check::Preview => install::preview(home, &s, &mut sources),
+        Check::Provision => {
+            install::stage_updates(home, &mut s, &mut sources, &boot_id()?)?;
+            let pair = install::next_pair(&s, "", home.options()?)
+                .context("no compatible initial release pair")?;
+            validate(home, &pair)?;
+            install::confirm(&mut s, pair);
+            home.save(&s)
+        }
+        Check::Stage => {
+            if let Err(error) = install::stage_updates(home, &mut s, &mut sources, &boot_id()?) {
+                s.failures = s.failures.saturating_add(1);
+                home.save(&s)?;
+                return Err(error);
             }
+            offer(home, &mut s)
         }
-        if home.config.peers {
-            match peer::Tls::load(home).and_then(|tls| peer::discover(tls.client)) {
-                Ok(peers) => sources.extend(peers),
-                Err(e) => eprintln!("Peer discovery failed: {e}"),
-            }
-        }
-    }
-    if sources.is_empty() && !internet {
-        return Ok(());
-    }
-    let before = s.failures;
-    if let Err(e) = install::check(home, &mut s, &mut sources, &boot_id()?, dry) {
-        if !dry && !initial {
-            s.failures = before.saturating_add(1);
-            home.save(&s)?;
-        }
-        return Err(e);
-    }
-    if dry {
-        return Ok(());
-    }
-    if initial {
-        let pair = install::next_pair(&s, "", home.options()?)
-            .context("no compatible initial release pair")?;
-        validate(home, &pair)?;
-        install::provision(home, &mut s)
-    } else {
-        offer(home, &mut s)
     }
 }
 
@@ -338,7 +314,12 @@ fn background(home: Arc<Home>) -> ! {
         let internet = has_internet && (!was_online || Instant::now() >= next);
         was_online = has_internet;
         if internet || (home.config.peers && Instant::now() >= next_peer) {
-            match check(&home, None, false, false, internet) {
+            let sources = source::configured(&home, internet);
+            next_peer = Instant::now() + PEER_POLL;
+            if sources.is_empty() && !internet {
+                continue;
+            }
+            match check(&home, sources, Check::Stage) {
                 Ok(()) => {
                     if internet {
                         next = Instant::now() + DAY;
@@ -351,7 +332,6 @@ fn background(home: Arc<Home>) -> ! {
                     retry = (retry * 2).min(Duration::from_secs(3600));
                 }
             }
-            next_peer = Instant::now() + PEER_POLL;
         }
         thread::sleep(Duration::from_secs(60))
     }

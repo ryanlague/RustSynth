@@ -11,7 +11,7 @@ fn main() {
 }
 fn run() -> Result<(), Box<dyn Error>> {
     figurine::installation::load_content()?;
-    if std::env::var_os("BANDMATES_VALIDATE").is_some() {
+    if std::env::var_os(device::VALIDATE).is_some() {
         figurine::installation::validate_content()?;
         return Ok(());
     }

@@ -74,20 +74,41 @@ impl Fixture {
         )
     }
     pub fn check(&self, s: &mut State) -> Result<()> {
-        install::check(
+        install::stage_updates(
             &self.home,
             s,
             &mut [Box::new(Directory(self.releases.clone()))],
             "today",
-            false,
         )
     }
+    fn working_release(&self, version: &str) -> Result<Signed> {
+        // Include the version so distinct releases occupy distinct slots.
+        let script = format!(
+            r#"#!/bin/sh
+if test -n "$BANDMATES_VALIDATE"; then exit 0; fi
+if test -n "$BANDMATES_READY"; then echo {version} > "$BANDMATES_READY"; fi
+exec sleep 5
+"#
+        );
+        self.pack(Kind::Software, version, &script)
+    }
+
+    #[cfg(unix)]
+    fn boot(&self, id: &str) -> Result<State> {
+        let mut child = super::runtime::start(&self.home, id, &[], &false.into())?;
+        child.kill()?;
+        child.wait()?;
+        self.home.state()
+    }
+
     pub fn provision(&self) -> Result<State> {
         let mut s = State::default();
-        self.pack(Kind::Software,"1.0.0","#!/bin/sh\nif test -n \"$BANDMATES_VALIDATE\"; then exit 0; fi\necho ready > \"$BANDMATES_READY\"\nexec sleep 5\n")?;
+        self.working_release("1.0.0")?;
         self.pack(Kind::Content, "1.0.0", "{}")?;
         self.check(&mut s)?;
-        install::provision(&self.home, &mut s)?;
+        let pair = install::next_pair(&s, "", self.home.options()?).unwrap();
+        install::confirm(&mut s, pair);
+        self.home.save(&s)?;
         Ok(s)
     }
 }
@@ -163,7 +184,7 @@ fn corrupted_source_fails_over_and_old_slots_are_bounded() -> Result<()> {
         Box::new(Directory(f.releases.clone())),
         Box::new(Directory(backup.path().into())),
     ];
-    install::check(&f.home, &mut s, &mut sources, "today", false)?;
+    install::stage_updates(&f.home, &mut s, &mut sources, "today")?;
     assert_eq!(
         s.pending[&Kind::Content]
             .signed
@@ -197,10 +218,7 @@ fn failed_start_and_interrupted_trial_restore_the_working_release() -> Result<()
             s.trial = install::next_pair(&s, "next", Default::default());
             f.home.save(&s)?;
         }
-        let mut child = super::runtime::start(&f.home, "next", &[], &false.into())?;
-        child.kill()?;
-        child.wait()?;
-        let restored = f.home.state()?;
+        let restored = f.boot("next")?;
         assert_eq!(
             restored.active()?.software.manifest().version.to_string(),
             "1.0.0"
@@ -232,12 +250,10 @@ fn disabled_categories_and_dry_runs_preserve_state() -> Result<()> {
     fs::write(&prefs, "{}")?;
     let state = f.home.root.join("state.json");
     let old = fs::read(&state)?;
-    install::check(
+    super::runtime::check(
         &f.home,
-        &mut s,
-        &mut [Box::new(Directory(f.releases.clone()))],
-        "today",
-        true,
+        super::source::directory(f.releases.clone()),
+        super::runtime::Check::Preview,
     )?;
     assert_eq!(fs::read(&state)?, old);
     Ok(())
@@ -249,17 +265,14 @@ fn activation_times_change_only_on_successful_next_boot() -> Result<()> {
     let f = Fixture::new()?;
     let mut state = f.provision()?;
     let original = state.active()?.clone();
-    f.pack(Kind::Software,"1.1.0","#!/bin/sh\nif test -n \"$BANDMATES_VALIDATE\"; then exit 0; fi\necho upgraded > \"$BANDMATES_READY\"\nexec sleep 5\n")?;
+    f.working_release("1.1.0")?;
     f.check(&mut state)?;
     let before = f.home.state()?;
     assert_eq!(
         before.active()?.software.activated,
         original.software.activated
     );
-    let mut child = super::runtime::start(&f.home, "next", &[], &false.into())?;
-    child.kill()?;
-    child.wait()?;
-    let after = f.home.state()?;
+    let after = f.boot("next")?;
     let current = after.active()?;
     assert_ne!(current.software.activated, original.software.activated);
     assert_eq!(current.content.activated, original.content.activated);
@@ -336,30 +349,16 @@ fn completed_reload_survives_a_concurrent_download() -> Result<()> {
 fn corruption_after_activation_can_be_repaired_from_the_same_release() -> Result<()> {
     let f = Fixture::new()?;
     let mut state = f.provision()?;
-    let update = f.pack(
-        Kind::Software,
-        "1.1.0",
-        r#"#!/bin/sh
-if test -n "$BANDMATES_VALIDATE"; then exit 0; fi
-echo upgraded > "$BANDMATES_READY"
-exec sleep 5
-"#,
-    )?;
+    let update = f.working_release("1.1.0")?;
     f.check(&mut state)?;
-    let boot = |id| -> Result<State> {
-        let mut child = super::runtime::start(&f.home, id, &[], &false.into())?;
-        child.kill()?;
-        child.wait()?;
-        f.home.state()
-    };
-    let active = boot("first")?;
+    let active = f.boot("first")?;
     assert_eq!(
         active.active()?.software.manifest().version,
         update.manifest.version
     );
     let slot = f.home.slot(&update.manifest);
     fs::write(slot.join("bin/figurine"), b"broken")?;
-    let mut fallback = boot("second")?;
+    let mut fallback = f.boot("second")?;
     assert_eq!(
         fallback.active()?.software.manifest().version.to_string(),
         "1.0.0"
@@ -367,7 +366,7 @@ exec sleep 5
     f.check(&mut fallback)?;
     bundle::verify_slot(&update.manifest, &slot)?;
     assert_eq!(
-        boot("third")?.active()?.software.manifest().version,
+        f.boot("third")?.active()?.software.manifest().version,
         update.manifest.version
     );
     Ok(())

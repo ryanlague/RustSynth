@@ -151,8 +151,13 @@ pub fn catalog() -> Profiles {
     library().expect("Invalid character library")
 }
 
+/// Borrow from one catalog snapshot, copying only what the caller needs.
+pub(crate) fn lookup<T>(id: u8, read: impl FnOnce(&Profile) -> T) -> Option<T> {
+    catalog().iter().find(|p| p.id == id).map(read)
+}
+
 pub fn find(id: u8) -> Option<Profile> {
-    catalog().iter().find(|p| p.id == id).cloned()
+    lookup(id, Profile::clone)
 }
 
 pub fn get(name: &str) -> Result<Profile, String> {

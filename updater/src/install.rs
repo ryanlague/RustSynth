@@ -4,7 +4,7 @@ use crate::{
     source::Source,
     state::{Home, Installed, Pair, Pending, State, now},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use std::fs;
 
 pub fn fits(available: u64, reserve: u64, download: u64, installed: u64) -> bool {
@@ -27,13 +27,9 @@ fn reserve(home: &Home, m: &Manifest, download: u64) -> Result<()> {
     Ok(())
 }
 
-fn is_hash(name: &str) -> bool {
-    name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
 pub fn clean(home: &Home, s: &State) -> Result<()> {
     // Only these private directories are managed by the updater.
-    for directory in ["cache", "slots", "work"] {
+    for directory in ["cache", device::SLOTS, "work"] {
         let dir = home.root.join(directory);
         fs::create_dir_all(&dir)?;
         ensure!(
@@ -48,15 +44,17 @@ pub fn clean(home: &Home, s: &State) -> Result<()> {
                     .cache
                     .values()
                     .any(|item| home.cache(&item.manifest) == path),
-                "slots" => s.slots().any(|item| home.slot(&item.manifest) == path),
+                device::SLOTS => s.slots().any(|item| home.slot(&item.manifest) == path),
                 _ => false,
             };
             let name = file.file_name();
             let name = name.to_string_lossy();
             let owned = match directory {
                 "work" => name.starts_with(".tmp"),
-                "slots" => is_hash(&name),
-                _ => name.strip_suffix(".bundle").is_some_and(is_hash),
+                device::SLOTS => device::valid_digest(&name),
+                _ => name
+                    .strip_suffix(".bundle")
+                    .is_some_and(device::valid_digest),
             };
             if !keep && owned {
                 if file.file_type()?.is_dir() {
@@ -84,60 +82,59 @@ fn stage(home: &Home, m: &Manifest, source: &dyn Source) -> Result<()> {
         bundle::verify_slot(m, &slot)?;
     } else {
         fs::rename(dir.path(), &slot)?;
-        fs::File::open(home.root.join("slots"))?.sync_all()?;
+        fs::File::open(home.root.join(device::SLOTS))?.sync_all()?;
     }
     tmp.persist(home.cache(m))?;
     Ok(())
 }
 
-pub fn check(
+fn describe(home: &Home, m: &Manifest) {
+    println!(
+        "{}: {:?} {} · {} bytes download + {} installed · requires {} · {} files",
+        home.hardware.id,
+        m.kind,
+        m.version,
+        m.bytes,
+        m.installed_size(),
+        m.requires,
+        m.files.len()
+    );
+}
+
+pub fn preview(home: &Home, state: &State, sources: &mut [Box<dyn Source>]) -> Result<()> {
+    let mut planned_bytes = 0;
+    for (signed, _) in crate::selection::select(home, state, sources)? {
+        let m = &signed.manifest;
+        describe(home, m);
+        let previous = state.active.as_ref().map(|pair| pair.manifest(m.kind));
+        for change in m.changes(previous) {
+            println!("  {change}");
+        }
+        reserve(home, m, planned_bytes + m.bytes)?;
+        planned_bytes += m.bytes + m.installed_size();
+    }
+    Ok(())
+}
+
+pub fn stage_updates(
     home: &Home,
     s: &mut State,
     sources: &mut [Box<dyn Source>],
     boot: &str,
-    dry: bool,
 ) -> Result<()> {
     let offers = crate::selection::select(home, s, sources)?;
-    if !dry {
-        clean(home, s)?
-    }
-    let mut planned_bytes = 0;
+    clean(home, s)?;
     for (signed, indices) in offers {
-        let kind = signed.manifest.kind;
-        let version = &signed.manifest.version;
         let m = &signed.manifest;
-        println!(
-            "{}: {:?} {} · {} bytes download + {} installed · requires {} · {} files",
-            home.hardware.id,
-            kind,
-            version,
-            m.bytes,
-            m.installed_size(),
-            m.requires,
-            m.files.len()
-        );
-        if dry {
-            let previous = s.active.as_ref().map(|pair| {
-                if kind.content() {
-                    pair.content.manifest()
-                } else {
-                    pair.software.manifest()
-                }
-            });
-            for change in m.changes(previous) {
-                println!("  {change}");
-            }
-            reserve(home, m, planned_bytes + m.bytes)?;
-            planned_bytes += m.bytes + m.installed_size();
-            continue;
-        }
+        let kind = m.kind;
+        describe(home, m);
         let mut result = Err(anyhow::anyhow!("no matching source"));
         for i in indices {
             result = stage(home, m, sources[i].as_ref());
-            if result.is_ok() {
-                break;
+            match &result {
+                Ok(()) => break,
+                Err(error) => eprintln!("Transfer failed for {}: {error}", m.version),
             }
-            eprintln!("Transfer failed for {version}, trying another source");
         }
         result?;
         if kind.content() {
@@ -163,12 +160,9 @@ pub fn check(
         home.save(s)?;
         clean(home, s)?;
     }
-    if !dry {
-        s.last_check = Some(now());
-        s.failures = 0;
-        home.save(s)?;
-    }
-    Ok(())
+    s.last_check = Some(now());
+    s.failures = 0;
+    home.save(s)
 }
 
 pub fn compatible(sw: &Manifest, content: &Manifest) -> bool {
@@ -195,10 +189,7 @@ pub fn next_pair(s: &State, boot: &str, options: device::Updates) -> Option<Pair
             && options.content
             && compatible(&sw.manifest, &p.signed.manifest)
         {
-            Installed {
-                signed: p.signed.clone(),
-                activated: String::new(),
-            }
+            Installed::staged(&p.signed)
         } else if let Some(active) = &s.active
             && compatible(&sw.manifest, active.content.manifest())
         {
@@ -207,10 +198,7 @@ pub fn next_pair(s: &State, boot: &str, options: device::Updates) -> Option<Pair
             continue;
         };
         return Some(Pair {
-            software: Installed {
-                signed: sw.clone(),
-                activated: String::new(),
-            },
+            software: Installed::staged(sw),
             content,
         });
     }
@@ -224,14 +212,8 @@ pub fn confirm(s: &mut State, mut pair: Pair) {
             item.activated = timestamp.clone()
         }
     }
-    s.pending.retain(|kind, p| {
-        let current = if kind.content() {
-            &pair.content
-        } else {
-            &pair.software
-        };
-        p.signed.manifest.version > current.manifest().version
-    });
+    s.pending
+        .retain(|kind, p| p.signed.manifest.version > pair.manifest(*kind).version);
     s.previous = s.active.replace(pair);
     s.trial = None;
 }
@@ -245,11 +227,4 @@ pub fn reject(s: &mut State, kind: Kind) {
         }
     }
     s.trial = None;
-}
-
-pub fn provision(home: &Home, s: &mut State) -> Result<()> {
-    ensure!(s.active.is_none(), "already provisioned");
-    let pair = next_pair(s, "", home.options()?).context("missing compatible release pair")?;
-    confirm(s, pair);
-    home.save(s)
 }

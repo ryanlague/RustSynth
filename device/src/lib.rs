@@ -64,7 +64,7 @@ impl Updates {
             updates: Updates,
         }
 
-        match read::<Preferences>(&root.join(".figurine/preferences.json")) {
+        match read::<Preferences>(&root.join(PREFERENCES_FILE)) {
             Ok(p) => Ok(p.updates),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e),
@@ -100,12 +100,83 @@ pub struct Report {
     pub attention: bool,
 }
 
+impl std::fmt::Display for Report {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(f, "{}", self.hardware)?;
+        for (label, version, activated) in [
+            ("Software", &self.software, &self.software_updated),
+            ("Content", &self.content, &self.content_updated),
+        ] {
+            writeln!(
+                f,
+                "  {label:8} {version} · activated {}",
+                activated.as_deref().unwrap_or("unknown")
+            )?;
+        }
+        write!(
+            f,
+            "  Playback protocol {} · updater {}",
+            self.protocol,
+            self.updater.as_deref().unwrap_or("unmanaged")
+        )?;
+        for (label, value) in [
+            ("Pending software", &self.pending_software),
+            ("Pending content", &self.pending_content),
+            ("Last update check", &self.last_check),
+        ] {
+            if let Some(value) = value {
+                write!(f, "\n  {label} {value}")?;
+            }
+        }
+        if self.attention {
+            write!(f, "\n  Update needs attention")?;
+        }
+        Ok(())
+    }
+}
+
+// File and environment names are shared by the launcher and the player.
+pub const DEVICE_FILE: &str = ".figurine/device.json";
+pub const PREFERENCES_FILE: &str = ".figurine/preferences.json";
+pub const REPORT: &str = "report.json";
+pub const SLOTS: &str = "slots";
+pub const VALIDATE: &str = "BANDMATES_VALIDATE";
 pub const HOME: &str = "BANDMATES_HOME";
+pub const PREVIOUS_ROOT: &str = "BANDMATES_PREVIOUS_ROOT";
+pub const CONTENT_ROOT: &str = "BANDMATES_CONTENT_ROOT";
+pub const READY: &str = "BANDMATES_READY";
+pub const OFFER: &str = "offer.json";
+pub const APPLIED: &str = "applied";
+pub const DIGEST_LEN: usize = 64;
+
 pub fn home() -> Option<PathBuf> {
     std::env::var_os(HOME).map(PathBuf::from)
 }
 pub fn read<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
     serde_json::from_slice(&fs::read(path)?).map_err(io::Error::other)
+}
+
+/// Serialize replacing a staged offer with applying it in the player.
+/// Never hold this lock during discovery or a download.
+pub fn content_lock(root: &Path) -> io::Result<fs::File> {
+    let file = fs::File::create(root.join("content.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
+pub struct Offer {
+    pub digest: String,
+    pub version: String,
+}
+impl Offer {
+    pub fn valid(&self) -> bool {
+        valid_digest(&self.digest)
+    }
+}
+
+pub fn valid_digest(value: &str) -> bool {
+    value.len() == DIGEST_LEN && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 #[cfg(test)]
@@ -122,29 +193,5 @@ mod tests {
         let options: Updates = serde_json::from_str(r#"{"content":false}"#).unwrap();
         assert!(options.security && options.software && !options.content);
         assert!(serde_json::from_str::<Updates>(r#"{"contents":true}"#).is_err());
-    }
-}
-
-pub const PREVIOUS_ROOT: &str = "BANDMATES_PREVIOUS_ROOT";
-pub const CONTENT_ROOT: &str = "BANDMATES_CONTENT_ROOT";
-pub const READY: &str = "BANDMATES_READY";
-/// Serialize replacing a staged offer with applying it in the player.
-/// Never hold this lock during discovery or a download.
-pub fn content_lock(root: &Path) -> io::Result<fs::File> {
-    let file = fs::File::create(root.join("content.lock"))?;
-    file.lock()?;
-    Ok(file)
-}
-
-pub const OFFER: &str = "offer.json";
-pub const APPLIED: &str = "applied";
-#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
-pub struct Offer {
-    pub digest: String,
-    pub version: String,
-}
-impl Offer {
-    pub fn valid(&self) -> bool {
-        self.digest.len() == 64 && self.digest.bytes().all(|b| b.is_ascii_hexdigit())
     }
 }

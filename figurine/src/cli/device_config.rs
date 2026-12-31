@@ -5,7 +5,7 @@ use figurine::settings;
 use serde::{Deserialize, Deserializer};
 use std::path::Path;
 
-pub(super) const DEFAULT_PATH: &str = ".figurine/device.json";
+pub(super) const DEFAULT_PATH: &str = device::DEVICE_FILE;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
