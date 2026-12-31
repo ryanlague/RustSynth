@@ -1,5 +1,6 @@
 //! Device volume survives session changes. The audio thread reads only the target gain.
-use protocol::volume::{BandVolume, Level, Levels};
+use crate::preferences::VolumeStore;
+use protocol::volume::Levels;
 use std::{
     io,
     path::PathBuf,
@@ -9,14 +10,12 @@ use std::{
     },
 };
 
-pub const DEFAULT_VOLUME_FILE: &str = ".figurine/volume.json";
-
 const RAMP_MS: u32 = 10;
 
 #[derive(Clone)]
 pub struct Volume {
     settings: Arc<Mutex<Levels>>,
-    path: Option<PathBuf>,
+    store: Option<VolumeStore>,
     target: Arc<AtomicU32>,
 }
 
@@ -27,42 +26,17 @@ impl Default for Volume {
 }
 
 impl Volume {
-    fn new(levels: Levels, path: Option<PathBuf>) -> Self {
+    pub(crate) fn new(levels: Levels, store: Option<VolumeStore>) -> Self {
         Self {
             settings: Arc::new(Mutex::new(levels)),
-            path,
+            store,
             target: Arc::new(AtomicU32::new(levels.gain().to_bits())),
         }
     }
 
     pub fn open(path: PathBuf) -> io::Result<Self> {
-        let levels = match std::fs::read(&path) {
-            Ok(bytes) => {
-                let json: serde_json::Value = serde_json::from_slice(&bytes)?;
-                let level = |name: &str| {
-                    let percent = json[name]
-                        .as_u64()
-                        .and_then(|v| u8::try_from(v).ok())
-                        .ok_or_else(|| {
-                            io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                format!("Invalid volume setting {name}"),
-                            )
-                        })?;
-                    Level::new(percent)
-                };
-                Levels {
-                    band: BandVolume {
-                        master: level("master")?,
-                        limit: level("limit")?,
-                    },
-                    player: level("player")?,
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Levels::default(),
-            Err(e) => return Err(e),
-        };
-        Ok(Self::new(levels, Some(path)))
+        let levels = VolumeStore::standalone(&path)?;
+        Ok(Self::new(levels, Some(VolumeStore::Standalone(path))))
     }
 
     pub fn levels(&self) -> Levels {
@@ -76,10 +50,10 @@ impl Volume {
         }
         *current = levels;
         self.target.store(levels.gain().to_bits(), Relaxed);
-        if let Some(path) = &self.path
-            && let Err(e) = save(path, levels)
+        if let Some(store) = &self.store
+            && let Err(e) = store.save(levels)
         {
-            log::error!("Volume applied but could not save {}: {e}", path.display());
+            log::error!("Volume applied but could not save settings: {e}");
         }
     }
 
@@ -94,23 +68,6 @@ impl Volume {
             frames: (rate.saturating_mul(RAMP_MS) / 1000).max(1),
         }
     }
-}
-
-fn save(path: &std::path::Path, levels: Levels) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let data = serde_json::json!({
-        "master": levels.band.master.percent(),
-        "limit": levels.band.limit.percent(),
-        "player": levels.player.percent(),
-    });
-    let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-    let result = std::fs::write(&tmp, data.to_string()).and_then(|_| std::fs::rename(&tmp, path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(tmp);
-    }
-    result
 }
 
 /// A ten-millisecond linear ramp, shared by every channel in a frame.
@@ -155,6 +112,7 @@ impl Ramp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::volume::Level;
 
     fn muted() -> Levels {
         Levels {

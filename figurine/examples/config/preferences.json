@@ -1,0 +1,8 @@
+{
+  "network": "existing",
+  "volume": {
+    "master": 20,
+    "limit": 40,
+    "player": 100
+  }
+}

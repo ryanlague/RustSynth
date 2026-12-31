@@ -1,11 +1,23 @@
 //! Verify launch options and role-specific constraints.
 use super::*;
 
+// Role and control tests must never load or migrate local device settings.
+fn parse_launch<I, T>(args: I) -> clap::error::Result<Args>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    let mut args = Args::try_parse_from(args)?;
+    args.config = Some("examples/config/headless.json".into());
+    args.preferences = Some(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+    Ok(args)
+}
+
 #[test]
 fn conductor_defaults_to_its_first_song_and_rejects_unowned_songs() {
     let base = ["figurine", "--role", "conductor", "--character", "Linnet"];
     let parse = |extra: &[&str]| {
-        Args::try_parse_from(base.into_iter().chain(extra.iter().copied()))
+        parse_launch(base.into_iter().chain(extra.iter().copied()))
             .unwrap()
             .into_startup()
     };
@@ -16,7 +28,7 @@ fn conductor_defaults_to_its_first_song_and_rejects_unowned_songs() {
 
 #[test]
 fn conductor_accepts_owned_song_and_defaults_the_address() {
-    let args = Args::try_parse_from([
+    let args = parse_launch([
         "figurine",
         "--role",
         "conductor",
@@ -27,7 +39,7 @@ fn conductor_accepts_owned_song_and_defaults_the_address() {
     ])
     .unwrap();
     assert_eq!(
-        args.network.address(args.address).unwrap(),
+        network_address(args.network.unwrap_or_default(), args.address).unwrap(),
         DEFAULT_CONDUCTOR
     );
     let (_, role) = args.into_startup().unwrap();
@@ -38,7 +50,7 @@ fn conductor_accepts_owned_song_and_defaults_the_address() {
 #[test]
 fn rejects_positional_song_and_controller_commands() {
     assert!(
-        Args::try_parse_from([
+        parse_launch([
             "figurine",
             "--role",
             "conductor",
@@ -48,13 +60,13 @@ fn rejects_positional_song_and_controller_commands() {
         ])
         .is_err()
     );
-    let (_, role) = Args::try_parse_from(["figurine", "--character", "Wren"])
+    let (_, role) = parse_launch(["figurine", "--character", "Wren"])
         .unwrap()
         .into_startup()
         .unwrap();
     assert!(matches!(role, Role::Auto { song: None }));
     for command in ["play", "pause", "stop", "change-song"] {
-        assert!(Args::try_parse_from(["figurine", command]).is_err());
+        assert!(parse_launch(["figurine", command]).is_err());
     }
 }
 
@@ -66,9 +78,9 @@ fn hotspot_never_falls_back_to_the_existing_network() {
             args.extend(["--song", "dammit"]);
         }
         args.extend(["--network", "hotspot"]);
-        let parsed = Args::try_parse_from(&args).unwrap();
+        let parsed = parse_launch(&args).unwrap();
         assert_eq!(
-            parsed.network.address(parsed.address).unwrap(),
+            network_address(parsed.network.unwrap(), parsed.address).unwrap(),
             SocketAddr::from((HOTSPOT_IP, DEFAULT_CONDUCTOR.port()))
         );
         #[cfg(not(target_os = "linux"))]
@@ -82,11 +94,7 @@ fn hotspot_never_falls_back_to_the_existing_network() {
         );
         let address = DEFAULT_CONDUCTOR.to_string();
         args.extend(["--address", &address]);
-        let error = Args::try_parse_from(args)
-            .unwrap()
-            .into_startup()
-            .err()
-            .unwrap();
+        let error = parse_launch(args).unwrap().into_startup().err().unwrap();
         assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
     }
 }
@@ -94,7 +102,7 @@ fn hotspot_never_falls_back_to_the_existing_network() {
 #[test]
 fn bandmate_can_join_a_remote_conductor() {
     let remote: SocketAddr = "192.168.1.8:9500".parse().unwrap();
-    let args = Args::try_parse_from([
+    let args = parse_launch([
         "figurine",
         "--address",
         "192.168.1.8:9500",
@@ -106,7 +114,10 @@ fn bandmate_can_join_a_remote_conductor() {
         "Oriole",
     ])
     .unwrap();
-    assert_eq!(args.network.address(args.address).unwrap(), remote);
+    assert_eq!(
+        network_address(args.network.unwrap_or_default(), args.address).unwrap(),
+        remote
+    );
     let (_, role) = args.into_startup().unwrap();
     assert!(matches!(
         role,
@@ -118,7 +129,7 @@ fn bandmate_can_join_a_remote_conductor() {
 
 #[test]
 fn song_and_schedule_are_role_specific() {
-    let args = Args::try_parse_from([
+    let args = parse_launch([
         "figurine",
         "--role",
         "bandmate",
@@ -145,7 +156,7 @@ fn song_and_schedule_are_role_specific() {
         if role == "conductor" {
             args.extend(["--song", "dammit"]);
         }
-        Args::try_parse_from(args).unwrap().into_startup()
+        parse_launch(args).unwrap().into_startup()
     };
     assert_eq!(
         parse("conductor").err().unwrap().kind(),
@@ -167,19 +178,19 @@ fn input_modes_work_for_both_roles_and_conflict_with_dev() {
             args.extend(["--song", "hey_jude"]);
         }
         assert!(matches!(
-            Args::try_parse_from(&args).unwrap().input,
+            parse_launch(&args).unwrap().device().unwrap().input,
             InputMode::Remote
         ));
         let mut dev = args.clone();
         dev.push("--dev");
         assert!(matches!(
-            Args::try_parse_from(dev).unwrap().input,
+            parse_launch(dev).unwrap().device().unwrap().input,
             InputMode::Terminal
         ));
         for mode in ["remote", "terminal", "button"] {
             let mut flags = args.clone();
             flags.extend(["--input", mode]);
-            let parsed = Args::try_parse_from(&flags).unwrap();
+            let parsed = parse_launch(&flags).unwrap();
             if mode == "button" && !cfg!(target_os = "linux") {
                 assert_eq!(
                     parsed.into_startup().err().unwrap().kind(),
@@ -190,7 +201,7 @@ fn input_modes_work_for_both_roles_and_conflict_with_dev() {
             }
             flags.push("--dev");
             assert_eq!(
-                Args::try_parse_from(flags).err().unwrap().kind(),
+                parse_launch(flags).err().unwrap().kind(),
                 ErrorKind::ArgumentConflict
             );
         }
@@ -200,14 +211,148 @@ fn input_modes_work_for_both_roles_and_conflict_with_dev() {
 #[test]
 fn status_is_optional_and_independent_of_local_controls() {
     let base = ["figurine", "--role", "bandmate", "--character", "Wren"];
-    let args = Args::try_parse_from(base).unwrap();
-    assert!(args.status.reporter().unwrap().is_none());
-    let parse = |extra: &[&str]| {
-        Args::try_parse_from(base.into_iter().chain(extra.iter().copied())).unwrap()
-    };
+    let args = parse_launch(base).unwrap();
+    assert!(args.device().unwrap().status.reporter().unwrap().is_none());
+    let parse =
+        |extra: &[&str]| parse_launch(base.into_iter().chain(extra.iter().copied())).unwrap();
     let args = parse(&["--dev", "--status", "terminal"]);
-    assert!(matches!(args.input, InputMode::Terminal));
-    assert!(args.status.reporter().unwrap().is_some());
+    assert!(matches!(args.device().unwrap().input, InputMode::Terminal));
+    assert!(args.device().unwrap().status.reporter().unwrap().is_some());
     #[cfg(not(target_os = "linux"))]
-    assert!(parse(&["--status", "neopixel"]).status.reporter().is_err());
+    assert!(
+        parse(&["--status", "neopixel"])
+            .device()
+            .unwrap()
+            .status
+            .reporter()
+            .is_err()
+    );
+}
+
+#[test]
+fn file_settings_yield_to_explicit_arguments_and_dev() {
+    let parse = |extra: &[&str]| {
+        Args::try_parse_from(
+            [
+                "figurine",
+                "--config",
+                "examples/config/pi.json",
+                "--preferences",
+                "examples/config/preferences.json",
+            ]
+            .into_iter()
+            .chain(extra.iter().copied()),
+        )
+        .unwrap()
+        .resolve()
+        .unwrap()
+    };
+    let pi = parse(&[]);
+    assert_eq!(pi.device.character.to_string(), "Robin");
+    assert!(matches!(pi.device.input, InputMode::Button));
+    assert!(matches!(pi.device.status, StatusMode::Neopixel));
+    assert_eq!(pi.preferences.levels().gain(), 0.2);
+    let local = parse(&[
+        "--character",
+        "Wren",
+        "--dev",
+        "--status",
+        "terminal",
+        "--role",
+        "conductor",
+    ]);
+    assert!(matches!(local.device.input, InputMode::Terminal));
+    assert!(matches!(local.device.status, StatusMode::Terminal));
+    assert!(matches!(local.role,Role::Conductor{song} if song=="dammit"));
+    let explicit = parse(&["--input", "remote", "--status", "off"]);
+    assert!(matches!(explicit.device.input, InputMode::Remote));
+    assert!(matches!(explicit.device.status, StatusMode::Off));
+}
+
+#[test]
+fn network_override_and_role_validation_precede_hardware_startup() {
+    let path = std::env::temp_dir().join(format!("{}.json", uuid::Uuid::new_v4()));
+    let original = r#"{"network":"hotspot"}"#;
+    std::fs::write(&path, original).unwrap();
+    let parse = |extra: &[&str]| {
+        Args::try_parse_from(
+            [
+                "figurine",
+                "--config",
+                "examples/config/headless.json",
+                "--preferences",
+                path.to_str().unwrap(),
+            ]
+            .into_iter()
+            .chain(extra.iter().copied()),
+        )
+        .unwrap()
+        .resolve()
+    };
+    assert_eq!(
+        parse(&[]).err().unwrap().kind(),
+        ErrorKind::ArgumentConflict
+    );
+    assert_eq!(
+        parse(&["--role", "bandmate"]).unwrap().network,
+        NetworkMode::Hotspot
+    );
+    assert_eq!(
+        parse(&["--network", "existing"]).unwrap().network,
+        NetworkMode::Existing
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn malformed_or_missing_explicit_device_file_fails_even_with_cli_character() {
+    let path = std::env::temp_dir().join(format!("{}.json", uuid::Uuid::new_v4()));
+    let args = Args::try_parse_from([
+        "figurine",
+        "--config",
+        path.to_str().unwrap(),
+        "--character",
+        "Robin",
+    ])
+    .unwrap();
+    assert!(args.device().is_err());
+    for contents in [
+        r#"{}"#,
+        r#"{"character":"unknown"}"#,
+        r#"{"character":"Robin","network":"existing"}"#,
+        r#"{"character":"Wren","input":"unknown"}"#,
+        r#"{"character":"Wren","status":"invalid"}"#,
+        "{",
+        r#"{"character":"Wren"} {}"#,
+    ] {
+        std::fs::write(&path, contents).unwrap();
+        assert!(
+            args.device()
+                .err()
+                .unwrap()
+                .to_string()
+                .contains(path.to_str().unwrap())
+        );
+    }
+    std::fs::write(&path, r#"{"character":"Wren","input":"bad"}"#).unwrap();
+    assert!(args.device().err().unwrap().to_string().contains("input:"));
+    std::fs::write(&path, r#"{"character":"Wren"}"#).unwrap();
+    let device = args.device().unwrap();
+    assert!(matches!(device.input, InputMode::Remote));
+    assert!(matches!(device.status, StatusMode::Off));
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn writable_paths_cannot_replace_the_device_file() {
+    for flag in ["--preferences", "--volume-file", "--diagnostics-log"] {
+        let args =
+            Args::try_parse_from(["figurine", "--config", "device.json", flag, "./device.json"])
+                .unwrap();
+        assert_eq!(
+            args.resolve().err().unwrap().kind(),
+            ErrorKind::ArgumentConflict
+        );
+    }
 }

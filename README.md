@@ -2,6 +2,7 @@
 
 A Rust synth learning project with live keyboard playback and WAV rendering.
 
+See the [figurine software checklist](docs/figurine-checklist.md) for work that can be tested before the hardware arrives.
 
 The shared `APP_NAME` in `engine/src/config.rs` controls product naming.
 Keep `slug` and `env_prefix` stable to preserve existing password paths and
@@ -370,8 +371,61 @@ recordings, rather than audio exports; `--wav` still renders the built-in demo.
 ## Figurine characters
 
 Each character has its own pitched sounds, voice modes, drum kit, and preferred
-instrument family. Each figurine requires `--character`. Multiple copies of a character can join, and they keep distinct
+instrument family. Set the character in the device file or with `--character`.
+Multiple copies of a character can join, and they keep distinct
 labels such as **Wren** and **Wren 2** while connected.
+
+### Device configuration
+
+Try the [Mac](figurine/examples/config/mac.json),
+[Pi with peripherals](figurine/examples/config/pi.json) or
+[headless](figurine/examples/config/headless.json) example from the repository root.
+To start on loopback with keyboard controls, run
+
+```sh
+cargo run -p figurine -- --config figurine/examples/config/mac.json --role conductor
+```
+
+To set a local default, copy the desired example to `.figurine/device.json`.
+These commands keep an existing file intact.
+
+```sh
+mkdir -p .figurine
+cp -n figurine/examples/config/mac.json .figurine/device.json
+cargo run -p figurine
+```
+
+The application only reads this file. A supplied file must include a registered
+`character`. Optional `input` accepts `remote` (default), `terminal` or `button`.
+Optional `status` accepts `off` (default), `terminal` or `neopixel`. Omit the
+file entirely to keep using `--character`. An explicit `--config` must exist.
+Invalid files and unknown fields fail at startup.
+
+Mutable preferences live in `.figurine/preferences.json`, independent of the
+device file. A [sample preferences file](figurine/examples/config/preferences.json)
+uses reduced volume for bench testing. Copy it to a writable location before
+using it. Both top-level fields are optional. If you supply `volume`, include
+all three integer percentages from 0 to 100.
+
+```json
+{
+  "network": "existing",
+  "volume": { "master": 20, "limit": 40, "player": 100 }
+}
+```
+
+- Explicit CLI settings take priority over saved settings, then built-in
+  defaults. For example, `--character Wren --dev` temporarily chooses Wren and
+  terminal input. Use either `--dev` or `--input`.
+- Network defaults to `existing`. A saved `hotspot` preference requires Linux
+  and an explicit `--role conductor` or `--role bandmate`. Override it for one
+  run with `--network existing`. Keep [Wi-Fi credentials](docs/figurine-wifi.md)
+  separate. Network changes take effect on restart.
+- Role, address, song, scheduling, unrestricted playback, logging and recovery
+  options remain launch arguments. Paths are relative to the working directory.
+- Give concurrent instances separate `--preferences` paths. The same preferences
+  path retains its volume when you swap characters or change `--config`.
+  A missing preferences file uses defaults until volume changes.
 
 ### Automatic bands
 
@@ -506,8 +560,13 @@ slider per connected figurine. Release a slider to apply it. The physical
 button gestures are unchanged.
 
 Each figurine stores its own level and the last band's master and limit in
-`.figurine/volume.json`. Use a different `--volume-file` for each figurine
-running in the same directory. Joining adopts the host's master and limit
+[preferences](#device-configuration). With default paths, if preferences
+are absent, startup copies the previous `.figurine/volume.json` into the
+new format and keeps the original. A custom `--preferences` path starts
+independently. The legacy `--volume-file` option still reads and writes a
+standalone volume file and bypasses migration.
+
+Joining adopts the host's master and limit
 while retaining the device's individual level. A replacement host starts
 with its last received settings. The simulator remembers each slot and
 character under `.figurine/simulator-<port>/`. Use `--port 0` for a temporary
@@ -529,8 +588,8 @@ target/release/figurine-check --test network --address 127.0.0.1:9000
 
 - **Output** checks the default audio format without playing anything.
 - **Speaker** sends a one-second 440 Hz tone with short fades, at 4% digital
-  peak scaled by saved volume. Pass the same `--volume-file` if using a custom
-  path. Listen for distortion or silence. A successful stream alone cannot
+  peak scaled by saved volume. Pass the same `--preferences` or `--volume-file`
+  options as the player. Listen for distortion or silence. A successful stream alone cannot
   verify the speaker.
 - **Button** prints GPIO edges, press count and recognized gestures without
   executing commands. Use Ctrl-C to finish. No detected presses means failure.

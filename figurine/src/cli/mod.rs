@@ -1,15 +1,19 @@
 //! Parse launch options and assemble the dependencies for one figurine.
+mod device_config;
 mod diagnostics;
 use clap::{CommandFactory, Parser, ValueEnum, builder::ArgPredicate, error::ErrorKind};
 use controller::{DEFAULT_CONDUCTOR, Schedule};
+use device_config::DeviceConfig;
 use engine::character::Character;
 use figurine::{
     Figurine, Role,
     input::{InputSource, RemoteOnly, TerminalInput},
     network::{ExistingNetwork, HOTSPOT_IP, NetworkProvider, TcpConnector, hotspot},
+    preferences::{DEFAULT_PREFERENCES_FILE, NetworkMode, Preferences},
     status::{self, StatusReporter},
 };
-use std::net::SocketAddr;
+use serde::Deserialize;
+use std::{net::SocketAddr, path::PathBuf};
 
 #[derive(Clone, Copy, ValueEnum)]
 enum CliRole {
@@ -27,7 +31,14 @@ impl CliRole {
         schedule: Option<Schedule>,
     ) -> clap::error::Result<Role> {
         match self {
-            Self::Auto if schedule.is_none() => Ok(Role::Auto { song }),
+            Self::Auto if schedule.is_none() => {
+                if !unrestricted && let Some(name) = &song {
+                    character
+                        .require_song(name)
+                        .map_err(|e| Args::conflict(&e))?;
+                }
+                Ok(Role::Auto { song })
+            }
             Self::Auto => Err(Args::conflict("--schedule requires --role bandmate")),
             Self::Conductor if schedule.is_some() => Err(Args::conflict(
                 "--schedule is only available with --role bandmate",
@@ -46,37 +57,25 @@ impl CliRole {
     }
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum NetworkMode {
-    Existing,
-    Hotspot,
-}
-
-impl NetworkMode {
-    fn provider(self) -> clap::error::Result<Box<dyn NetworkProvider>> {
-        Ok(match self {
-            NetworkMode::Existing => Box::new(ExistingNetwork),
-            NetworkMode::Hotspot => hotspot().map_err(|error| {
-                Args::command().error(ErrorKind::InvalidValue, error.to_string())
-            })?,
-        })
-    }
-
-    fn address(self, address: Option<SocketAddr>) -> clap::error::Result<SocketAddr> {
-        match (self, address) {
-            (Self::Existing, address) => Ok(address.unwrap_or(DEFAULT_CONDUCTOR)),
-            (Self::Hotspot, None) => {
-                Ok(SocketAddr::new(HOTSPOT_IP.into(), DEFAULT_CONDUCTOR.port()))
-            }
-            (Self::Hotspot, Some(_)) => Err(Args::conflict(
-                "--address is only available with --network existing",
-            )),
+fn network_address(
+    network: NetworkMode,
+    address: Option<SocketAddr>,
+) -> clap::error::Result<SocketAddr> {
+    match (network, address) {
+        (NetworkMode::Existing, address) => Ok(address.unwrap_or(DEFAULT_CONDUCTOR)),
+        (NetworkMode::Hotspot, None) => {
+            Ok(SocketAddr::new(HOTSPOT_IP.into(), DEFAULT_CONDUCTOR.port()))
         }
+        (NetworkMode::Hotspot, Some(_)) => Err(Args::conflict(
+            "--address is only available with --network existing",
+        )),
     }
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, Default, ValueEnum, Deserialize)]
+#[serde(rename_all = "lowercase")]
 enum InputMode {
+    #[default]
     Remote,
     Button,
     Terminal,
@@ -98,8 +97,10 @@ impl InputMode {
     }
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, Default, ValueEnum, Deserialize)]
+#[serde(rename_all = "lowercase")]
 enum StatusMode {
+    #[default]
     Off,
     Terminal,
     Neopixel,
@@ -126,12 +127,15 @@ impl StatusMode {
 #[derive(Parser)]
 #[command(about = "Run a figurine")]
 pub(crate) struct Args {
+    #[arg(long, help = format!("Read-only device configuration (default {})", device_config::DEFAULT_PATH))]
+    config: Option<PathBuf>,
+
     /// Discover a band on a trusted LAN, or explicitly host or join.
     #[arg(long, value_enum, default_value_t = CliRole::Auto)]
     role: CliRole,
 
     #[arg(long, help = format!("Figurine character. Choose from {}", Character::names()))]
-    character: Character,
+    character: Option<Character>,
 
     /// Initial song ID. Defaults to the character's first owned song.
     #[arg(long)]
@@ -145,8 +149,8 @@ pub(crate) struct Args {
     address: Option<SocketAddr>,
 
     /// Use the current network or host/join the figurine Wi-Fi on Linux.
-    #[arg(long, value_enum, default_value_t = NetworkMode::Existing)]
-    network: NetworkMode,
+    #[arg(long, value_enum)]
+    network: Option<NetworkMode>,
 
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..),
           help = format!("Hotspot bandmate retry window in seconds (default {})", figurine::RECOVERY_TIMEOUT_SECS))]
@@ -162,31 +166,41 @@ pub(crate) struct Args {
     #[arg(
         long,
         value_enum,
-        default_value_t = InputMode::Remote,
         default_value_if("dev", ArgPredicate::IsPresent, "terminal"),
         conflicts_with = "dev"
     )]
-    input: InputMode,
+    input: Option<InputMode>,
 
     /// Shortcut for --input terminal.
     #[arg(long)]
     dev: bool,
 
     /// Report local status.
-    #[arg(long, value_enum, default_value_t = StatusMode::Off)]
-    status: StatusMode,
+    #[arg(long, value_enum)]
+    status: Option<StatusMode>,
 
-    /// Persistent settings for this device. Give simultaneous instances separate paths.
-    #[arg(long, default_value = figurine::volume::DEFAULT_VOLUME_FILE)]
-    volume_file: std::path::PathBuf,
+    #[arg(long, help = format!("Mutable device preferences (default {DEFAULT_PREFERENCES_FILE})"))]
+    preferences: Option<PathBuf>,
+
+    /// Override only the volume storage with a standalone file.
+    #[arg(long)]
+    volume_file: Option<PathBuf>,
 
     /// Write device health to a new CSV file once per second.
     #[arg(long)]
-    diagnostics_log: Option<std::path::PathBuf>,
+    diagnostics_log: Option<PathBuf>,
 
     /// Minimum log level: off, error, warn, info, debug, or trace.
     #[arg(long, default_value_t = log::LevelFilter::Info)]
     pub(crate) log_level: log::LevelFilter,
+}
+
+struct Startup {
+    device: DeviceConfig,
+    network: NetworkMode,
+    connector: TcpConnector,
+    preferences: Preferences,
+    role: Role,
 }
 
 impl Args {
@@ -194,13 +208,10 @@ impl Args {
         Self::command().error(ErrorKind::ArgumentConflict, message)
     }
 
-    pub(crate) fn into_startup(self) -> clap::error::Result<(Figurine, Role)> {
-        let role =
-            self.role
-                .resolve(self.song, self.character, self.unrestricted, self.schedule)?;
+    fn connector(&self, network: NetworkMode) -> clap::error::Result<TcpConnector> {
         if self.recovery_timeout_secs.is_some()
             && !matches!(
-                (self.network, self.role),
+                (network, self.role),
                 (NetworkMode::Hotspot, CliRole::Bandmate)
             )
         {
@@ -208,32 +219,109 @@ impl Args {
                 "--recovery-timeout-secs requires --role bandmate --network hotspot",
             ));
         }
-        let connector = if matches!(self.role, CliRole::Auto) {
-            if self.address.is_some() || matches!(self.network, NetworkMode::Hotspot) {
+        if matches!(self.role, CliRole::Auto) {
+            if self.address.is_some() || network == NetworkMode::Hotspot {
                 return Err(Self::conflict(
                     "Automatic discovery uses the existing LAN. Use an explicit role for --address or --network hotspot",
                 ));
             }
-            TcpConnector::lan()
-        } else {
-            TcpConnector::new(self.network.address(self.address)?)
+            return Ok(TcpConnector::lan());
+        }
+        Ok(TcpConnector::new(network_address(network, self.address)?))
+    }
+
+    fn device(&self) -> clap::error::Result<DeviceConfig> {
+        DeviceConfig::resolve(self).map_err(|e| Self::command().error(ErrorKind::InvalidValue, e))
+    }
+
+    fn validate_paths(&self) -> clap::error::Result<()> {
+        use std::path::Path;
+        let device = self
+            .config
+            .as_deref()
+            .unwrap_or(Path::new(device_config::DEFAULT_PATH));
+        let prefs = self
+            .preferences
+            .as_deref()
+            .unwrap_or(Path::new(DEFAULT_PREFERENCES_FILE));
+        let volume = self.volume_file.as_deref();
+        use figurine::settings::same_path;
+        if same_path(device, prefs) || volume.is_some_and(|path| same_path(device, path)) {
+            return Err(Self::conflict(
+                "Device configuration and writable settings must use different files",
+            ));
+        }
+        if let Some(log) = self.diagnostics_log.as_deref()
+            && [Some(device), Some(prefs), volume]
+                .into_iter()
+                .flatten()
+                .any(|path| same_path(log, path))
+        {
+            return Err(Self::conflict(
+                "--diagnostics-log must be separate from device and preference files",
+            ));
+        }
+        Ok(())
+    }
+
+    fn resolve(&self) -> clap::error::Result<Startup> {
+        self.validate_paths()?;
+        let device = self.device()?;
+        let role = self.role.resolve(
+            self.song.clone(),
+            device.character,
+            self.unrestricted,
+            self.schedule,
+        )?;
+        if let Role::Auto { song: Some(song) } | Role::Conductor { song } = &role {
+            engine::storage::songs::get(song).map_err(|e| {
+                Self::command().error(ErrorKind::InvalidValue, format!("Invalid song {song}: {e}"))
+            })?;
+        }
+        let preferences = Preferences::open(self.preferences.clone(), self.volume_file.clone())
+            .map_err(|e| {
+                Self::command().error(ErrorKind::Io, format!("Cannot load preferences: {e}"))
+            })?;
+        let network = self.network.unwrap_or(preferences.network);
+        let connector = self.connector(network)?;
+        Ok(Startup {
+            device,
+            network,
+            connector,
+            preferences,
+            role,
+        })
+    }
+
+    pub(crate) fn into_startup(self) -> clap::error::Result<(Figurine, Role)> {
+        let Startup {
+            device,
+            network,
+            connector,
+            preferences,
+            role,
+        } = self.resolve()?;
+        let network_provider: Box<dyn NetworkProvider> = match network {
+            NetworkMode::Existing => Box::new(ExistingNetwork),
+            NetworkMode::Hotspot => hotspot().map_err(|error| {
+                Self::command().error(ErrorKind::InvalidValue, error.to_string())
+            })?,
         };
-        let network_provider = self.network.provider()?;
-        let input = self.input.source()?;
-        let reporter = self.status.reporter().map_err(|e| {
+        let input = device.input.source()?;
+        let reporter = device.status.reporter().map_err(|e| {
             Self::command().error(ErrorKind::Io, format!("Cannot open status output: {e}"))
         })?;
-        let mut figurine =
-            Figurine::new(self.character, network_provider, Box::new(connector), input)
-                .with_unrestricted(self.unrestricted)
-                .with_volume(
-                    figurine::volume::Volume::open(self.volume_file.clone()).map_err(|e| {
-                        Self::command().error(
-                            ErrorKind::Io,
-                            format!("Cannot read {}: {e}", self.volume_file.display()),
-                        )
-                    })?,
-                );
+        let volume = preferences.into_volume().map_err(|e| {
+            Self::command().error(ErrorKind::Io, format!("Cannot import saved volume: {e}"))
+        })?;
+        let mut figurine = Figurine::new(
+            device.character,
+            network_provider,
+            Box::new(connector),
+            input,
+        )
+        .with_unrestricted(self.unrestricted)
+        .with_volume(volume);
         let reporter = match self.diagnostics_log {
             Some(path) => Some(diagnostics::record(&path, reporter).map_err(|e| {
                 Self::command().error(

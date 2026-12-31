@@ -2,7 +2,7 @@
 use clap::{Parser, ValueEnum};
 use figurine::{
     output::{AudioOutput, Result, Speakers},
-    volume::Volume,
+    preferences::Preferences,
 };
 use std::{
     path::PathBuf,
@@ -36,8 +36,11 @@ struct Args {
     #[arg(long, default_value_t=controller::DEFAULT_CONDUCTOR)]
     address: std::net::SocketAddr,
     /// Use the same settings as the figurine for speaker volume.
-    #[arg(long, default_value = figurine::volume::DEFAULT_VOLUME_FILE)]
-    volume_file: PathBuf,
+    #[arg(long)]
+    preferences: Option<PathBuf>,
+    /// Use a standalone volume file instead of the saved volume.
+    #[arg(long)]
+    volume_file: Option<PathBuf>,
 }
 
 fn main() -> Result<()> {
@@ -57,7 +60,9 @@ fn main() -> Result<()> {
                 output.channels()
             );
             if matches!(args.test, Check::Speaker) {
-                let gain = Volume::open(args.volume_file)?.levels().gain();
+                let gain = Preferences::open(args.preferences, args.volume_file)?
+                    .levels()
+                    .gain();
                 speaker(output, gain, &stop)?;
             }
         }
