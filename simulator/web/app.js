@@ -201,35 +201,56 @@ function tools() {
   $('cut').disabled = !d.power || d.state === 'Stopping';
   $('remove').hidden = state.devices.length === 1;
 }
+function transportPlayer() {
+  return state.devices.find((d) => d.id === state.transportId);
+}
+function syncSong(song) {
+  const picker = $('song');
+  if (document.activeElement === picker || picker.value === song) return;
+
+  // A remote conductor can be playing a song that isn't installed here.
+  picker.querySelector('[data-remote]')?.remove();
+  picker.value = song;
+  if (song && picker.selectedIndex === -1) {
+    const option = new Option(title(song), song, false, true);
+    option.dataset.remote = '';
+    picker.add(option);
+  }
+}
 function draw(next) {
   state = next;
   syncCards(state.devices);
-  const host = state.devices.find((d) => d.host) || { state: 'Waiting' },
-    playing = host.playback === 'Playing';
-  const ok = ['Connected', 'Audio error'].includes(host.state);
-  setText($('connection'), 'Local session');
-  $('connection').dataset.tone = 'mint';
+  const player = transportPlayer();
+  const playing = player?.playback === 'Playing';
+  const connection = $('connection');
+  setText(connection, state.network);
+  connection.dataset.tone = player ? 'mint' : 'off';
+  connection.title = !player
+    ? 'Waiting for a simulated figurine to connect'
+    : player.host
+      ? 'Network host · ' + label(player)
+      : 'Network host · another device';
   setText($('count'), state.devices.length + ' / ' + state.limit);
   $('invite').hidden = state.devices.length !== 1;
   $('add').disabled = state.devices.length >= state.limit;
-  $('play').disabled = $('stop').disabled = $('song').disabled = !ok || state.pending;
+  $('play').disabled = $('stop').disabled = $('song').disabled = !player || state.pending;
   const action = playing ? 'Pause' : 'Play';
   if ($('play').textContent.trim() !== action)
     $('play').innerHTML = icon(action.toLowerCase()) + action;
-  if (document.activeElement !== $('song')) $('song').value = state.song;
+  syncSong(state.song);
   setText(
     $('playback'),
     state.queued
       ? 'Queued'
       : state.pending
         ? 'Scheduled'
-        : ok
-          ? host.playback === 'Held'
+        : player
+          ? player.playback === 'Held'
             ? 'On hold'
-            : host.playback
-          : host.state,
+            : player.playback
+          : 'Waiting',
   );
-  setText($('beat'), ok && playing ? (host.beat + 1).toFixed(1) : '—');
+  setText($('beat'), playing ? (player.beat + 1).toFixed(1) : '—');
   setText($('output'), state.silent ? 'Silent' : 'Speakers');
   state.devices.forEach(display);
   tools();
@@ -249,7 +270,7 @@ function draw(next) {
 }
 $('stop').innerHTML = icon('stop');
 $('play').onclick = () =>
-  act(state.devices.find((d) => d.host)?.playback === 'Playing' ? 'pause' : 'play');
+  act(transportPlayer()?.playback === 'Playing' ? 'pause' : 'play');
 $('stop').onclick = () => act('stop');
 $('song').onchange = (e) => {
   act('song', { name: e.target.value });
@@ -324,6 +345,7 @@ async function poll() {
     }
     batteryEdit = null;
     alive = false;
+    $('connection').title = '';
     $('connection').textContent = 'Disconnected';
     $('connection').dataset.tone = 'warn';
   }

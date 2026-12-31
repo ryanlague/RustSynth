@@ -1,6 +1,4 @@
 //! Parse launch options and assemble the dependencies for one figurine.
-#[cfg(feature = "preview")]
-mod preview;
 use clap::{CommandFactory, Parser, ValueEnum, builder::ArgPredicate, error::ErrorKind};
 use controller::{DEFAULT_CONDUCTOR, Schedule};
 use engine::character::Character;
@@ -102,23 +100,14 @@ impl InputMode {
 enum StatusMode {
     Off,
     Terminal,
-    #[cfg(feature = "preview")]
-    Simulated,
     Neopixel,
 }
 
-type DeviceIo = (Box<dyn InputSource>, Option<Box<dyn StatusReporter>>);
-
 impl StatusMode {
-    fn outputs(self, input: Box<dyn InputSource>) -> std::io::Result<DeviceIo> {
+    fn reporter(self) -> std::io::Result<Option<Box<dyn StatusReporter>>> {
         let reporter: Box<dyn StatusReporter> = match self {
-            Self::Off => return Ok((input, None)),
+            Self::Off => return Ok(None),
             Self::Terminal => Box::new(status::TerminalReporter::default()),
-            #[cfg(feature = "preview")]
-            Self::Simulated => {
-                let (input, reporter) = preview::simulated(input)?;
-                return Ok((input, Some(reporter)));
-            }
             #[cfg(target_os = "linux")]
             Self::Neopixel => status::neopixel()?,
             #[cfg(not(target_os = "linux"))]
@@ -128,7 +117,7 @@ impl StatusMode {
                 ));
             }
         };
-        Ok((input, Some(reporter)))
+        Ok(Some(reporter))
     }
 }
 
@@ -203,23 +192,23 @@ impl Args {
                 "--recovery-timeout-secs requires --role bandmate --network hotspot",
             ));
         }
-        let address = if matches!(self.role, CliRole::Auto) {
+        let connector = if matches!(self.role, CliRole::Auto) {
             if self.address.is_some() || matches!(self.network, NetworkMode::Hotspot) {
                 return Err(Self::conflict(
                     "Automatic discovery uses the existing LAN. Use an explicit role for --address or --network hotspot",
                 ));
             }
-            SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, DEFAULT_CONDUCTOR.port()))
+            TcpConnector::lan()
         } else {
-            self.network.address(self.address)?
+            TcpConnector::new(self.network.address(self.address)?)
         };
         let network_provider = self.network.provider()?;
-        let connector = Box::new(TcpConnector::new(address));
         let input = self.input.source()?;
-        let (input, reporter) = self.status.outputs(input).map_err(|e| {
+        let reporter = self.status.reporter().map_err(|e| {
             Self::command().error(ErrorKind::Io, format!("Cannot open status output: {e}"))
         })?;
-        let mut figurine = Figurine::new(self.character, network_provider, connector, input);
+        let mut figurine =
+            Figurine::new(self.character, network_provider, Box::new(connector), input);
         if let Some(reporter) = reporter {
             figurine = figurine.with_reporter(reporter);
         }

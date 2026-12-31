@@ -1,5 +1,5 @@
 //! Device slots survive power cycles. A running slot owns exactly one figurine.
-use crate::device::{Airspace, Device};
+use crate::{device::Device, network::Network};
 use controller::Controller;
 use engine::{
     character::Character,
@@ -44,7 +44,7 @@ pub struct Band {
     slots: Vec<Slot>,
     retiring: Vec<Device>,
     next: u64,
-    air: Airspace,
+    network: Network,
     leader: Option<u64>,
     song: String,
     silent: bool,
@@ -55,13 +55,13 @@ pub struct Band {
 }
 
 impl Band {
-    pub fn new(song: String, character: Character, silent: bool) -> Result<Self> {
+    pub fn new(song: String, character: Character, silent: bool, network: Network) -> Result<Self> {
         songs::get(&song)?;
         let mut band = Self {
             slots: vec![Slot::new(1, character, true)],
             retiring: Vec::new(),
             next: 2,
-            air: Airspace::default(),
+            network,
             leader: None,
             song,
             silent,
@@ -86,6 +86,15 @@ impl Band {
             .ok_or_else(|| "Unknown figurine".into())
     }
     pub fn tick(&mut self) {
+        self.reap_workers();
+        let now = Instant::now();
+        for slot in &mut self.slots {
+            slot.tick(now, self.network, &self.song, self.silent);
+        }
+        self.observe_session();
+    }
+
+    fn reap_workers(&mut self) {
         // A graceful leave can require a handoff. Keep serving the other buttons.
         self.retiring.retain(|device| !device.finished());
         if self.command.as_ref().is_some_and(|c| c.is_finished()) {
@@ -99,31 +108,9 @@ impl Band {
                 self.record(format!("Command failed · {e}"));
             }
         }
-        let now = Instant::now();
-        for slot in &mut self.slots {
-            slot.tick_battery(now);
-            slot.reap();
-            if slot.power && slot.device.is_none() {
-                let offline = !slot.online || !slot.member || slot.error.is_some();
-                match Device::start(
-                    slot.id,
-                    self.air.clone(),
-                    slot.character,
-                    self.song.clone(),
-                    self.silent,
-                    offline,
-                ) {
-                    Ok(device) => {
-                        slot.device = Some(device);
-                        slot.apply();
-                    }
-                    Err(e) => {
-                        slot.error = Some(e.to_string());
-                        slot.power = false;
-                    }
-                }
-            }
-        }
+    }
+
+    fn observe_session(&mut self) {
         let leader = self
             .slots
             .iter()
@@ -135,40 +122,60 @@ impl Band {
                 self.record(format!("#{id} · Conductor"));
             }
         }
-        let (_, snapshot) = self.host_snapshot();
-        let playback = snapshot.status.map(|s| s.playback);
+        let (playback, song) = self
+            .transport_device()
+            .map(|(_, device)| device.now_playing())
+            .unwrap_or_default();
         if self.playback != playback {
             self.playback = playback;
             if let Some(p) = playback {
                 self.record(format!("Playback · {p:?}"));
             }
         }
-        if !snapshot.song.is_empty() && snapshot.song != self.song {
-            self.song = snapshot.song;
+        if !song.is_empty() && song != self.song {
+            self.song = song;
             self.record(format!("Selected {}", self.song));
         }
     }
 
-    fn host_snapshot(&self) -> (Option<u64>, crate::device::Snapshot) {
-        let host = self.air.current().map(|(id, _)| id);
-        let snapshot = self
-            .slots
-            .iter()
-            .find(|slot| Some(slot.id) == host)
-            .and_then(|slot| slot.device.as_ref())
-            .map(Device::snapshot)
-            .unwrap_or_default();
-        (host, snapshot)
+    // Prefer the host for queued changes. When a Pi hosts, any connected player
+    // can report the confirmed song and forward commands through its own controls.
+    fn transport_device(&self) -> Option<(u64, &Device)> {
+        let mut fallback = None;
+        for slot in &self.slots {
+            let Some(device) = slot.connected_device() else {
+                continue;
+            };
+            if device.is_host() {
+                return Some((slot.id, device));
+            }
+            fallback.get_or_insert((slot.id, device));
+        }
+        fallback
+    }
+
+    fn controller(&self) -> Result<Controller> {
+        let (_, device) = self.transport_device().ok_or("Waiting for a band")?;
+        if self.command.is_some() || device.pending() {
+            return Err("A transport change is in progress".into());
+        }
+        Ok(device.controller.clone())
     }
 
     pub fn state(&self) -> Value {
-        let (host, info) = self.host_snapshot();
+        let transport = self.transport_device();
+        let transport_id = transport.map(|(id, _)| id);
+        let (queued, pending) = transport
+            .map(|(_, device)| device.handoff())
+            .unwrap_or_default();
         let seconds = self.started.elapsed().as_secs_f32();
         json!({
-            "song": self.song, "queued": info.queued,
-            "pending": info.pending || self.command.is_some(),
+            "network": self.network.label(), "transportId": transport_id,
+            "song": &self.song,
+            "queued": queued,
+            "pending": pending || self.command.is_some(),
             "silent": self.silent, "limit": MAX_BAND_MEMBERS, "log": self.log,
-            "devices": self.slots.iter().map(|s| s.view(host == Some(s.id), seconds)).collect::<Vec<_>>()
+            "devices": self.slots.iter().map(|s| s.view(seconds)).collect::<Vec<_>>()
         })
     }
 
@@ -181,11 +188,7 @@ impl Band {
     }
 
     fn command(&mut self, action: Action) -> Result<()> {
-        let address = self.air.current().ok_or("Waiting for a band")?.1;
-        if self.command.is_some() {
-            return Err("A transport command is in progress".into());
-        }
-        let controller = Controller::new(address);
+        let controller = self.controller()?;
         self.command = Some(
             thread::Builder::new()
                 .name("transport".into())

@@ -10,6 +10,8 @@ impl Figurine {
         self.network_provider.join_network()?;
         while !self.shutdown.requested() {
             let result = match self.connector.discover() {
+                // A power-off during probing must not start a new session.
+                _ if self.shutdown.requested() => return Ok(()),
                 Ok(Discovery::Host(endpoint, advertise)) => {
                     let (song, tempo) = self
                         .devices

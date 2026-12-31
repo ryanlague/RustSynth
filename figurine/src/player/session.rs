@@ -25,6 +25,10 @@ enum Playback {
 }
 
 impl Playback {
+    fn pending(self) -> bool {
+        matches!(self, Self::Starting | Self::Pausing | Self::Superseding)
+    }
+
     fn confirm(&mut self, take: impl FnOnce() -> Result<bool>) -> Result<bool> {
         let next = match self {
             Self::Idle => return Ok(false),
@@ -93,11 +97,14 @@ impl PlayerSession {
         leaving: impl Fn() -> bool,
         on_ready: impl FnOnce(),
     ) -> Result<()> {
+        // Local observers get the complete transport directly from the conductor.
+        let remote = devices.observer.as_deref().filter(|_| !self.is_local());
         let mut session = ActiveSession::new(self, &devices)?;
         let mut replacing = false;
         devices.status.connected();
         on_ready();
         loop {
+            let was_pending = session.playback.pending();
             match Command::read(&mut session.player.stream).map_err(connection_error)? {
                 Command::BandState(protocol::BandState {
                     stopped,
@@ -109,6 +116,9 @@ impl PlayerSession {
                         devices.status.rewind();
                     }
                     devices.status.leadership(leader == session.player.id);
+                    if let Some(observer) = remote {
+                        observer.transport(&song, None, session.playback.pending());
+                    }
                     *devices.recovery.lock().unwrap() = Some((song, tempo.value()));
                 }
                 Command::Rediscover => {
@@ -160,6 +170,13 @@ impl PlayerSession {
                     return Ok(());
                 }
             }
+            // Only the conductor can confirm that every player has switched.
+            if !was_pending
+                && session.playback.pending()
+                && let Some(observer) = remote
+            {
+                observer.handoff_started();
+            }
         }
     }
 }
@@ -191,10 +208,7 @@ impl ActiveSession {
     }
 
     fn require_confirmed(&self) -> Result<()> {
-        if matches!(
-            self.playback,
-            Playback::Starting | Playback::Pausing | Playback::Superseding
-        ) {
+        if self.playback.pending() {
             return Err("Previous audio change has not been confirmed".into());
         }
         Ok(())

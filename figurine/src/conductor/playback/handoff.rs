@@ -113,9 +113,8 @@ impl Conductor {
                 Ok(())
             })?;
         if all_applied {
-            if matches!(self.playback, Playback::Stopped) {
-                self.announcement.invalidate();
-            }
+            // Report completion even if only the track assignments changed.
+            self.announcement.invalidate();
             self.band
                 .confirm_membership(&handoff.player_ids, self.playback.is_running());
             if matches!(self.playback, Playback::Stopped)

@@ -45,13 +45,23 @@ pub(super) fn discover(bind: SocketAddr) -> io::Result<Discovery> {
 }
 
 fn find_host(target: SocketAddr, id: Uuid) -> io::Result<Option<SocketAddr>> {
-    let probe = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
-    probe.set_broadcast(true)?;
+    let loopback = target.ip().is_loopback();
+    let source = if loopback {
+        Ipv4Addr::LOCALHOST
+    } else {
+        Ipv4Addr::UNSPECIFIED
+    };
+    let probe = UdpSocket::bind((source, 0))?;
+    probe.set_broadcast(!loopback)?;
     let query = packet(QUERY, id);
     let expected = packet(HOST, id);
     let interval = PROBE_INTERVAL + Duration::from_millis(u64::from(id.as_bytes()[0]));
     // Repeat probes with jitter so simultaneous boots usually converge before binding.
     for _ in 0..PROBE_ROUNDS {
+        // Some interfaces never loop broadcasts back to other local players.
+        if !loopback {
+            probe.send_to(&query, (Ipv4Addr::LOCALHOST, target.port()))?;
+        }
         probe.send_to(&query, target)?;
         let until = Instant::now() + interval;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
@@ -84,7 +94,7 @@ fn host(bind: SocketAddr, target: SocketAddr, id: Uuid) -> io::Result<Discovery>
     let socket = UdpSocket::bind(bind)?;
     socket.set_nonblocking(true)?;
     socket.set_broadcast(true)?;
-    let endpoint = TcpConnector::bind(bind)?.1;
+    let endpoint = TcpConnector::new(bind).listen_for_connections()?;
     let next = Cell::new(Instant::now());
     Ok(Discovery::Host(
         endpoint,

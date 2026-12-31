@@ -381,7 +381,7 @@ On a trusted existing LAN, run this on each Pi, changing the character as desire
 cargo run --release -p figurine -- --character Robin --input button --status neopixel
 ```
 
-The default `--role auto` searches for one band using IPv4 broadcasts on UDP 9000.
+The default `--role auto` searches for one band over loopback and IPv4 broadcast on UDP 9000.
 If none answers, the device listens on TCP 9000 on all interfaces. Anyone on
 the network can issue commands. Keep the same song library on every device.
 `--song` chooses the initial song if this device starts the band (default
@@ -495,7 +495,7 @@ GPIO v2 debounce support. Wait for the ready log. Linux filters contact bounce f
 25 ms. The input worker discards events older than 500 ms. Use Ctrl+C or
 SIGTERM to exit.
 
-GPIO switches and browser buttons share one Rust gesture handler.
+GPIO switches and simulator buttons share one Rust gesture handler.
 
 | Gesture | Action |
 | --- | --- |
@@ -520,7 +520,7 @@ Stop and rewind is available from the controller and simulator toolbar.
 On the Pi the gesture exits the figurine process. The board stays powered.
 Restart the program manually until a hardware power controller is available.
 
-**Local band simulator**
+**Band simulator**
 
 From the workspace root, start with a single Robin or add players at launch.
 
@@ -540,7 +540,7 @@ Use `--character` to choose the first figurine or `--silent` to render without s
   The song picker switches at the earliest synchronized handoff. Button skips
   switch at the end of the sweep.
 - Watch the assigned parts, activity, beat, ring and audio meter. **Disconnect**
-  keeps the player out until it rejoins. **Network loss** cuts the loopback connection
+  keeps the player out until it rejoins. **Network loss** cuts the player connection
   and exercises automatic recovery. Test either on the network host to trigger a new election.
 - Choose **Test** on a card to mute its output with a stream fault, change
   its battery level, force power loss, or remove a bandmate. At 10%, the right half
@@ -555,21 +555,41 @@ Use `--character` to choose the first figurine or `--silent` to render without s
   Under **Simulate faults**, **Reset all faults** restores network and audio
   across the band. Battery level, charging and power stay unchanged.
 
-The simulator is a separate workspace package. It runs the same conductor,
-players, TCP protocol, gesture handler and ring animations as the Pi. Battery
-levels and faults are test inputs. It cannot measure power, wireless range,
-GPIO bounce or physical LED brightness.
+**Playing with physical figurines**
 
-**Local status feedback** works with either role and any input mode. For a
-single-device browser preview in a distributed session, enable the optional
-`preview` feature. Normal figurine builds omit the browser adapter.
+The default `--network isolated` gives each simulator a private loopback band.
+Use `--network existing` to play with other simulators and physical figurines
+on the same trusted LAN. Start them in any order. The browser stays on localhost.
 
 ```sh
-cargo run --release -p figurine --features preview -- --role conductor --character Robin --song clockwork_march --dev --status simulated
+# Laptop
+cargo run --release -p simulator -- --network existing --character Robin
+
+# Pi with a wired button and LED ring
+cargo run --release -p figurine -- --character Wren --input button --status neopixel
 ```
 
-Each preview prints its own loopback URL. Browser gestures work with or
-without `--dev`. With `--dev`, Space in the terminal works too.
+For a Pi without hardware, use `--character Wren` alone. To try a second
+simulator on the same laptop, give it a different browser port with `--port 8788`
+and the same `--network existing` option.
+
+- Leave the Pis in their default automatic role. Everyone uses the same
+  [discovery and recovery](#automatic-bands) over UDP and TCP port 9000.
+  Devices must be able to exchange IPv4 broadcasts. Anyone who can reach
+  the band port can issue commands. Keep the song library in sync.
+- Tap once, then hold the second press for two seconds on a physical or
+  virtual button to take the lead. Playback continues during a transfer.
+  If the conductor or host disappears, the surviving band stops and
+  elects a replacement. Tap to play again.
+- The toolbar controls the whole band through a connected virtual player.
+  The song picker uses the laptop’s catalog. Cards, test controls and the
+  count cover simulated devices only. Physical players share the band limit.
+
+Both modes run the production figurine runtime. The simulator supplies the
+buttons, rings, battery readings, audio output and fault controls. It cannot
+measure power, wireless range, GPIO bounce or physical LED brightness.
+
+**Local status feedback** works with either role and any input mode.
 
 | Ring | Meaning |
 | --- | --- |
@@ -586,8 +606,7 @@ On Linux, `--status neopixel` uses the same animation on a 24-pixel RGB
 ring. Complete the bench wiring and single-pixel check first. Reserve
 SPI0 for the ring, enable access to `/dev/spidev0.0` and use GPIO10
 (MOSI) through the level shifter. The driver requests 2.4 MHz and caps
-each channel at 25/255. The preview illustrates the patterns and does
-not predict physical brightness. Normal shutdown clears the ring.
+each channel at 25/255. Normal shutdown clears the ring.
 
 The conductor checks heartbeats and playback confirmations on successive loop
 iterations. Clock sync, playback commands and song preparation still run in

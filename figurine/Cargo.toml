@@ -3,10 +3,6 @@ name = "figurine"
 version = "0.1.0"
 edition = "2024"
 
-[features]
-# Optional single-device browser adapter for existing distributed sessions.
-preview = []
-
 [dependencies]
 engine.workspace = true
 cpal.workspace = true

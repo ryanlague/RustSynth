@@ -3,10 +3,18 @@ use super::*;
 use figurine::status::PlaybackState;
 use std::{thread::sleep, time::Duration};
 
+mod network;
+
 fn start() -> Band {
     characters::install().unwrap();
     // Tests that refer to player 1 need Robin to finish discovery before adding anyone.
-    let mut band = Band::new("ode_to_joy".into(), "Robin".parse().unwrap(), true).unwrap();
+    let mut band = Band::new(
+        "ode_to_joy".into(),
+        "Robin".parse().unwrap(),
+        true,
+        Network::isolated().unwrap(),
+    )
+    .unwrap();
     wait(&mut band, |b| settled(b) && b.leader == Some(1));
     band
 }
@@ -399,8 +407,7 @@ fn manual_transfer_keeps_the_session_then_losing_the_leader_rewinds() {
     let mut b = start();
     b.add_bandmate("Wren".parse().unwrap(), true).unwrap();
     wait(&mut b, settled);
-    let host = b.air.current().unwrap();
-    let controller = Controller::new(host.1);
+    let controller = b.controller().unwrap();
     assert!(controller.transfer_leadership(99).is_err());
     controller.tempo(85).unwrap();
     controller.play().unwrap();
@@ -417,7 +424,7 @@ fn manual_transfer_keeps_the_session_then_losing_the_leader_rewinds() {
     );
     wait(&mut b, |b| b.leader == Some(2));
     edge(&mut b, 2, "up");
-    assert_eq!(b.air.current(), Some(host));
+    assert!(b.slots[0].is_host());
     assert!(all_playing(&b));
     let after = b.state();
     for i in 0..2 {
@@ -479,8 +486,7 @@ fn host_loss_recovers_last_confirmed_song_and_tempo() {
     let mut b = start();
     b.add_bandmate("Linnet".parse().unwrap(), true).unwrap();
     wait(&mut b, settled);
-    let host = b.air.current().unwrap();
-    let controller = Controller::new(host.1);
+    let controller = b.controller().unwrap();
     controller.tempo(90).unwrap();
     controller.change_song("paper_lanterns").unwrap();
     wait(&mut b, |b| b.song == "paper_lanterns" && settled(b));
@@ -490,9 +496,7 @@ fn host_loss_recovers_last_confirmed_song_and_tempo() {
     wait(&mut b, |b| {
         b.leader == Some(2) && b.state()["devices"][1]["playback"] == "Ready"
     });
-    let status = Controller::new(b.air.current().unwrap().1)
-        .status()
-        .unwrap();
+    let status = b.controller().unwrap().status().unwrap();
     for line in ["Song: paper_lanterns", "Tempo: 90%", "Playback: Stopped"] {
         assert!(status.contains(line), "{status}");
     }
@@ -516,19 +520,20 @@ fn check_interrupted_change(schedule: impl FnOnce(Controller)) {
     let mut b = start();
     b.add_bandmate("Wren".parse().unwrap(), true).unwrap();
     wait(&mut b, settled);
-    let controller = Controller::new(b.air.current().unwrap().1);
+    let controller = b.controller().unwrap();
     controller.transfer_leadership(2).unwrap();
     controller.tempo(75).unwrap();
     controller.play().unwrap();
     wait(&mut b, all_playing);
     schedule(controller.at(controller::Schedule::LoopBoundary));
-    wait(&mut b, |b| b.host_snapshot().1.pending);
+    wait(&mut b, |b| b.state()["pending"].as_bool().unwrap());
     let start = Instant::now();
     b.handle(Action::Power { id: 2, on: false }).unwrap();
     wait(&mut b, |b| {
+        let state = b.state();
         b.leader == Some(1)
-            && !b.host_snapshot().1.pending
-            && b.state()["devices"][0]["playback"] == "Ready"
+            && state["pending"] == false
+            && state["devices"][0]["playback"] == "Ready"
     });
     assert!(start.elapsed() < Duration::from_secs(4));
     let status = controller.status().unwrap();
@@ -565,9 +570,7 @@ fn ring_colors_follow_leadership_without_interrupting_playback() {
     wait(&mut b, |b| {
         role_color(b, 0, true) && role_color(b, 1, false)
     });
-    Controller::new(b.air.current().unwrap().1)
-        .transfer_leadership(2)
-        .unwrap();
+    b.controller().unwrap().transfer_leadership(2).unwrap();
     wait(&mut b, |b| {
         role_color(b, 1, true) && role_color(b, 0, false)
     });
@@ -580,7 +583,7 @@ fn charging_while_off_never_wakes_a_figurine() {
     slot.set_battery(0);
     slot.set_charging(true);
     let now = Instant::now();
-    let pixel = |s: &Slot, time| s.view(false, time)["pixels"][0].clone();
+    let pixel = |s: &Slot, time| s.view(time)["pixels"][0].clone();
     assert_ne!(pixel(&slot, 0.), pixel(&slot, 1.));
     slot.tick_battery(now + Duration::from_secs(4));
     assert_eq!(slot.battery.percent, 4);

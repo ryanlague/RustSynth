@@ -58,6 +58,8 @@ pub trait StatusReporter: Send {
 /// Optional display metadata delivered outside the real-time audio callback.
 pub trait SessionObserver: Send + Sync {
     fn assignment(&self, song: &engine::song::Song, tracks: &[u8]);
+    /// A remote player is waiting for the band to confirm a scheduled change.
+    fn handoff_started(&self) {}
     fn transport(&self, song: &str, queued: Option<&str>, pending: bool);
 }
 

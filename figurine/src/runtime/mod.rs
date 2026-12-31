@@ -74,6 +74,11 @@ impl Figurine {
         self
     }
 
+    /// A control surface that follows this player across changes of host.
+    pub fn controller(&self) -> controller::Controller {
+        self.controls.controller()
+    }
+
     pub fn run(mut self, role: Role) -> Result<()> {
         let reporting = self.reporter.take().map(Reporting::start).transpose()?;
         if let Some(output) = &reporting {
@@ -82,13 +87,13 @@ impl Figurine {
                 .set_button_feedback(output.feed.button_feedback());
         }
         // The power gesture must work while networking is still unavailable.
-        self.input
-            .start(self.controls.controller(), self.exit_callback())?;
+        self.input.start(self.controller(), self.exit_callback())?;
         let result = match role {
             Role::Auto { song } => self.automatic(song),
             Role::Conductor { song } => self.host(&song),
             Role::Bandmate { schedule } => self.join(schedule),
         };
+        self.controls.detach();
         // Release GPIO and finish any in-flight button command before restoring Wi-Fi.
         drop(self.input);
         drop(reporting);

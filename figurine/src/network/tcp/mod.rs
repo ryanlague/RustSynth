@@ -17,15 +17,9 @@ pub struct TcpConnector {
 }
 
 impl TcpConnector {
-    pub fn bind(address: SocketAddr) -> io::Result<(SocketAddr, ConductorEndpoint)> {
-        let listener = TcpSessionListener::bind(address)?;
-        Ok((
-            listener.address,
-            ConductorEndpoint {
-                controller: Controller::new(local_destination(listener.address)),
-                listener: Box::new(listener),
-            },
-        ))
+    /// Discover one band on the existing IPv4 network.
+    pub fn lan() -> Self {
+        Self::new((Ipv4Addr::UNSPECIFIED, controller::DEFAULT_CONDUCTOR.port()).into())
     }
 
     pub fn new(address: SocketAddr) -> Self {
@@ -55,7 +49,11 @@ impl FigurineConnector for TcpConnector {
     }
 
     fn listen_for_connections(&self) -> io::Result<ConductorEndpoint> {
-        Ok(Self::bind(self.address)?.1)
+        let listener = TcpSessionListener::bind(self.address)?;
+        Ok(ConductorEndpoint {
+            controller: Controller::new(local_destination(listener.address)),
+            listener: Box::new(listener),
+        })
     }
 
     fn connect_local_player(&self) -> io::Result<(Stream, ConductorStream)> {
@@ -88,7 +86,7 @@ fn configure_conductor_stream(stream: TcpStream) -> io::Result<ConductorStream> 
     Ok(Box::new(exchange::Exchange::new(stream)))
 }
 
-// A wildcard listen address needs a concrete destination for local buttons.
+/// Resolve a wildcard listener to the loopback address for local clients.
 fn local_destination(mut address: SocketAddr) -> SocketAddr {
     if address.ip().is_unspecified() {
         address.set_ip(if address.is_ipv4() {

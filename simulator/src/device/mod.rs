@@ -1,19 +1,21 @@
 //! Local test hardware for a real figurine. Each instance owns a session thread.
 mod audio;
-mod network;
+mod radio;
 mod silent;
+use crate::network::Network;
 use engine::{character::Character, song::Song};
 use figurine::{
     Figurine, Role,
     input::{ButtonFeedback, ButtonInput, ButtonSender, Edge, ExitCallback, InputSource},
     network::ExistingNetwork,
     status::{
-        FigurineStatus, SessionObserver,
+        FigurineStatus, PlaybackState, SessionObserver,
         ring::{BatteryStatus, Frame, LightRing, LightRingReporter},
     },
 };
-pub use network::Airspace;
-use network::Connector;
+use radio::{Radio, RadioConnector};
+#[cfg(test)]
+pub(crate) use silent::Silent;
 use std::{
     io,
     sync::{
@@ -40,10 +42,9 @@ pub(crate) struct Panel {
     pub silent: bool,
     pub audio_failed: AtomicBool,
     battery: Mutex<BatteryStatus>,
-    offline: AtomicBool,
+    radio: Arc<Radio>,
     power_off: AtomicBool,
     reconnect: AtomicBool,
-    disconnect: Mutex<Option<figurine::network::DisconnectCallback>>,
 }
 
 impl SessionObserver for Panel {
@@ -59,6 +60,9 @@ impl SessionObserver for Panel {
                 )
             })
             .collect();
+    }
+    fn handoff_started(&self) {
+        self.view.lock().unwrap().pending = true;
     }
     fn transport(&self, song: &str, queued: Option<&str>, pending: bool) {
         let mut view = self.view.lock().unwrap();
@@ -115,6 +119,7 @@ impl InputSource for PowerButton {
 }
 
 pub struct Device {
+    pub controller: controller::Controller,
     exit: ExitCallback,
     worker: Option<JoinHandle<Result<(), String>>>,
     panel: Arc<Panel>,
@@ -122,8 +127,7 @@ pub struct Device {
 }
 impl Device {
     pub fn start(
-        id: u64,
-        air: Airspace,
+        network: Network,
         character: Character,
         song: String,
         silent: bool,
@@ -131,9 +135,9 @@ impl Device {
     ) -> io::Result<Self> {
         let panel = Arc::new(Panel {
             silent,
-            offline: AtomicBool::new(offline),
             ..Panel::default()
         });
+        panel.radio.set_offline(offline);
         let (button, input) = ButtonInput::channel();
         let (tx, rx) = mpsc::sync_channel(1);
         let shared = panel.clone();
@@ -141,10 +145,9 @@ impl Device {
             .name(character.to_string())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
-                let connector = Connector {
-                    id,
-                    air,
-                    panel: shared.clone(),
+                let connector = RadioConnector {
+                    inner: network.connector(),
+                    radio: shared.radio.clone(),
                 };
                 let device = Figurine::new(
                     character,
@@ -158,13 +161,15 @@ impl Device {
                 .with_reporter(LightRingReporter::new(Ring(shared.clone())))
                 .with_observer(shared.clone())
                 .with_audio(Arc::new(move || audio::open(shared.clone())));
-                tx.send(device.exit_callback())
+                tx.send((device.exit_callback(), device.controller()))
                     .map_err(|_| "Startup cancelled")?;
                 device.run(Role::Auto { song }).map_err(|e| e.to_string())
             })?;
+        let (exit, controller) = rx.recv().map_err(io::Error::other)?;
         Ok(Self {
             worker: Some(worker),
-            exit: rx.recv().map_err(io::Error::other)?,
+            exit,
+            controller,
             panel,
             button,
         })
@@ -172,22 +177,38 @@ impl Device {
     pub fn status(&self) -> Option<FigurineStatus> {
         self.panel.view.lock().unwrap().status
     }
+    pub fn now_playing(&self) -> (Option<PlaybackState>, String) {
+        let view = self.panel.view.lock().unwrap();
+        (view.status.map(|s| s.playback), view.song.clone())
+    }
+    pub fn handoff(&self) -> (Option<String>, bool) {
+        let view = self.panel.view.lock().unwrap();
+        (view.queued.clone(), view.pending)
+    }
+    pub fn pending(&self) -> bool {
+        self.panel.view.lock().unwrap().pending
+    }
     pub fn snapshot(&self) -> Snapshot {
         self.panel.view.lock().unwrap().clone()
     }
     pub fn edge(&self, edge: Edge) -> io::Result<()> {
         self.button.send(edge)
     }
-    pub fn set_offline(&self, value: bool) {
-        if self.panel.offline.swap(value, Relaxed) == value {
-            return;
-        }
-        if value {
-            self.panel.view.lock().unwrap().tracks.clear();
+    pub fn linked(&self) -> bool {
+        self.panel.radio.connected()
+    }
+    pub fn is_host(&self) -> bool {
+        self.panel.radio.hosting()
+    }
 
-            if let Some(drop_link) = self.panel.disconnect.lock().unwrap().take() {
-                let _ = drop_link();
-            }
+    pub fn set_offline(&self, value: bool) {
+        self.panel.radio.set_offline(value);
+        if value {
+            let mut view = self.panel.view.lock().unwrap();
+            view.tracks.clear();
+            view.song.clear();
+            view.queued = None;
+            view.pending = false;
         }
     }
     pub fn set_audio_failure(&self, value: bool) {
@@ -218,6 +239,7 @@ impl Device {
 impl Drop for Device {
     fn drop(&mut self) {
         if !self.finished() {
+            // A second request interrupts a blocked socket during teardown.
             self.request_exit();
             self.request_exit();
         }

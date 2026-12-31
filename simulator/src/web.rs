@@ -9,12 +9,12 @@ pub fn serve(mut request: Request, origin: &str, band: &mut Band) {
         (Method::Get, "/button.js") => (
             200,
             "text/javascript",
-            include_str!("../../shared/web/button.js").into(),
+            include_str!("../web/button.js").into(),
         ),
         (Method::Get, "/ring.js") => (
             200,
             "text/javascript",
-            include_str!("../../shared/web/ring.js").into(),
+            include_str!("../web/ring.js").into(),
         ),
         (Method::Get, "/style.css") => (200, "text/css", include_str!("../web/style.css").into()),
         (Method::Get, "/state") => (200, "application/json", band.state().to_string()),
@@ -68,7 +68,13 @@ mod tests {
     #[test]
     fn only_valid_local_commands_change_the_band() {
         engine::storage::characters::install().unwrap();
-        let mut band = Band::new("clockwork_march".into(), "Robin".parse().unwrap(), true).unwrap();
+        let mut band = Band::new(
+            "clockwork_march".into(),
+            "Robin".parse().unwrap(),
+            true,
+            crate::network::Network::isolated().unwrap(),
+        )
+        .unwrap();
         let server = tiny_http::Server::http(("127.0.0.1", 0)).unwrap();
         let address = server.server_addr().to_ip().unwrap();
         let origin = format!("http://{address}");

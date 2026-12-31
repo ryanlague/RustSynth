@@ -1,10 +1,12 @@
-//! Local hardware simulator. All control traffic stays on loopback.
+//! The browser stays local even when the band uses the LAN.
 mod band;
 mod device;
+mod network;
 mod web;
 use band::Band;
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use engine::character::Character;
+use network::Network;
 use std::{
     sync::{
         Arc,
@@ -12,9 +14,20 @@ use std::{
     },
     time::Duration,
 };
+
+#[derive(Clone, Copy, ValueEnum)]
+enum NetworkMode {
+    Isolated,
+    Existing,
+}
+
 #[derive(Parser)]
-#[command(about = "Run a local band with simulated hardware")]
+#[command(about = "Run a private or networked band with simulated hardware")]
 struct Args {
+    /// Keep this session private or discover figurines on the trusted LAN.
+    #[arg(long, value_enum, default_value_t = NetworkMode::Isolated)]
+    network: NetworkMode,
+    /// Initial song if a simulated figurine starts the band.
     #[arg(long, default_value = figurine::DEFAULT_SONG)]
     song: String,
     #[arg(long, default_value = "Robin")]
@@ -44,7 +57,12 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let stop = Arc::new(AtomicBool::new(false));
     let exit = stop.clone();
     ctrlc::set_handler(move || exit.store(true, Ordering::Relaxed))?;
-    let mut band = Band::new(args.song, args.character, args.silent)?;
+    let network = match args.network {
+        NetworkMode::Isolated => Network::isolated()?,
+        NetworkMode::Existing => Network::Existing,
+    };
+    eprintln!("Network · {}", network.label());
+    let mut band = Band::new(args.song, args.character, args.silent, network)?;
     for character in args.bandmate {
         band.add_bandmate(character, true)?;
     }
