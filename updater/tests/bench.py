@@ -80,6 +80,14 @@ sys.stdout.buffer.write(Path(__file__).with_name(name).read_bytes())
 
 
 def check_service(root):
+    def expect_failure(reason):
+        try:
+            run(UPDATER, "--root", root, "verify-service")
+        except RuntimeError as error:
+            assert reason in str(error), error
+        else:
+            raise AssertionError(f"expected service validation to fail with {reason!r}")
+
     config = root / ".figurine/device.json"
     original = json.loads(config.read_text())
     for overrides, reason in [
@@ -88,13 +96,13 @@ def check_service(root):
         ({"status": "unknown"}, "unknown variant"),
     ]:
         config.write_text(json.dumps(dict(original, **overrides)))
-        try:
-            run(UPDATER, "--root", root, "verify-service")
-        except RuntimeError as error:
-            assert reason in str(error), error
-        else:
-            raise AssertionError(f"accepted invalid service settings: {overrides}")
+        expect_failure(reason)
     config.write_text(json.dumps(original))
+
+    status = json.loads(run(UPDATER, "--root", root, "status"))
+    slot = root / "slots" / status["content_digest"]
+    with tempfile.NamedTemporaryFile(dir=slot):
+        expect_failure("installed files differ from signed inventory")
     run(UPDATER, "--root", root, "verify-service")
 
 
