@@ -63,7 +63,7 @@ one band per trusted broadcast domain and does not authenticate members.
 
 ## Join as a player
 
-1. Send `HELOE\n` followed by the one-byte character ID and one schedule byte
+1. Send `HELOF\n` followed by the one-byte character ID and one schedule byte
    for joining and leaving (default `N`). The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
    7 Oriole, 8 Thrush and 9 Linnet. Each file in `data/characters/` assigns a
@@ -78,7 +78,7 @@ one band per trusted broadcast domain and does not authenticate members.
 
 | Tag | Payload | Player response |
 | --- | --- | --- |
-| `L` | u8 leader ID, u8 stopped flag (0 or 1), u8 tempo percentage, u16 UTF-8 length and song ID | Retain for recovery, no reply |
+| `L` | u8 leader ID, u8 owner character ID (0 for unrestricted), u8 stopped flag (0 or 1), u8 tempo percentage, u16 UTF-8 length and song ID | Retain for recovery, no reply |
 | `R` | None | Acknowledge as for `E`. Automatic players rediscover the band |
 | `N` | Replacement song | `READY\n` after loading |
 | `A` | u16 track count, then one u8 ID per track (up to 255) | `READY\n` after preparing the part |

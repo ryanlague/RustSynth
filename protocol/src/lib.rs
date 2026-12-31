@@ -22,7 +22,7 @@ impl<T: Read + Write + Send> Connection for T {}
 pub const LOCAL_PLAYER_ID: u8 = 1;
 
 // The greeting uses one hexadecimal digit for the handshake version.
-pub const HELLO: &[u8; 6] = b"HELOE\n";
+pub const HELLO: &[u8; 6] = b"HELOF\n";
 
 fn send_hello(writer: &mut impl Write, character: u8, schedule: Schedule) -> io::Result<()> {
     writer.write_all(HELLO)?;
@@ -80,7 +80,10 @@ pub fn handshake(
 }
 
 /// Current leadership and the last confirmed transport settings.
+#[derive(Clone)]
 pub struct BandState {
+    /// Character wire ID, or zero for unrestricted sessions.
+    pub owner: u8,
     pub stopped: bool,
     pub leader: u8,
     pub song: String,
@@ -94,6 +97,7 @@ impl BandState {
         writer.write_all(&[
             b'L',
             self.leader,
+            self.owner,
             u8::from(self.stopped),
             self.tempo.value(),
         ])?;
@@ -127,15 +131,18 @@ impl Command {
         Ok(match tag[0] {
             b'R' => Self::Rediscover,
             b'L' => {
-                reader.read_exact(&mut tag)?;
-                if tag[0] == 0 {
+                let mut ids = [0; 2];
+                reader.read_exact(&mut ids)?;
+                let [leader, owner] = ids;
+                if leader == 0 {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         "Invalid conductor ID",
                     ));
                 }
                 Self::BandState(BandState {
-                    leader: tag[0],
+                    leader,
+                    owner,
                     stopped: read_flag(reader, "Invalid stop flag")?,
                     tempo: transport::TempoPercent::read(reader)?,
                     song: read_text(reader)?,

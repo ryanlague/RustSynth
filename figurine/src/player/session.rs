@@ -106,20 +106,20 @@ impl PlayerSession {
         loop {
             let was_pending = session.playback.pending();
             match Command::read(&mut session.player.stream).map_err(connection_error)? {
-                Command::BandState(protocol::BandState {
-                    stopped,
-                    leader,
-                    song,
-                    tempo,
-                }) => {
-                    if stopped {
+                Command::BandState(state) => {
+                    if state.stopped {
                         devices.status.rewind();
                     }
-                    devices.status.leadership(leader == session.player.id);
+                    devices.status.leadership(state.leader == session.player.id);
                     if let Some(observer) = remote {
-                        observer.transport(&song, None, session.playback.pending());
+                        observer.transport(
+                            &state.song,
+                            None,
+                            session.playback.pending(),
+                            Character::from_wire(state.owner),
+                        );
                     }
-                    *devices.recovery.lock().unwrap() = Some((song, tempo.value()));
+                    *devices.recovery.lock().unwrap() = Some(state);
                 }
                 Command::Rediscover => {
                     session.acknowledge_end();

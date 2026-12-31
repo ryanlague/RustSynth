@@ -47,17 +47,27 @@ impl Slot {
         !self.online || !self.member || self.error.is_some()
     }
 
-    pub(super) fn tick(&mut self, now: Instant, network: Network, song: &str, silent: bool) {
+    pub(super) fn tick(
+        &mut self,
+        now: Instant,
+        network: Network,
+        song: &str,
+        silent: bool,
+        unrestricted: bool,
+    ) {
         self.tick_battery(now);
         self.reap();
         if !self.power || self.device.is_some() {
             return;
         }
+        // A joining player follows the band. Only offer a valid local fallback.
+        let fallback = (unrestricted || self.character.owns_song(song)).then(|| song.to_owned());
         match Device::start(
             network,
             self.character,
-            song.to_owned(),
+            fallback,
             silent,
+            unrestricted,
             self.offline(),
         ) {
             Ok(device) => {

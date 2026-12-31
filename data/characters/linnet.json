@@ -2,6 +2,7 @@
   "id": 9,
   "name": "Linnet",
   "family": "Keys",
+  "songs": ["fur_elise", "bwv_847"],
   "instruments": {
     "lead": {
       "preset": "Acoustic piano",

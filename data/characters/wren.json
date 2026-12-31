@@ -1,6 +1,7 @@
 {
   "family": "Percussion",
   "id": 2,
+  "songs": ["dammit"],
   "instruments": {
     "bass": {
       "mode": "Monophonic",

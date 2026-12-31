@@ -36,7 +36,7 @@ impl Band {
             .filter(|player| player.membership == Membership::Playing)
             .map(|player| (player.id, player.name.character.preferred_family()))
             .collect();
-        let parts = Assignment::distribute(&song.tracks, &requests)?;
+        let parts = Assignment::distribute_with_lead(&song.tracks, &requests, song.lead_player)?;
         log::info!("Preparing track assignments.");
         log::info!(
             "\n{}",

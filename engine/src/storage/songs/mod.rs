@@ -18,10 +18,6 @@ pub fn names() -> Result<Vec<String>, String> {
     file_system::names(DIRECTORY)
 }
 
-pub fn adjacent(current: &str, forward: bool) -> Result<String, String> {
-    neighbor(names()?, current, forward)
-}
-
 pub fn default_path(name: &str) -> String {
     file_system::default_path(DIRECTORY, name)
 }
@@ -58,7 +54,7 @@ pub fn write(path: &str, song: &Song) -> Result<(), String> {
     file_system::write(path, &SongFile::from_song(song)?)
 }
 
-fn neighbor(mut names: Vec<String>, current: &str, forward: bool) -> Result<String, String> {
+pub fn adjacent(mut names: Vec<String>, current: &str, forward: bool) -> Result<String, String> {
     let index = names
         .iter()
         .position(|name| name == current)
@@ -78,10 +74,10 @@ mod tests {
     #[test]
     fn sorted_songs_wrap_in_both_directions() {
         let names = vec!["a".into(), "b".into(), "c".into()];
-        assert_eq!(neighbor(names.clone(), "a", true).unwrap(), "b");
-        assert_eq!(neighbor(names.clone(), "a", false).unwrap(), "c");
-        assert_eq!(neighbor(names, "c", true).unwrap(), "a");
-        assert!(neighbor(vec![], "a", true).is_err());
+        assert_eq!(adjacent(names.clone(), "a", true).unwrap(), "b");
+        assert_eq!(adjacent(names.clone(), "a", false).unwrap(), "c");
+        assert_eq!(adjacent(names, "c", true).unwrap(), "a");
+        assert!(adjacent(vec![], "a", true).is_err());
     }
 
     #[test]

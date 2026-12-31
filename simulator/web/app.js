@@ -204,9 +204,16 @@ function tools() {
 function transportPlayer() {
   return state.devices.find((d) => d.id === state.transportId);
 }
+let allSongs = [];
 function syncSong(song) {
   const picker = $('song');
-  if (document.activeElement === picker || picker.value === song) return;
+  const owner = state.owner || '';
+  if (picker.dataset.owner !== owner) {
+    picker.dataset.owner = owner;
+    const names = state.ownedSongs ?? allSongs;
+    picker.replaceChildren(...names.map((name) => new Option(title(name), name)));
+    setText($('songLabel'), owner ? owner + ' songs' : 'Song');
+  } else if (document.activeElement === picker || picker.value === song) return;
 
   // A remote conductor can be playing a song that isn't installed here.
   picker.querySelector('[data-remote]')?.remove();
@@ -319,7 +326,7 @@ async function readJson(path) {
 async function loadCatalog() {
   const catalog = await readJson('/catalog');
   $('lowBattery').dataset.charge = catalog.lowBatteryPercent;
-  $('song').replaceChildren(...catalog.songs.map((name) => new Option(title(name), name)));
+  allSongs = catalog.songs;
   $('characters').replaceChildren(
     ...catalog.characters.map((character) => {
       const item = document.createElement('button');

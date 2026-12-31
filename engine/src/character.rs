@@ -16,6 +16,31 @@ impl Character {
     fn profile(self) -> &'static profiles::Profile {
         profiles::find(self.0).expect("registered character")
     }
+    pub fn songs(self) -> &'static [String] {
+        &self.profile().songs
+    }
+
+    pub fn first_song(self) -> Result<&'static str, String> {
+        self.songs()
+            .first()
+            .map(String::as_str)
+            .ok_or_else(|| format!("{self} owns no songs. Assign a song or use --unrestricted."))
+    }
+
+    pub fn owns_song(self, song: &str) -> bool {
+        self.songs().iter().any(|s| s == song)
+    }
+
+    pub fn require_song(self, song: &str) -> Result<(), String> {
+        if !self.owns_song(song) {
+            return Err(format!(
+                "{self} does not own {song:?}. Choose from {} or use --unrestricted.",
+                self.songs().join(", ")
+            ));
+        }
+        Ok(())
+    }
+
     pub fn instruments(self) -> InstrumentSet {
         self.profile().instruments
     }

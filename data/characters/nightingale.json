@@ -2,6 +2,7 @@
   "id": 10,
   "name": "Nightingale",
   "family": "Voices",
+  "songs": ["ode_to_joy"],
   "instruments": {
     "lead": {
       "preset": "Choir lead",

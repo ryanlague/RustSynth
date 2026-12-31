@@ -3,9 +3,18 @@ use crate::network::ConductorStream;
 use engine::storage::{bands, characters, drum_kits, mixers, songs, sounds};
 use protocol::catalog::Category;
 
-fn names(category: Category) -> Result<Vec<String>, String> {
+impl super::Conductor {
+    pub(super) fn available_songs(&self) -> Result<Vec<String>, String> {
+        names(Category::Songs, self.owner())
+    }
+}
+
+fn names(
+    category: Category,
+    owner: Option<engine::character::Character>,
+) -> Result<Vec<String>, String> {
     match category {
-        Category::Songs => songs::names(),
+        Category::Songs => owner.map_or_else(songs::names, |c| Ok(c.songs().to_vec())),
         Category::Mixers => mixers::names(),
         Category::Characters => characters::names(),
         Category::Sounds => sounds::names(),
@@ -14,8 +23,12 @@ fn names(category: Category) -> Result<Vec<String>, String> {
     }
 }
 
-pub(super) fn respond(mut stream: ConductorStream, category: Category) -> super::Result<()> {
-    protocol::catalog::reply(&mut stream, names(category))?;
+pub(super) fn respond(
+    mut stream: ConductorStream,
+    category: Category,
+    owner: Option<engine::character::Character>,
+) -> super::Result<()> {
+    protocol::catalog::reply(&mut stream, names(category, owner))?;
     Ok(())
 }
 
@@ -35,7 +48,7 @@ mod tests {
                 else {
                     panic!("expected list request")
                 };
-                respond(Box::new(server), category).unwrap();
+                respond(Box::new(server), category, None).unwrap();
             });
             Ok(Box::new(client))
         });

@@ -23,8 +23,13 @@ impl Figurine {
         tempo: u8,
         mut advertise: impl FnMut() -> bool,
     ) -> Result<()> {
-        let mut conductor =
-            Conductor::new(endpoint.listener, song, tempo, self.network_provider.name())?;
+        let mut conductor = Conductor::new(
+            endpoint.listener,
+            song,
+            tempo,
+            self.network_provider.name(),
+            (!self.unrestricted).then_some(self.character),
+        )?;
         conductor.observer = self.devices.observer.clone();
         self.controls
             .attach(protocol::LOCAL_PLAYER_ID, endpoint.controller);

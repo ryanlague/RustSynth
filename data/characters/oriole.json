@@ -1,6 +1,7 @@
 {
   "family": "Voices",
   "id": 7,
+  "songs": ["clockwork_march"],
   "instruments": {
     "bass": {
       "mode": "Monophonic",

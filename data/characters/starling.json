@@ -1,6 +1,7 @@
 {
   "family": "Keys",
   "id": 6,
+  "songs": ["kashmir"],
   "instruments": {
     "bass": {
       "mode": "Monophonic",

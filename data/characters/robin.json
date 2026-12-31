@@ -1,6 +1,7 @@
 {
   "family": "Strings",
   "id": 1,
+  "songs": ["hey_jude"],
   "instruments": {
     "bass": {
       "mode": "Monophonic",

@@ -4,6 +4,7 @@ use figurine::status::PlaybackState;
 use std::{thread::sleep, time::Duration};
 
 mod network;
+mod ownership;
 
 fn start() -> Band {
     characters::install().unwrap();
@@ -13,6 +14,7 @@ fn start() -> Band {
         "Robin".parse().unwrap(),
         true,
         Network::isolated().unwrap(),
+        true,
     )
     .unwrap();
     wait(&mut band, |b| settled(b) && b.leader == Some(1));

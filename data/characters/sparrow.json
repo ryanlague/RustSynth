@@ -1,6 +1,7 @@
 {
   "family": "Keys",
   "id": 5,
+  "songs": ["dreidel"],
   "instruments": {
     "bass": {
       "mode": "Monophonic",

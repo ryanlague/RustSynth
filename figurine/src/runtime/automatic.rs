@@ -4,7 +4,7 @@ use crate::network::Discovery;
 use std::{io, time::Instant};
 
 impl Figurine {
-    pub(super) fn automatic(&mut self, fallback: String) -> Result<()> {
+    pub(super) fn automatic(&mut self, fallback: Option<String>) -> Result<()> {
         self.devices.automatic = true;
 
         self.network_provider.join_network()?;
@@ -13,15 +13,27 @@ impl Figurine {
                 // A power-off during probing must not start a new session.
                 _ if self.shutdown.requested() => return Ok(()),
                 Ok(Discovery::Host(endpoint, advertise)) => {
-                    let (song, tempo) = self
-                        .devices
-                        .recovery
-                        .lock()
-                        .unwrap()
-                        .clone()
-                        .unwrap_or_else(|| {
-                            (fallback.clone(), crate::config::DEFAULT_TEMPO_PERCENT)
-                        });
+                    let recovered = self.devices.recovery.lock().unwrap().clone();
+                    let (song, tempo) = match recovered {
+                        // Preserve the band's policy across a network host election.
+                        Some(state) => {
+                            self.unrestricted = state.owner == 0;
+                            let song = if self.unrestricted {
+                                state.song
+                            } else {
+                                self.character.first_song()?.to_owned()
+                            };
+                            (song, state.tempo.value())
+                        }
+                        None => (
+                            crate::initial_song(
+                                self.character,
+                                fallback.clone(),
+                                self.unrestricted,
+                            )?,
+                            crate::config::DEFAULT_TEMPO_PERCENT,
+                        ),
+                    };
                     let mut lost = false;
                     let result = self.serve(endpoint, &song, tempo, || {
                         lost = !advertise();

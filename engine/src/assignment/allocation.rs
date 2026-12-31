@@ -1,6 +1,6 @@
 //! Distribute song tracks across players using their preferred instrument families.
 use crate::{
-    instrument_type::{Family, InstrumentType},
+    instrument_type::{Family, InstrumentType, TrackRole},
     song::Song,
 };
 
@@ -9,9 +9,19 @@ pub struct AssignmentTrack {
     pub id: u8,
     pub kind: InstrumentType,
     pub priority: u8,
+    pub role: TrackRole,
 }
 
 impl AssignmentTrack {
+    /// Song order breaks ties between playable leads.
+    fn primary_lead(tracks: &[Self]) -> Option<u8> {
+        tracks
+            .iter()
+            .filter(|t| t.role == TrackRole::Lead)
+            .min_by_key(|t| std::cmp::Reverse(t.priority))
+            .map(|t| t.id)
+    }
+
     pub fn from_song(song: &Song) -> Result<Vec<Self>, &'static str> {
         song.playable_tracks()
             .map(|track| {
@@ -21,6 +31,7 @@ impl AssignmentTrack {
                 Ok(Self {
                     id: track.id,
                     kind: slot.instrument_type(),
+                    role: track.resolved_role(slot.kind),
                     priority: track.assignment_priority,
                 })
             })
@@ -34,6 +45,48 @@ pub struct Assignment {
 }
 
 impl Assignment {
+    /// Keep the normal family allocation and workload, trading just one part if needed.
+    pub fn distribute_with_lead(
+        tracks: &[AssignmentTrack],
+        players: &[(u8, Family)],
+        lead_player: Option<u8>,
+    ) -> Result<Vec<Self>, String> {
+        let mut parts = Self::distribute(tracks, players)?;
+        // The owner may have disconnected while preparing a handoff.
+        let Some(target) = lead_player.and_then(|id| parts.iter().position(|p| p.player_id == id))
+        else {
+            return Ok(parts);
+        };
+        let Some(lead) = AssignmentTrack::primary_lead(tracks) else {
+            return Ok(parts);
+        };
+        if parts[target].track_ids.contains(&lead) {
+            return Ok(parts);
+        }
+        let source = parts
+            .iter()
+            .position(|p| p.track_ids.contains(&lead))
+            .ok_or("Primary lead was not assigned")?;
+        // Trade a featured part to keep the main lines spread out.
+        let trade = tracks
+            .iter()
+            .filter(|t| parts[target].track_ids.contains(&t.id))
+            .max_by_key(|t| (t.priority, t.kind.family == players[source].1))
+            .ok_or("Conductor has no assigned tracks")?;
+        parts[source].replace_track(lead, trade.id);
+        parts[target].replace_track(trade.id, lead);
+        Ok(parts)
+    }
+
+    fn replace_track(&mut self, old: u8, new: u8) {
+        let slot = self
+            .track_ids
+            .iter_mut()
+            .find(|id| **id == old)
+            .expect("assigned track");
+        *slot = new;
+    }
+
     pub fn distribute(
         tracks: &[AssignmentTrack],
         players: &[(u8, Family)],
@@ -292,6 +345,7 @@ mod tests {
             .map(|(i, k)| AssignmentTrack {
                 id: i as u8 + 1,
                 kind: k.instrument_type(),
+                role: TrackRole::for_instrument(*k),
                 priority: 0,
             })
             .collect();
@@ -376,6 +430,7 @@ mod tests {
                 AssignmentTrack {
                     id,
                     kind: kind.instrument_type(),
+                    role: TrackRole::for_instrument(kind),
                     priority,
                 }
             });
@@ -392,6 +447,7 @@ mod tests {
             id,
             priority,
             kind: Guitar.instrument_type(),
+            role: TrackRole::Chordal,
         });
         let players = [(1, Family::Strings), (2, Family::Strings)];
         let parts = Assignment::distribute(&tracks, &players).unwrap();
@@ -414,6 +470,7 @@ mod tests {
             tracks.push(AssignmentTrack {
                 id: i as u8,
                 kind: InstrumentType::new(Family::Percussion, leaf),
+                role: TrackRole::Percussion,
                 priority: 0,
             });
         }
@@ -431,6 +488,7 @@ mod tests {
                 &[AssignmentTrack {
                     id: 1,
                     priority: 0,
+                    role: TrackRole::Percussion,
                     kind: Kick.instrument_type()
                 }],
                 &[]

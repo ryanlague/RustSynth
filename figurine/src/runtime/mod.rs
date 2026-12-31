@@ -17,13 +17,14 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// The session role is separate from the figurine's character and controls.
 pub enum Role {
-    Auto { song: String },
+    Auto { song: Option<String> },
     Conductor { song: String },
     Bandmate { schedule: protocol::Schedule },
 }
 
 pub struct Figurine {
     character: Character,
+    unrestricted: bool,
     network_provider: Box<dyn NetworkProvider>,
     connector: Box<dyn FigurineConnector>,
     input: Box<dyn InputSource>,
@@ -43,6 +44,7 @@ impl Figurine {
     ) -> Self {
         Self {
             character,
+            unrestricted: false,
             network_provider,
             connector,
             input,
@@ -52,6 +54,11 @@ impl Figurine {
             recovery_timeout: Duration::from_secs(crate::config::RECOVERY_TIMEOUT_SECS),
             shutdown: Arc::default(),
         }
+    }
+
+    pub fn with_unrestricted(mut self, unrestricted: bool) -> Self {
+        self.unrestricted = unrestricted;
+        self
     }
 
     pub fn with_audio(mut self, open: crate::output::OpenOutput) -> Self {
@@ -80,6 +87,15 @@ impl Figurine {
     }
 
     pub fn run(mut self, role: Role) -> Result<()> {
+        if self.shutdown.requested() {
+            return Ok(());
+        }
+        if !self.unrestricted && !matches!(role, Role::Bandmate { .. }) {
+            engine::storage::characters::validate_ownership()?;
+            if let Role::Auto { song: Some(song) } | Role::Conductor { song } = &role {
+                self.character.require_song(song)?;
+            }
+        }
         let reporting = self.reporter.take().map(Reporting::start).transpose()?;
         if let Some(output) = &reporting {
             self.devices.status = output.feed.clone();

@@ -23,7 +23,8 @@ impl crate::network::Listener for NoListener {
 #[test]
 fn recovered_tempo_is_announced_before_the_first_handoff() {
     let tempo = 85;
-    let conductor = Conductor::new(Box::new(NoListener), "hey_jude", tempo, "existing").unwrap();
+    let conductor =
+        Conductor::new(Box::new(NoListener), "hey_jude", tempo, "existing", None).unwrap();
     assert_eq!(conductor.song.tempo.percent(), tempo);
     assert_eq!(conductor.announcement.state.tempo.value(), tempo);
 }
@@ -68,7 +69,7 @@ fn queued_song_preserves_pending_pause() {
 #[test]
 fn tempo_change_uses_the_old_clock_then_resumes_at_the_same_beat() {
     let mut c = playing();
-    let old = SessionSong::load("hey_jude").unwrap();
+    let old = SessionSong::load("hey_jude", None).unwrap();
     c.handle_action(
         Action::Tempo(TempoPercent::new(75).unwrap()),
         Schedule::NextBeat,
@@ -111,7 +112,7 @@ fn song_switch_uses_outgoing_beat_and_sends_zero_to_player() {
     });
     c.accept_connection(Box::new(server)).unwrap();
     c.band.players[0].membership = Membership::Playing;
-    let old = SessionSong::load("hey_jude").unwrap();
+    let old = SessionSong::load("hey_jude", None).unwrap();
     c.queue_song("dammit", Schedule::NextBeat, std::time::Duration::ZERO)
         .unwrap();
     c.apply_song_change().unwrap();
@@ -124,7 +125,7 @@ fn song_switch_uses_outgoing_beat_and_sends_zero_to_player() {
 
 #[test]
 fn slower_clock_preserves_position_and_schedules_the_next_prelude_note() {
-    let mut song = SessionSong::load("bwv_847").unwrap();
+    let mut song = SessionSong::load("bwv_847", None).unwrap();
     assert_eq!(song.offset_us(108.0), 54_000_000);
     assert_eq!(song.offset_us(132.0), 63_000_000);
     assert_eq!(song.offset_us(134.0), 66_000_000);
@@ -392,7 +393,7 @@ fn concurrent_players_reuse_prepared_parts_and_keep_them_after_pause() {
 
 #[test]
 fn next_note_ignores_parts_excluded_by_solo() {
-    let mut song = SessionSong::load("hey_jude").unwrap();
+    let mut song = SessionSong::load("hey_jude", None).unwrap();
     song.score.tracks.truncate(2);
     for (index, track) in song.score.tracks.iter_mut().enumerate() {
         track.solo = index == 1;

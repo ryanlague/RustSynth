@@ -2,15 +2,20 @@
 use super::*;
 
 #[test]
-fn starting_a_conductor_requires_a_song_and_defaults_the_address() {
-    let error = Args::try_parse_from(["figurine", "--role", "conductor", "--character", "Wren"])
-        .err()
-        .expect("missing song");
-    assert_eq!(
-        error.kind(),
-        clap::error::ErrorKind::MissingRequiredArgument
-    );
+fn conductor_defaults_to_its_first_song_and_rejects_unowned_songs() {
+    let base = ["figurine", "--role", "conductor", "--character", "Linnet"];
+    let parse = |extra: &[&str]| {
+        Args::try_parse_from(base.into_iter().chain(extra.iter().copied()))
+            .unwrap()
+            .into_startup()
+    };
+    assert!(matches!(parse(&[]).unwrap().1, Role::Conductor {song} if song=="fur_elise"));
+    assert!(parse(&["--song", "dammit"]).is_err());
+    assert!(parse(&["--song", "dammit", "--unrestricted"]).is_ok());
+}
 
+#[test]
+fn conductor_accepts_owned_song_and_defaults_the_address() {
     let args = Args::try_parse_from([
         "figurine",
         "--role",
@@ -47,7 +52,7 @@ fn rejects_positional_song_and_controller_commands() {
         .unwrap()
         .into_startup()
         .unwrap();
-    assert!(matches!(role, Role::Auto { song } if song == figurine::DEFAULT_SONG));
+    assert!(matches!(role, Role::Auto { song: None }));
     for command in ["play", "pause", "stop", "change-song"] {
         assert!(Args::try_parse_from(["figurine", command]).is_err());
     }
@@ -58,7 +63,7 @@ fn hotspot_never_falls_back_to_the_existing_network() {
     for role in ["bandmate", "conductor"] {
         let mut args = vec!["figurine", "--role", role, "--character", "Wren"];
         if role == "conductor" {
-            args.extend(["--song", "hey_jude"]);
+            args.extend(["--song", "dammit"]);
         }
         args.extend(["--network", "hotspot"]);
         let parsed = Args::try_parse_from(&args).unwrap();

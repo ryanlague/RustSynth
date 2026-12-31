@@ -25,6 +25,7 @@ pub(crate) struct Conductor {
 
     pub(crate) observer: Option<std::sync::Arc<dyn crate::status::SessionObserver>>,
     announcement: leadership::Announcement,
+    transfer: Option<leadership::Transfer>,
     band: Band,
     song: SessionSong,
     next_song: Option<session_song::QueuedSong>,
@@ -40,9 +41,13 @@ impl Conductor {
         song: &str,
         tempo: u8,
         network: &'static str,
+        owner: Option<engine::character::Character>,
     ) -> Result<Self> {
         let tempo = protocol::transport::TempoPercent::new(tempo)?;
-        let mut session = SessionSong::load(song)?;
+        let mut session = SessionSong::load(
+            song,
+            owner.map(|character| (protocol::LOCAL_PLAYER_ID, character)),
+        )?;
         session.tempo.set_percent(tempo.value());
         Ok(Self {
             listener,
@@ -52,7 +57,8 @@ impl Conductor {
             song: session,
             next_song: None,
             epoch: Instant::now(),
-            announcement: leadership::Announcement::new(song, tempo),
+            announcement: leadership::Announcement::new(song, tempo, owner),
+            transfer: None,
             band: Band::default(),
             next_heartbeat: Instant::now(),
             scheduled_handoff: None,
@@ -67,6 +73,7 @@ impl Conductor {
             "hey_jude",
             crate::config::DEFAULT_TEMPO_PERCENT,
             "existing",
+            None,
         )
         .unwrap()
     }
@@ -128,7 +135,8 @@ impl Conductor {
                     outgoing
                         .map(|_| self.song.name.as_str())
                         .or_else(|| self.next_song.as_ref().map(|next| next.song.name.as_str())),
-                    self.scheduled_handoff.is_some(),
+                    self.scheduled_handoff.is_some() || self.transfer.is_some(),
+                    self.owner(),
                 );
             }
             thread::sleep(crate::config::POLL_INTERVAL);

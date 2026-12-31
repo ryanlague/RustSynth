@@ -21,18 +21,19 @@ impl CliRole {
     fn resolve(
         self,
         song: Option<String>,
+        character: Character,
+        unrestricted: bool,
         schedule: Option<Schedule>,
     ) -> clap::error::Result<Role> {
         match self {
-            Self::Auto if schedule.is_none() => Ok(Role::Auto {
-                song: song.unwrap_or_else(|| figurine::DEFAULT_SONG.into()),
-            }),
+            Self::Auto if schedule.is_none() => Ok(Role::Auto { song }),
             Self::Auto => Err(Args::conflict("--schedule requires --role bandmate")),
             Self::Conductor if schedule.is_some() => Err(Args::conflict(
                 "--schedule is only available with --role bandmate",
             )),
             Self::Conductor => Ok(Role::Conductor {
-                song: song.expect("--song is required for conductors"),
+                song: figurine::initial_song(character, song, unrestricted)
+                    .map_err(|e| Args::conflict(&e))?,
             }),
             Self::Bandmate if song.is_some() => {
                 Err(Args::conflict("--song is unavailable with --role bandmate"))
@@ -131,9 +132,13 @@ pub(crate) struct Args {
     #[arg(long, help = format!("Figurine character. Choose from {}", Character::names()))]
     character: Character,
 
-    #[arg(long, required_if_eq("role", "conductor"),
-          help = format!("Saved song ID. Required for conductors, defaults to {} in auto mode.", figurine::DEFAULT_SONG))]
+    /// Initial song ID. Defaults to the character's first owned song.
+    #[arg(long)]
     song: Option<String>,
+
+    /// Start a band with all songs and keep playing across manual leadership transfers.
+    #[arg(long)]
+    unrestricted: bool,
 
     #[arg(long, help = format!("Existing network listen or destination address (default {DEFAULT_CONDUCTOR})"))]
     address: Option<SocketAddr>,
@@ -181,7 +186,9 @@ impl Args {
     }
 
     pub(crate) fn into_startup(self) -> clap::error::Result<(Figurine, Role)> {
-        let role = self.role.resolve(self.song, self.schedule)?;
+        let role =
+            self.role
+                .resolve(self.song, self.character, self.unrestricted, self.schedule)?;
         if self.recovery_timeout_secs.is_some()
             && !matches!(
                 (self.network, self.role),
@@ -208,7 +215,8 @@ impl Args {
             Self::command().error(ErrorKind::Io, format!("Cannot open status output: {e}"))
         })?;
         let mut figurine =
-            Figurine::new(self.character, network_provider, Box::new(connector), input);
+            Figurine::new(self.character, network_provider, Box::new(connector), input)
+                .with_unrestricted(self.unrestricted);
         if let Some(reporter) = reporter {
             figurine = figurine.with_reporter(reporter);
         }

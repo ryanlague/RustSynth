@@ -11,6 +11,7 @@ fn independent_simulators_share_one_band_and_recover_after_host_loss() {
         "Wren".parse().unwrap(),
         true,
         host.network,
+        true,
     )
     .unwrap();
     wait(&mut guest, |b| settled(b) && b.song == "ode_to_joy");
@@ -90,12 +91,13 @@ fn plain_figurine_and_simulator_take_turns_leading_and_hosting() {
                 Box::new(connector),
                 Box::new(input),
             )
+            .with_unrestricted(true)
             .with_audio(Arc::new(|| Ok(Box::new(crate::device::Silent))));
             tx.send((device.controller(), device.exit_callback()))
                 .unwrap();
             device
                 .run(Role::Auto {
-                    song: "paper_lanterns".into(),
+                    song: Some("paper_lanterns".into()),
                 })
                 .map_err(|e| e.to_string())
         })
@@ -171,6 +173,7 @@ fn simultaneous_boots_converge_and_private_bands_stay_separate() {
         "Robin".parse().unwrap(),
         true,
         Network::isolated().unwrap(),
+        true,
     )
     .unwrap();
     let mut second = Band::new(
@@ -178,6 +181,7 @@ fn simultaneous_boots_converge_and_private_bands_stay_separate() {
         "Linnet".parse().unwrap(),
         true,
         Network::isolated().unwrap(),
+        true,
     )
     .unwrap();
     for band in [&mut first, &mut second] {

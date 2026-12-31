@@ -28,8 +28,11 @@ struct Args {
     #[arg(long, value_enum, default_value_t = NetworkMode::Isolated)]
     network: NetworkMode,
     /// Initial song if a simulated figurine starts the band.
-    #[arg(long, default_value = figurine::DEFAULT_SONG)]
-    song: String,
+    #[arg(long)]
+    song: Option<String>,
+    /// Allow all characters to conduct any song.
+    #[arg(long)]
+    unrestricted: bool,
     #[arg(long, default_value = "Robin")]
     character: Character,
     /// Repeat for each bandmate to power on at startup.
@@ -62,7 +65,14 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         NetworkMode::Existing => Network::Existing,
     };
     eprintln!("Network · {}", network.label());
-    let mut band = Band::new(args.song, args.character, args.silent, network)?;
+    let song = figurine::initial_song(args.character, args.song, args.unrestricted)?;
+    let mut band = Band::new(
+        song,
+        args.character,
+        args.silent,
+        network,
+        args.unrestricted,
+    )?;
     for character in args.bandmate {
         band.add_bandmate(character, true)?;
     }

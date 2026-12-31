@@ -14,7 +14,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(crate) struct Devices {
     pub automatic: bool,
-    pub recovery: Arc<std::sync::Mutex<Option<(String, u8)>>>,
+    pub recovery: Arc<std::sync::Mutex<Option<protocol::BandState>>>,
     pub audio: OpenOutput,
     pub status: StatusFeed,
     pub observer: Option<Arc<dyn SessionObserver>>,

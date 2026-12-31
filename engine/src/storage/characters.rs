@@ -14,6 +14,9 @@ pub struct Profile {
     pub id: u8,
     pub name: String,
     pub family: Family,
+    /// Ordered repertoire. The first song is selected when taking the lead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub songs: Vec<String>,
     pub instruments: InstrumentSet,
 }
 
@@ -63,12 +66,16 @@ pub fn save_as(dir: &str, name: &str, draft: &Profile) -> Result<Profile, String
     let existing = load(dir)?;
     let mut profile = draft.clone();
     profile.name = name.trim().into();
-    profile.id = match existing.iter().find(|p| p.name == profile.name) {
-        Some(saved) => saved.id,
-        None => (1..=u8::MAX)
+    // Copy the sound settings but preserve the destination's repertoire.
+    if let Some(saved) = existing.iter().find(|p| p.name == profile.name) {
+        profile.id = saved.id;
+        profile.songs.clone_from(&saved.songs);
+    } else {
+        profile.id = (1..=u8::MAX)
             .find(|id| !existing.iter().any(|p| p.id == *id))
-            .ok_or("Character library is full")?,
-    };
+            .ok_or("Character library is full")?;
+        profile.songs.clear();
+    }
     save_checked(dir, &profile, &existing)?;
     Ok(profile)
 }
@@ -97,6 +104,29 @@ fn library() -> Result<&'static [Profile], String> {
         })
         .as_deref()
         .map_err(Clone::clone)
+}
+
+/// Only ownership sessions require exclusive, installed song IDs.
+pub fn validate_ownership() -> Result<(), String> {
+    check_owners(library()?, &super::songs::names()?)
+}
+
+fn check_owners(profiles: &[Profile], available: &[String]) -> Result<(), String> {
+    let mut owners = std::collections::HashMap::new();
+    for profile in profiles {
+        for song in &profile.songs {
+            if !available.contains(song) {
+                return Err(format!("{} owns missing song {song:?}", profile.name));
+            }
+            if let Some(other) = owners.insert(song, &profile.name) {
+                return Err(format!(
+                    "Duplicate ownership of {song:?} by {other} and {}",
+                    profile.name
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn install() -> Result<(), String> {
@@ -129,6 +159,18 @@ pub fn get(name: &str) -> Result<Profile, String> {
 mod tests {
     use super::*;
     #[test]
+    fn ownership_rejects_missing_and_duplicate_songs_but_allows_empty_lists() {
+        let mut profiles = catalog()[..2].to_vec();
+        let available = vec!["first".to_owned()];
+        profiles[0].songs = available.clone();
+        profiles[1].songs.clear();
+        check_owners(&profiles, &available).unwrap();
+        assert!(check_owners(&profiles, &[]).is_err());
+        profiles[1].songs = available.clone();
+        assert!(check_owners(&profiles, &available).is_err());
+    }
+
+    #[test]
     fn save_as_preserves_ids_and_reuses_the_first_gap() {
         let dir = std::env::temp_dir().join(format!(
             "{}-save-as-{}",
@@ -142,6 +184,7 @@ mod tests {
         save(path, &draft).unwrap();
         let copy = save_as(path, "Swift", &draft).unwrap();
         assert_eq!(copy.id, 1);
+        assert!(copy.songs.is_empty());
         assert_eq!(save_as(path, "Pipit", &copy).unwrap().id, 2);
         assert_eq!(load(path).unwrap(), vec![copy, draft]);
         for file in ["swift.json", "pipit.json", "pipit.json.bak"] {

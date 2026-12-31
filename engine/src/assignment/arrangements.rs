@@ -8,6 +8,58 @@ fn read_song(name: &str) -> Song {
 }
 
 #[test]
+fn conductor_keeps_the_primary_lead_across_band_sizes() {
+    for (name, lead) in [
+        ("fur_elise", 2),
+        ("night_drive", 6),
+        ("kashmir", 4),
+        ("dammit", 7),
+    ] {
+        let tracks = AssignmentTrack::from_song(&read_song(name)).unwrap();
+        for count in 1..=crate::config::MAX_BAND_MEMBERS as u8 {
+            let players: Vec<_> = (1..=count)
+                .map(|id| (id, Family::ALL[usize::from(id) % Family::ALL.len()]))
+                .collect();
+            for id in 1..=count {
+                let parts = Assignment::distribute_with_lead(&tracks, &players, Some(id)).unwrap();
+                assert!(
+                    parts
+                        .iter()
+                        .any(|p| p.player_id == id && p.track_ids.contains(&lead)),
+                    "{name} player {id}"
+                );
+                assert!(parts.iter().all(|p| !p.track_ids.is_empty()));
+                let assigned: Vec<_> = parts.iter().flat_map(|p| &p.track_ids).copied().collect();
+                assert_eq!(assigned.len(), tracks.len().max(players.len()));
+                assert!(tracks.iter().all(|t| assigned.contains(&t.id)));
+            }
+        }
+    }
+}
+
+#[test]
+fn lead_ties_follow_song_order_and_skip_muted_tracks() {
+    let mut song = read_song("fur_elise");
+    for track in &mut song.tracks {
+        track.assignment_priority = 0;
+    }
+    song.tracks[0].muted = true;
+    let tracks = AssignmentTrack::from_song(&song).unwrap();
+    let players = [(2, Family::Keys), (8, Family::Keys)];
+    for player in [2, 8] {
+        let parts = Assignment::distribute_with_lead(&tracks, &players, Some(player)).unwrap();
+        assert!(
+            parts
+                .iter()
+                .find(|p| p.player_id == player)
+                .unwrap()
+                .track_ids
+                .contains(&2)
+        );
+    }
+}
+
+#[test]
 fn linnets_cover_every_piano_part_once() {
     for project in ["fur_elise", "bwv_847"] {
         let song = read_song(project);

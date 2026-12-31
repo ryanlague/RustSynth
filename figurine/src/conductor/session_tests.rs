@@ -122,3 +122,55 @@ fn controller_reports_silent_player_after_shutdown_deadline() {
     assert!(Instant::now() < deadline);
     worker.join().unwrap();
 }
+
+#[test]
+fn losing_the_candidate_during_song_delivery_keeps_the_previous_owner_and_song() {
+    use engine::{character::Character, config::MAX_PROJECT_FILE_BYTES};
+
+    let connector = TcpConnector::new("127.0.0.1:0".parse().unwrap());
+    let endpoint = connector.listen_for_connections().unwrap();
+    let linnet: Character = "Linnet".parse().unwrap();
+    let thrush: Character = "Thrush".parse().unwrap();
+    let mut conductor = Conductor::new(
+        endpoint.listener,
+        "bwv_847",
+        DEFAULT_TEMPO_PERCENT,
+        "existing",
+        Some(linnet),
+    )
+    .unwrap();
+    let mut workers = Vec::new();
+    for character in [linnet, thrush] {
+        let (mut client, server) = connector.connect_local_player().unwrap();
+        workers.push(thread::spawn(move || {
+            protocol::handshake(&mut client, character.wire_id(), Schedule::Immediate).unwrap();
+            protocol::receive_song(&mut client, MAX_PROJECT_FILE_BYTES).unwrap();
+            while let Ok(command) = Command::read(&mut client) {
+                match command {
+                    Command::ReplaceSong => {
+                        protocol::receive_song(&mut client, MAX_PROJECT_FILE_BYTES).unwrap();
+                        if character == thrush {
+                            // Disconnect before acknowledging the new song.
+                            return;
+                        }
+                        protocol::send_ready(&mut client).unwrap();
+                    }
+                    Command::AssignTracks(_) => protocol::send_ready(&mut client).unwrap(),
+                    Command::BandState(state) => assert_eq!(state.owner, linnet.wire_id()),
+                    _ => panic!("unexpected command while stopped"),
+                }
+            }
+        }));
+        conductor.accept_connection(server).unwrap();
+    }
+    conductor.update_assignments().unwrap();
+    conductor.transfer_leadership(2).unwrap();
+    conductor.refresh_leadership().unwrap();
+    assert_eq!(conductor.owner(), Some(linnet));
+    assert_eq!(conductor.song.name, "bwv_847");
+    assert_eq!(conductor.song.lead_player, Some(protocol::LOCAL_PLAYER_ID));
+    drop(conductor);
+    for worker in workers {
+        worker.join().unwrap();
+    }
+}

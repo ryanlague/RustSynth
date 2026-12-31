@@ -47,7 +47,7 @@ impl Conductor {
                 return Ok(None);
             }
             Request::List(category) => {
-                super::catalog::respond(stream, category)?;
+                super::catalog::respond(stream, category, self.owner())?;
                 return Ok(None);
             }
             Request::EndSession => return Ok(Some(stream)),

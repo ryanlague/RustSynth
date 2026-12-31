@@ -384,21 +384,59 @@ cargo run --release -p figurine -- --character Robin --input button --status neo
 The default `--role auto` searches for one band over loopback and IPv4 broadcast on UDP 9000.
 If none answers, the device listens on TCP 9000 on all interfaces. Anyone on
 the network can issue commands. Keep the same song library on every device.
-`--song` chooses the initial song if this device starts the band (default
-`clockwork_march`). Joining players follow the band’s selection.
+Keep the same character files on every device too.
 
-The conductor’s whole ring glows mint. The network host stays put when
-leadership moves. Losing the conductor stops playback at beat zero and
-elects a replacement. Losing the network host also interrupts playback.
-Automatic players discover one another again and restore the last confirmed
-song and tempo, ready for Play. Use the new host’s address for remote commands.
+### Song ownership
+
+By default the musical conductor can select only its own songs. Each
+`data/characters/*.json` profile contains an ordered `songs` array of bare
+song IDs. Its first entry is the default. Use `--song` to start on another
+owned song. The controller's song list, direct changes, button skips and
+simulator picker follow this same repertoire.
+
+| Character | Songs in playback order |
+| --- | --- |
+| Robin | `hey_jude` |
+| Wren | `dammit` |
+| Linnet | `fur_elise`, `bwv_847` |
+| Thrush | `night_drive` |
+| Nightingale | `ode_to_joy` |
+| Sparrow | `dreidel` |
+| Finch | `frere_jacques` |
+| Lark | `paper_lanterns` |
+| Starling | `kashmir` |
+| Oriole | `clockwork_march` |
+
+Every bandmate can play any part with its own lead, chordal, bass and drum
+sounds. The conducting player always gets the highest-priority playable
+lead, with ties decided by song order. Songs without a lead use normal
+family allocation. Ownership follows the character, so duplicate figurines have the
+same songs. A song can belong to at most one character. To move it, edit
+both profiles and restart the figurines. A character without songs can join
+a band but cannot conduct in ownership mode. Studio can edit the whole
+library. Saving a new character copy leaves its song list empty.
+
+When the conductor changes, the band cancels queued changes, stops at the
+earliest synchronized handoff and selects the incoming conductor's first
+song. Press Play to restart. The network host stays put during a manual
+transfer. If the host disappears, automatic players rediscover each other
+and the new host takes the lead.
+
+For the full library use `--unrestricted` on the simulator or figurine that
+starts the band. Set it on all automatic devices if any of them might start
+a new band. In this mode the startup default is `clockwork_march`, manual
+leadership transfers keep playing, and recovery retains the confirmed song
+and tempo with playback stopped. A joining player follows the host's mode.
+These are playback rules for a trusted network.
+
+Use the new host’s address for remote commands after recovery.
 An explicit `end-session` ends the group without restarting discovery.
 
 ### Explicit roles
 
 For a fixed address, a network that blocks broadcast, or a managed hotspot,
 choose roles explicitly. These roles do not rediscover a lost network host.
-Explicit conductors require `--song`. Bandmates omit it and can choose their own join and exit timing with `--schedule`.
+Explicit conductors can optionally set `--song`. Bandmates omit it and can choose their own join and exit timing with `--schedule`.
 From the repository root, pass a song ID such as `hey_jude` or `dammit` to
 `--song`. The figurine looks in `data/songs` and appends `.json`.
 
@@ -426,7 +464,7 @@ on the Pi. From your laptop, use the Pi's LAN address, for example
 ### Manage a session
 
 Update the conductor and every player together. The new player handshake
-uses version E for leadership and recovery. Only expose the listener on a
+uses version F for song ownership and recovery. Only expose the listener on a
 trusted network. Anyone who can reach it can issue these commands.
 
 ```sh
@@ -526,7 +564,8 @@ From the workspace root, start with a single Robin or add players at launch.
 
 ```sh
 cargo run --release -p simulator
-cargo run --release -p simulator -- --song clockwork_march --bandmate Wren --bandmate Linnet
+cargo run --release -p simulator -- --character Linnet --bandmate Wren --bandmate Thrush
+cargo run --release -p simulator -- --unrestricted --song clockwork_march
 ```
 
 Open [the simulator](http://127.0.0.1:8787/). Use `--port` to override 8787
@@ -578,11 +617,11 @@ and the same `--network existing` option.
   Devices must be able to exchange IPv4 broadcasts. Anyone who can reach
   the band port can issue commands. Keep the song library in sync.
 - Tap once, then hold the second press for two seconds on a physical or
-  virtual button to take the lead. Playback continues during a transfer.
+  virtual button to take the lead. Playback continues during a manual transfer only with `--unrestricted`.
   If the conductor or host disappears, the surviving band stops and
   elects a replacement. Tap to play again.
 - The toolbar controls the whole band through a connected virtual player.
-  The song picker uses the laptop’s catalog. Cards, test controls and the
+  The song picker follows the conductor’s repertoire. Cards, test controls and the
   count cover simulated devices only. Physical players share the band limit.
 
 Both modes run the production figurine runtime. The simulator supplies the
@@ -631,8 +670,8 @@ cargo run -p figurine -- --role bandmate --character Wren --dev
 | Q | Exit this device's session | Local only |
 
 Playback keys on either device use the same TCP controller as the CLI.
-The conductor cycles alphabetically through song IDs in its own project
-directory, wrapping at either end. The N and P keys use the same timing as
+The conductor cycles through its ordered songs, wrapping at either end.
+In unrestricted mode the order is alphabetical. The N and P keys use the same timing as
 next and previous on the physical button.
 
 A song track can specify `"role": "lead"`, `"chordal"`, `"bass"`, or
@@ -763,6 +802,7 @@ or stopped, selecting a song prepares it at beat zero for the next play command.
 ### Scheduling commands
 
 Use `--schedule` after a controller command to choose when it takes effect.
+The song example requires Wren as conductor or an unrestricted band.
 
 ```sh
 cargo run -p controller -- change-song --song dammit --schedule next-beat

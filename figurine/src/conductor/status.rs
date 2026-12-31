@@ -22,6 +22,11 @@ impl Conductor {
             self.network,
             self.listener
         );
+        if let Some(owner) = self.owner() {
+            writeln!(text, "Song owner: {owner}").unwrap();
+        } else {
+            writeln!(text, "Songs: unrestricted").unwrap();
+        }
         if let Some(next) = &self.next_song {
             writeln!(text, "Queued: {} ({})", next.song.name, next.schedule).unwrap();
         }

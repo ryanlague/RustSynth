@@ -48,6 +48,7 @@ pub struct Band {
     leader: Option<u64>,
     song: String,
     silent: bool,
+    unrestricted: bool,
     started: Instant,
     log: Vec<(u64, String)>,
     command: Option<JoinHandle<Result<()>>>,
@@ -55,7 +56,17 @@ pub struct Band {
 }
 
 impl Band {
-    pub fn new(song: String, character: Character, silent: bool, network: Network) -> Result<Self> {
+    pub fn new(
+        song: String,
+        character: Character,
+        silent: bool,
+        network: Network,
+        unrestricted: bool,
+    ) -> Result<Self> {
+        if !unrestricted {
+            characters::validate_ownership()?;
+            character.require_song(&song)?;
+        }
         songs::get(&song)?;
         let mut band = Self {
             slots: vec![Slot::new(1, character, true)],
@@ -65,6 +76,7 @@ impl Band {
             leader: None,
             song,
             silent,
+            unrestricted,
             started: Instant::now(),
             log: vec![],
             command: None,
@@ -89,7 +101,13 @@ impl Band {
         self.reap_workers();
         let now = Instant::now();
         for slot in &mut self.slots {
-            slot.tick(now, self.network, &self.song, self.silent);
+            slot.tick(
+                now,
+                self.network,
+                &self.song,
+                self.silent,
+                self.unrestricted,
+            );
         }
         self.observe_session();
     }
@@ -165,13 +183,15 @@ impl Band {
     pub fn state(&self) -> Value {
         let transport = self.transport_device();
         let transport_id = transport.map(|(id, _)| id);
-        let (queued, pending) = transport
+        let (queued, pending, owner) = transport
             .map(|(_, device)| device.handoff())
             .unwrap_or_default();
         let seconds = self.started.elapsed().as_secs_f32();
         json!({
             "network": self.network.label(), "transportId": transport_id,
             "song": &self.song,
+            "owner": owner.map(|c| c.to_string()),
+            "ownedSongs": owner.map(Character::songs),
             "queued": queued,
             "pending": pending || self.command.is_some(),
             "silent": self.silent, "limit": MAX_BAND_MEMBERS, "log": self.log,

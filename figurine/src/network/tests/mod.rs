@@ -29,7 +29,7 @@ fn bandmate_uses_injected_connector_and_reports_bad_welcome() {
         })
         .unwrap_err();
     assert_eq!(error.to_string(), "Invalid player identity");
-    assert_eq!(*sent.lock().unwrap(), b"HELOE\n\x02N");
+    assert_eq!(*sent.lock().unwrap(), b"HELOF\n\x02N");
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn player_and_buttons_work_over_fragmented_non_tcp_streams() {
     link.controller.change_song("dammit").unwrap();
     assert_eq!(
         *connector.sent.lock().unwrap(),
-        b"HELOE\n\x02BPLAY1\nTSONG1\n\x06dammit"
+        b"HELOF\n\x02BPLAY1\nTSONG1\n\x06dammit"
     );
 }
 

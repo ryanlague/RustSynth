@@ -3,7 +3,7 @@ use super::{
     Conductor, Result,
     playback::{Change, Playback},
 };
-use engine::{assignment::AssignmentTrack, song::Song};
+use engine::{assignment::AssignmentTrack, character::Character, song::Song};
 use protocol::Schedule;
 use std::time::Duration;
 
@@ -21,6 +21,8 @@ pub(super) struct SessionSong {
     pub(super) score: Song,
     pub(super) bytes: Vec<u8>,
     pub(super) tracks: Vec<AssignmentTrack>,
+    /// The conducting player for this arrangement, including an incoming transfer.
+    pub(super) lead_player: Option<u8>,
     pub(super) tempo: engine::tempo::TempoMap,
 }
 
@@ -43,7 +45,10 @@ impl SessionSong {
         )
     }
 
-    pub(super) fn load(name: &str) -> Result<Self> {
+    pub(super) fn load(name: &str, owner: Option<(u8, Character)>) -> Result<Self> {
+        if let Some((_, character)) = owner {
+            character.require_song(name)?;
+        }
         let song = engine::storage::songs::get(name)
             .map_err(|error| format!("Could not load {name:?}: {error}"))?;
         let song_bytes = song.to_bytes()?;
@@ -57,6 +62,7 @@ impl SessionSong {
             score: song,
             bytes: song_bytes,
             tracks,
+            lead_player: owner.map(|(id, _)| id),
             tempo,
         })
     }
@@ -69,10 +75,16 @@ impl Conductor {
         schedule: Schedule,
         lead: Duration,
     ) -> Result<()> {
+        if self.transfer.is_some() {
+            return Err("Leadership change in progress".into());
+        }
         if self.next_song.is_some() {
             return Err("A song change is already queued".into());
         }
-        let mut next = SessionSong::load(name)?;
+        let owner = self
+            .owner()
+            .map(|character| (self.announcement.state.leader, character));
+        let mut next = SessionSong::load(name, owner)?;
         next.tempo.set_percent(self.song.tempo.percent());
         let not_before_us = (self.epoch.elapsed() + lead).as_micros() as u64;
         self.next_song = Some(QueuedSong {

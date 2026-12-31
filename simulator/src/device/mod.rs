@@ -33,6 +33,7 @@ pub struct Snapshot {
     pub tracks: Vec<(u8, String)>,
     pub song: String,
     pub queued: Option<String>,
+    pub owner: Option<Character>,
     pub pending: bool,
 }
 
@@ -64,7 +65,7 @@ impl SessionObserver for Panel {
     fn handoff_started(&self) {
         self.view.lock().unwrap().pending = true;
     }
-    fn transport(&self, song: &str, queued: Option<&str>, pending: bool) {
+    fn transport(&self, song: &str, queued: Option<&str>, pending: bool, owner: Option<Character>) {
         let mut view = self.view.lock().unwrap();
         if view.song != song {
             song.clone_into(&mut view.song);
@@ -72,6 +73,7 @@ impl SessionObserver for Panel {
         if view.queued.as_deref() != queued {
             view.queued = queued.map(str::to_owned);
         }
+        view.owner = owner;
         view.pending = pending;
     }
 }
@@ -129,8 +131,9 @@ impl Device {
     pub fn start(
         network: Network,
         character: Character,
-        song: String,
+        song: Option<String>,
         silent: bool,
+        unrestricted: bool,
         offline: bool,
     ) -> io::Result<Self> {
         let panel = Arc::new(Panel {
@@ -158,6 +161,7 @@ impl Device {
                         panel: shared.clone(),
                     }),
                 )
+                .with_unrestricted(unrestricted)
                 .with_reporter(LightRingReporter::new(Ring(shared.clone())))
                 .with_observer(shared.clone())
                 .with_audio(Arc::new(move || audio::open(shared.clone())));
@@ -181,9 +185,9 @@ impl Device {
         let view = self.panel.view.lock().unwrap();
         (view.status.map(|s| s.playback), view.song.clone())
     }
-    pub fn handoff(&self) -> (Option<String>, bool) {
+    pub fn handoff(&self) -> (Option<String>, bool, Option<Character>) {
         let view = self.panel.view.lock().unwrap();
-        (view.queued.clone(), view.pending)
+        (view.queued.clone(), view.pending, view.owner)
     }
     pub fn pending(&self) -> bool {
         self.panel.view.lock().unwrap().pending
@@ -208,6 +212,7 @@ impl Device {
             view.tracks.clear();
             view.song.clear();
             view.queued = None;
+            view.owner = None;
             view.pending = false;
         }
     }

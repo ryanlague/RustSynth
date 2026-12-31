@@ -60,7 +60,13 @@ pub trait SessionObserver: Send + Sync {
     fn assignment(&self, song: &engine::song::Song, tracks: &[u8]);
     /// A remote player is waiting for the band to confirm a scheduled change.
     fn handoff_started(&self) {}
-    fn transport(&self, song: &str, queued: Option<&str>, pending: bool);
+    fn transport(
+        &self,
+        song: &str,
+        queued: Option<&str>,
+        pending: bool,
+        owner: Option<engine::character::Character>,
+    );
 }
 
 #[derive(Default)]

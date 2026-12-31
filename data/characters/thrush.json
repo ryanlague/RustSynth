@@ -1,6 +1,7 @@
 {
   "family": "Strings",
   "id": 8,
+  "songs": ["night_drive"],
   "instruments": {
     "bass": {
       "mode": "Monophonic",

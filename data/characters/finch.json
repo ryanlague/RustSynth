@@ -1,6 +1,7 @@
 {
   "family": "Synths",
   "id": 3,
+  "songs": ["frere_jacques"],
   "instruments": {
     "bass": {
       "mode": "Monophonic",

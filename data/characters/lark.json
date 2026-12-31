@@ -1,6 +1,7 @@
 {
   "family": "Voices",
   "id": 4,
+  "songs": ["paper_lanterns"],
   "instruments": {
     "bass": {
       "mode": "Monophonic",

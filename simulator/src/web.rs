@@ -73,6 +73,7 @@ mod tests {
             "Robin".parse().unwrap(),
             true,
             crate::network::Network::isolated().unwrap(),
+            true,
         )
         .unwrap();
         let server = tiny_http::Server::http(("127.0.0.1", 0)).unwrap();

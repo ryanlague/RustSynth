@@ -77,11 +77,17 @@ pub(super) struct Handoff {
 
 impl Conductor {
     pub(super) fn handle_action(&mut self, action: Action, schedule: Schedule) -> Result<()> {
+        if self.transfer.is_some() {
+            return Err("Leadership change in progress".into());
+        }
         match (action, self.playback.is_running()) {
             (Action::TransferLeadership(id), _) => self.transfer_leadership(id),
             (Action::NextSong | Action::PreviousSong, _) => {
-                let name =
-                    engine::storage::songs::adjacent(&self.song.name, action == Action::NextSong)?;
+                let name = engine::storage::songs::adjacent(
+                    self.available_songs()?,
+                    &self.song.name,
+                    action == Action::NextSong,
+                )?;
                 let lead = if schedule == Schedule::Immediate {
                     crate::config::SKIP_SWEEP
                 } else {
@@ -113,10 +119,14 @@ impl Conductor {
         self.schedule_playback(Schedule::Immediate, Change::Resume)
     }
 
-    /// A pending loop-boundary change must not prolong playback after leader loss.
-    pub(super) fn stop_on_leader_loss(&mut self) -> Result<bool> {
+    /// A pending loop-boundary change must not prolong playback during a leadership change.
+    pub(super) fn stop_for_transfer(&mut self) -> Result<bool> {
         let Some(pending) = self.scheduled_handoff.as_ref() else {
-            self.handle_action(Action::Stop, Schedule::Immediate)?;
+            if self.playback.is_running() {
+                self.schedule_hold(Action::Stop, Schedule::Immediate)?;
+            } else {
+                self.playback = Playback::Stopped;
+            }
             return Ok(true);
         };
         // Once a deadline has passed, finish polling the in-flight replies.
