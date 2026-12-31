@@ -16,8 +16,6 @@ pub fn select(
     sources: &mut [Box<dyn Source>],
 ) -> Result<Vec<(Signed, Vec<usize>)>> {
     let options = home.options()?;
-    // An in-flight reload pins the candidate until the player acknowledges it.
-    let pending_reload = home.root.join(device::OFFER).try_exists()?;
     let mut offers: Offers = BTreeMap::new();
     let mut contacted = false;
     let mut invalid = false;
@@ -37,8 +35,7 @@ pub fn select(
                 continue;
             }
             let m = &signed.manifest;
-            if (m.kind.content() && pending_reload)
-                || !m.compatible(&home.hardware)
+            if !m.compatible(&home.hardware)
                 || !m.kind.enabled(options)
                 || s.rejected.contains(&m.sha256)
             {

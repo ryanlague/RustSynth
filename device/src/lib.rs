@@ -128,6 +128,14 @@ mod tests {
 pub const PREVIOUS_ROOT: &str = "BANDMATES_PREVIOUS_ROOT";
 pub const CONTENT_ROOT: &str = "BANDMATES_CONTENT_ROOT";
 pub const READY: &str = "BANDMATES_READY";
+/// Serialize replacing a staged offer with applying it in the player.
+/// Never hold this lock during discovery or a download.
+pub fn content_lock(root: &Path) -> io::Result<fs::File> {
+    let file = fs::File::create(root.join("content.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
 pub const OFFER: &str = "offer.json";
 pub const APPLIED: &str = "applied";
 #[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]

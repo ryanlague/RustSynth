@@ -82,6 +82,7 @@ pub(crate) fn offer() -> Option<device::Offer> {
 
 pub(crate) fn apply(digest: &str, song: &str) -> Result<(), String> {
     let root = device::home().ok_or("unmanaged device")?;
+    let _guard = device::content_lock(&root).map_err(|e| e.to_string())?;
     let offer = offer()
         .filter(|o| o.digest == digest)
         .ok_or("content offer changed")?;

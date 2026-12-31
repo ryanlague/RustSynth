@@ -48,7 +48,7 @@ pub fn clean(home: &Home, s: &State) -> Result<()> {
                     .cache
                     .values()
                     .any(|item| home.cache(&item.manifest) == path),
-                "slots" => s.signed().any(|item| home.slot(&item.manifest) == path),
+                "slots" => s.slots().any(|item| home.slot(&item.manifest) == path),
                 _ => false,
             };
             let name = file.file_name();
@@ -140,6 +140,18 @@ pub fn check(
             eprintln!("Transfer failed for {version}, trying another source");
         }
         result?;
+        if kind.content() {
+            // A player may have activated the previous offer during download.
+            // Preserve its receipt and slot until the supervisor confirms it.
+            let _guard = device::content_lock(&home.root)?;
+            if home.root.join(device::APPLIED).try_exists()? {
+                continue;
+            }
+            let offer = home.root.join(device::OFFER);
+            if offer.try_exists()? {
+                fs::remove_file(offer)?;
+            }
+        }
         s.cache.insert(kind, signed.clone());
         s.pending.insert(
             kind,

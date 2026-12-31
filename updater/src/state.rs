@@ -141,13 +141,17 @@ pub struct State {
 }
 impl State {
     pub fn signed(&self) -> impl Iterator<Item = &Signed> {
+        self.slots().chain(self.cache.values())
+    }
+
+    // A cached bundle for peers does not need a second, unpacked copy.
+    pub fn slots(&self) -> impl Iterator<Item = &Signed> {
         self.active
             .iter()
             .chain(&self.previous)
             .chain(&self.trial)
             .flat_map(|p| [&p.software.signed, &p.content.signed])
             .chain(self.pending.values().map(|p| &p.signed))
-            .chain(self.cache.values())
     }
     pub fn active(&self) -> Result<&Pair> {
         self.active

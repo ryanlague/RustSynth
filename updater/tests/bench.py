@@ -1,4 +1,5 @@
 """Opt-in real local processes. Run from the workspace with an audio output available."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,9 @@ import subprocess as sp
 import tempfile
 import time
 
-BIN = Path("target/debug").resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--release", action="store_true", help="use optimized binaries")
+BIN = Path("target", "release" if parser.parse_args().release else "debug").resolve()
 UPDATER = BIN / "updater"
 KEY = secrets.token_hex(32)
 
@@ -136,14 +139,56 @@ def bench(tmp):
         wait(lambda: "Stopped" in controller("status"), workers)
         time.sleep(4)
         assert controller("version", "--all").count("Content  1.0.0") == 2
+        # The second device skips a release. The first must catch up even
+        # though it already has a validated offer waiting for the band.
+        patch["name"] = "New bench patch"
+        (sounds / "new_bench_patch.json").write_text(json.dumps(patch))
+        pack(tmp, release, "content", "1.2.0")
+        run(UPDATER, "--root", devices[0], "check", "--from", release)
+        assert "Pending content 1.2.0" in controller("version")
         prefs.write_text(json.dumps(settings))
-        wait(lambda: controller("version", "--all").count("Content  1.1.0") == 2, workers)
+        time.sleep(4)
+        assert controller("version", "--all").count("Content  1.0.0") == 2
+        run(UPDATER, "--root", devices[1], "check", "--from", release)
+        wait(lambda: controller("version", "--all").count("Content  1.2.0") == 2, workers)
         assert "Master volume: 0%" in controller("status")
-        assert "Bench patch" in controller("list", "sounds")
+        assert "New bench patch" in controller("list", "sounds")
         print(controller("version", "--all"), flush=True)
+        # The signature is valid, but removing a song would break existing devices.
+        next((tmp / "data/songs").glob("*.json")).unlink()
+        pack(tmp, release, "content", "1.3.0")
+        for device in devices:
+            try:
+                run(UPDATER, "--root", device, "check", "--from", release)
+            except RuntimeError as error:
+                assert "candidate library check failed" in str(error), error
+            else:
+                raise AssertionError("accepted a library that removes a song")
+        assert controller("version", "--all").count("Content  1.2.0") == 2
+        assert "New bench patch" in controller("list", "sounds")
+        # curl --fail returns 22 for an HTTP rejection. No real requests.
+        (tmp / "api/curl").write_text("#!/bin/sh\nexit 22\n")
+        try:
+            run(UPDATER, "--root", devices[1], "check",
+                env=dict(os.environ, PATH=str(tmp / "api") + os.pathsep + os.environ["PATH"]))
+        except RuntimeError as error:
+            assert "GitHub download failed" in str(error) and "fixture_token" not in str(error)
+        else:
+            raise AssertionError("reported success for a rejected GitHub request")
+        assert controller("version", "--all").count("Content  1.2.0") == 2
+        pack(tmp, release, "software", "1.1.0")
+        run(UPDATER, "--root", devices[0], "check", "--from", release)
         controller("end-session")
         for worker in workers:
             assert worker.wait(timeout=10) == 0
+        workers.clear()
+        workers.append(start(devices[0], "conductor"))
+        wait(lambda: "Robin" in controller("version"), workers)
+        restarted = controller("version")
+        assert "Software 1.0.0" in restarted and "Pending software 1.1.0" in restarted, restarted
+        assert "Content  1.2.0" in restarted
+        controller("end-session")
+        assert workers[0].wait(timeout=10) == 0
     finally:
         for worker in workers:
             if worker.poll() is None:

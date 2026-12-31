@@ -308,3 +308,67 @@ fn stale_work_is_cleaned_without_touching_device_data() -> Result<()> {
     assert_eq!(fs::read_to_string(preferences)?, "{}");
     Ok(())
 }
+
+#[test]
+fn completed_reload_survives_a_concurrent_download() -> Result<()> {
+    let f = Fixture::new()?;
+    let mut s = f.provision()?;
+    let first = f.pack(Kind::Content, "1.1.0", "first")?;
+    f.check(&mut s)?;
+    let receipt = f.home.root.join(device::APPLIED);
+    fs::write(&receipt, &first.manifest.sha256)?;
+    f.pack(Kind::Content, "1.2.0", "second")?;
+    f.check(&mut s)?;
+    assert_eq!(
+        f.home.state()?.pending[&Kind::Content]
+            .signed
+            .manifest
+            .sha256,
+        first.manifest.sha256
+    );
+    assert_eq!(fs::read_to_string(receipt)?, first.manifest.sha256);
+    bundle::verify_slot(&first.manifest, &f.home.slot(&first.manifest))?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn corruption_after_activation_can_be_repaired_from_the_same_release() -> Result<()> {
+    let f = Fixture::new()?;
+    let mut state = f.provision()?;
+    let update = f.pack(
+        Kind::Software,
+        "1.1.0",
+        r#"#!/bin/sh
+if test -n "$BANDMATES_VALIDATE"; then exit 0; fi
+echo upgraded > "$BANDMATES_READY"
+exec sleep 5
+"#,
+    )?;
+    f.check(&mut state)?;
+    let boot = |id| -> Result<State> {
+        let mut child = super::runtime::start(&f.home, id, &[], &false.into())?;
+        child.kill()?;
+        child.wait()?;
+        f.home.state()
+    };
+    let active = boot("first")?;
+    assert_eq!(
+        active.active()?.software.manifest().version,
+        update.manifest.version
+    );
+    let slot = f.home.slot(&update.manifest);
+    fs::write(slot.join("bin/figurine"), b"broken")?;
+    let mut fallback = boot("second")?;
+    assert_eq!(
+        fallback.active()?.software.manifest().version.to_string(),
+        "1.0.0"
+    );
+    f.check(&mut fallback)?;
+    bundle::verify_slot(&update.manifest, &slot)?;
+    assert_eq!(
+        boot("third")?.active()?.software.manifest().version,
+        update.manifest.version
+    );
+    Ok(())
+}

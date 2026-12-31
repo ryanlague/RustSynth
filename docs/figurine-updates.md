@@ -32,7 +32,11 @@ python3 updater/tests/bench.py
 This creates disposable keys and two temporary installations, plays muted
 audio, stages a library locally and through a simulated GitHub response,
 then confirms a late opt-out holds the band on the old library after Stop.
-Restoring consent lets both devices activate the update. No GitHub account is needed.
+The devices then catch up to a newer common version, reject a signed
+library missing a song, and keep running after a simulated GitHub rejection.
+The host restarts on the same boot to verify software remains pending.
+No GitHub account is needed. For an optimized run, add `--release` to both
+the build and the Python command.
 
 To keep a development installation for manual testing, use the same build
 and run these commands in one shell. The temporary signing seed is for this
