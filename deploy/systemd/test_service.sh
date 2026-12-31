@@ -86,8 +86,18 @@ wait_ready
 [[ $(property MainPID) != "$old" ]]
 mv "$root/.figurine/device.json" "$root/.figurine/device.disabled"
 kill -KILL "$(pgrep -P "$(property MainPID)" -x figurine)"
+# Some systemd versions retain the last process exit reason when the
+# start limit is reached. Check the stopped state and retry count directly.
 for _ in {1..40}; do
-    if [[ $(property Result) == start-limit-hit ]]; then break; fi
+    if [[ $(property ActiveState) == failed ]]; then break; fi
     sleep 1
 done
-[[ $(property ActiveState) == failed && $(property Result) == start-limit-hit ]]
+[[ $(property ActiveState) == failed && $(property NRestarts) == 4 ]]
+sleep 6
+[[ $(property ActiveState) == failed && $(property MainPID) == 0 ]]
+mv "$root/.figurine/device.disabled" "$root/.figurine/device.json"
+sudo systemctl reset-failed bandmates
+sudo systemctl start bandmates
+wait_ready
+sudo systemctl disable --now bandmates
+[[ $(property ActiveState) == inactive ]]
