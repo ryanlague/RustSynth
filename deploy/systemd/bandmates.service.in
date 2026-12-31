@@ -1,0 +1,24 @@
+[Unit]
+Description=Bandmates figurine
+After=network.target sound.target
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=exec
+User=@USER@
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/updater --root @ROOT@ run
+Restart=on-failure
+RestartSec=5s
+# Let the supervisor forward SIGTERM before systemd cleans up the group.
+KillMode=mixed
+TimeoutStopSec=20s
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

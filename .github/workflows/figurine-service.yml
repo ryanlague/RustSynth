@@ -1,0 +1,24 @@
+name: Figurine service
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/systemd/**'
+      - '.github/workflows/figurine-service.yml'
+permissions:
+  contents: read
+jobs:
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev
+      - run: cargo build --locked --bins -p updater -p figurine -p controller
+      - run: bash deploy/systemd/test_service.sh
