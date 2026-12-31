@@ -356,3 +356,23 @@ fn writable_paths_cannot_replace_the_device_file() {
         );
     }
 }
+
+#[test]
+fn hardware_settings_are_validated_before_opening_drivers() {
+    let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let args = Args::try_parse_from(["figurine", "--config", path.to_str().unwrap()]).unwrap();
+    for board in ["pi-4", "pi-zero-2-w", "development", "unknown"] {
+        std::fs::write(
+            &path,
+            format!(r#"{{"character":"Robin","hardware":"{board}"}}"#),
+        )
+        .unwrap();
+        let device = args.device();
+        if board == "unknown" {
+            assert!(device.err().unwrap().to_string().contains("hardware"));
+        } else {
+            assert_eq!(device.unwrap().hardware.as_deref(), Some(board));
+        }
+    }
+    std::fs::remove_file(path).unwrap();
+}

@@ -26,6 +26,8 @@ struct PreferencesFile {
     #[serde(default)]
     network: NetworkMode,
     #[serde(default)]
+    updates: device::Updates,
+    #[serde(default)]
     volume: SavedVolume,
 }
 
@@ -140,6 +142,7 @@ impl Preferences {
                 &PreferencesFile {
                     network: self.network,
                     volume: self.levels.into(),
+                    ..Default::default()
                 },
             )?;
             log::info!("Copied {} to {}", old.display(), path.display());
@@ -276,7 +279,7 @@ mod tests {
         let open = |path: &Path| Preferences::open(Some(path.into()), None).unwrap();
         let first = open(&a).into_volume().unwrap();
         let second = open(&b).into_volume().unwrap();
-        fs::write(&a, r#"{"network":"hotspot"}"#).unwrap();
+        fs::write(&a, r#"{"network":"hotspot","updates":{"software":false}}"#).unwrap();
         for (volume, percent) in [(first, 20), (second, 70)] {
             volume.apply(Levels {
                 player: Level::new(percent).unwrap(),
@@ -284,6 +287,13 @@ mod tests {
             });
         }
         let first = open(&a);
+        assert!(
+            !optional::<PreferencesFile>(&a)
+                .unwrap()
+                .unwrap()
+                .updates
+                .software
+        );
         assert_eq!(first.network, NetworkMode::Hotspot);
         assert_eq!(first.levels().player.percent(), 20);
         assert_eq!(open(&b).levels().player.percent(), 70);

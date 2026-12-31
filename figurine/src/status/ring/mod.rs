@@ -54,6 +54,8 @@ pub struct LightRingReporter<R> {
     ring: R,
     start: Instant,
     animator: LightAnimator,
+    attention: bool,
+    next_check: Instant,
 }
 
 impl<R: LightRing + 'static> LightRingReporter<R> {
@@ -62,6 +64,8 @@ impl<R: LightRing + 'static> LightRingReporter<R> {
             ring,
             start: Instant::now(),
             animator: LightAnimator::default(),
+            attention: false,
+            next_check: Instant::now(),
         })
     }
 }
@@ -85,6 +89,20 @@ impl<R: LightRing> StatusReporter for LightRingReporter<R> {
         let frame = self
             .animator
             .frame(status, self.start.elapsed().as_secs_f32());
+        let elapsed = self.start.elapsed().as_secs_f32();
+        if Instant::now() >= self.next_check {
+            self.next_check = Instant::now() + std::time::Duration::from_secs(30);
+            self.attention = device::home().is_some() && crate::installation::report().attention;
+        }
+        if self.attention
+            && status.playback == PlaybackState::Ready
+            && status.connection == ConnectionState::Connected
+            && !status.button_down
+            && matches!(self.animator.battery, BatteryStatus::Normal)
+            && matches!((elapsed * 5.) as u32 % 50, 0 | 2)
+        {
+            return self.ring.display(&[[150, 0, 180]; COUNT], status);
+        }
         self.ring.display(&frame, status)
     }
 }

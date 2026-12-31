@@ -12,7 +12,7 @@ impl Band {
         schedule: protocol::Schedule,
         scheduled: &[u8],
         song: &[u8],
-    ) -> Result<()> {
+    ) -> Result<&mut ConnectedPlayer> {
         let id = (protocol::LOCAL_PLAYER_ID..=u8::MAX)
             .find(|id| !self.id_in_use(*id, scheduled))
             .ok_or("Player ID limit reached")?;
@@ -31,8 +31,7 @@ impl Band {
             player.name,
             player.schedule_preference
         );
-        self.players.push(player);
-        Ok(())
+        Ok(self.players.push_mut(player))
     }
 
     fn id_in_use(&self, id: u8, scheduled: &[u8]) -> bool {

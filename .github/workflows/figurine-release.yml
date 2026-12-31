@@ -1,0 +1,67 @@
+name: Figurine release
+on:
+  workflow_dispatch:
+    inputs:
+      category:
+        type: choice
+        options: [software, security, content]
+        required: true
+      version:
+        description: "Release version (SemVer)"
+        required: true
+      requires:
+        description: "Compatible content versions for code, or software versions for content"
+        required: true
+      publish:
+        type: boolean
+        description: "Publish now (otherwise create a draft)"
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: figurine-release
+jobs:
+  build:
+    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    environment: figurine-release
+    permissions:
+      contents: write
+    env:
+      KIND: ${{ inputs.category }}
+      VERSION: ${{ inputs.version }}
+      REQUIRES: ${{ inputs.requires }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test native ARM64 binaries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev
+          cargo test --locked -p updater -p device -p protocol -p figurine
+          cargo build --locked --release -p figurine -p updater --bins
+          BANDMATES_VALIDATE=1 target/release/figurine
+          mkdir bin
+          cp target/release/figurine target/release/figurine-check bin/
+      - name: Sign package
+        env:
+          SEED: ${{ secrets.FIGURINE_SIGNING_SEED }}
+        run: |
+          set -euo pipefail
+          test -n "$SEED"
+          printf '%s' "$SEED" | env -u SEED target/release/updater pack \
+            --kind "$KIND" --version "$VERSION" --requires "$REQUIRES" \
+            --hardware pi-4,pi-zero-2-w --source . --output dist
+      - name: Create private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view --json isPrivate --jq .isPrivate)" = true
+          args=()
+          if [[ "$PUBLISH" != true ]]; then args+=(--draft); fi
+          gh release create "figurine-$KIND-$VERSION" dist/* "${args[@]}" \
+            --target "$GITHUB_SHA" --title "Figurine $KIND $VERSION" \
+            --notes "ARM64. Requires $REQUIRES. Source revision $GITHUB_SHA."

@@ -1,9 +1,10 @@
 [workspace]
-members = ["engine", "studio", "figurine", "protocol", "controller", "simulator"]
+members = ["engine", "studio", "figurine", "protocol", "controller", "simulator", "device", "updater"]
 default-members = ["studio"]
 resolver = "3"
 
 [workspace.dependencies]
+device = { path = "device" }
 engine = { package = "rust_synth_engine", path = "engine" }
 controller = { path = "controller" }
 protocol = { path = "protocol" }

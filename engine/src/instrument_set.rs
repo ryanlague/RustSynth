@@ -17,8 +17,8 @@ use std::{
 pub struct SoundId(usize);
 
 impl SoundId {
-    pub fn name(self) -> &'static str {
-        &presets::catalog()[self.0].name
+    pub fn name(self) -> String {
+        presets::catalog()[self.0].name.clone()
     }
     pub fn settings(self) -> SynthSettings {
         presets::catalog()[self.0].settings
@@ -42,7 +42,7 @@ impl TryFrom<String> for SoundId {
 }
 impl From<SoundId> for String {
     fn from(p: SoundId) -> String {
-        p.name().into()
+        p.name()
     }
 }
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -80,6 +80,10 @@ impl KitFile {
 }
 
 static KITS: OnceLock<Result<RwLock<Vec<KitFile>>, String>> = OnceLock::new();
+
+pub(crate) fn swap_kits(files: Vec<KitFile>) -> Vec<KitFile> {
+    std::mem::replace(&mut *kit_library().unwrap().write().unwrap(), files)
+}
 
 fn kit_library() -> Result<&'static RwLock<Vec<KitFile>>, String> {
     KITS.get_or_init(|| {
@@ -183,9 +187,9 @@ pub struct PitchedVoice {
 }
 
 impl PitchedVoice {
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> String {
         if self.patch.is_some() {
-            "Custom"
+            "Custom".into()
         } else {
             self.preset.name()
         }
@@ -511,7 +515,7 @@ mod tests {
 
     #[test]
     fn every_pitched_track_uses_only_its_assigned_role() {
-        for character in crate::storage::characters::catalog() {
+        for character in crate::storage::characters::catalog().iter() {
             let set = character.instruments;
             for (role, voice) in [
                 (TrackRole::Lead, set.lead),

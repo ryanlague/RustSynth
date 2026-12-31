@@ -11,6 +11,7 @@ fn player(mut stream: Stream, acknowledge: bool) -> Vec<Vec<u8>> {
     let mut assignments = Vec::new();
     loop {
         match Command::read(&mut stream).unwrap() {
+            Command::Version | Command::Reload(_) => panic!("legacy player received version probe"),
             Command::ReadClock => protocol::send_clock(&mut stream, 1_000_000, false).unwrap(),
             Command::AssignTracks(ids) => {
                 assignments.push(ids);
@@ -54,6 +55,13 @@ fn remote_controls_handle_duplicate_players_and_orderly_departure() {
             }
             assert!(Instant::now() < deadline);
         };
+        assert!(
+            controller
+                .version(false)
+                .unwrap()
+                .contains("Playback protocol")
+        );
+        assert!(controller.version(true).unwrap().contains("Wren 2"));
         for field in [
             "hey_jude",
             "Stopped",

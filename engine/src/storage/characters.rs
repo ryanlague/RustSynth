@@ -5,7 +5,7 @@ use crate::{
     instrument_set::{self, InstrumentSet},
     instrument_type::Family,
 };
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, RwLock};
 
 pub const DIRECTORY: &str = "data/characters";
 
@@ -91,8 +91,9 @@ fn save_checked(dir: &str, profile: &Profile, existing: &[Profile]) -> Result<()
     file_system::save(dir, &profile.name, profile)
 }
 
-static CATALOG: OnceLock<Result<Vec<Profile>, String>> = OnceLock::new();
-fn library() -> Result<&'static [Profile], String> {
+type Profiles = Arc<Vec<Profile>>;
+static CATALOG: OnceLock<Result<RwLock<Profiles>, String>> = OnceLock::new();
+fn store() -> Result<&'static RwLock<Profiles>, String> {
     CATALOG
         .get_or_init(|| {
             instrument_set::initialize()?;
@@ -100,18 +101,24 @@ fn library() -> Result<&'static [Profile], String> {
             if files.is_empty() {
                 return Err(format!("No character files in {DIRECTORY}"));
             }
-            Ok(files)
+            Ok(RwLock::new(Arc::new(files)))
         })
-        .as_deref()
+        .as_ref()
         .map_err(Clone::clone)
+}
+fn library() -> Result<Profiles, String> {
+    Ok(store()?.read().unwrap().clone())
+}
+pub(super) fn replace(files: Vec<Profile>) {
+    *store().unwrap().write().unwrap() = Arc::new(files);
 }
 
 /// Only ownership sessions require exclusive, installed song IDs.
 pub fn validate_ownership() -> Result<(), String> {
-    check_owners(library()?, &super::songs::names()?)
+    check_owners(&library()?, &super::songs::names()?)
 }
 
-fn check_owners(profiles: &[Profile], available: &[String]) -> Result<(), String> {
+pub(super) fn check_owners(profiles: &[Profile], available: &[String]) -> Result<(), String> {
     let mut owners = std::collections::HashMap::new();
     for profile in profiles {
         for song in &profile.songs {
@@ -140,12 +147,12 @@ pub fn names() -> Result<Vec<String>, String> {
     ))
 }
 
-pub fn catalog() -> &'static [Profile] {
+pub fn catalog() -> Profiles {
     library().expect("Invalid character library")
 }
 
-pub fn find(id: u8) -> Option<&'static Profile> {
-    catalog().iter().find(|p| p.id == id)
+pub fn find(id: u8) -> Option<Profile> {
+    catalog().iter().find(|p| p.id == id).cloned()
 }
 
 pub fn get(name: &str) -> Result<Profile, String> {

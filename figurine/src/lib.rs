@@ -2,6 +2,7 @@
 mod conductor;
 mod config;
 pub mod input;
+pub mod installation;
 pub mod network;
 pub mod output;
 mod player;
@@ -28,6 +29,6 @@ pub fn initial_song(
             character.require_song(&name)?;
             Ok(name)
         }
-        None => Ok(character.first_song()?.to_owned()),
+        None => character.first_song(),
     }
 }

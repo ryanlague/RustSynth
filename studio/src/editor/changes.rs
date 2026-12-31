@@ -28,7 +28,7 @@ impl References {
         target: Target,
         current: &SynthSettings,
         library: &'a Patches,
-        fallback: &'static str,
+        fallback: &str,
     ) -> Option<(&'a str, SynthSettings)> {
         let matches = |saved: &SynthSettings| {
             let mut saved = *saved;

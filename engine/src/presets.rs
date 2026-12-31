@@ -1,11 +1,11 @@
 use crate::{live_engine::SynthSettings, storage::sounds};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, RwLock};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct SynthPreset {
     pub instrument: InstrumentKind,
-    pub name: &'static str,
-    pub description: &'static str,
+    pub name: String,
+    pub description: String,
     pub settings: SynthSettings,
 }
 
@@ -52,14 +52,15 @@ impl InstrumentKind {
     };
 
     pub fn preset(self) -> SynthPreset {
-        let file = catalog()
+        let files = catalog();
+        let file = files
             .iter()
             .find(|s| s.instrument == Some(self))
             .expect("validated instrument");
         SynthPreset {
             instrument: self,
-            name: &file.name,
-            description: &file.description,
+            name: file.name.clone(),
+            description: file.description.clone(),
             settings: file.settings,
         }
     }
@@ -79,28 +80,35 @@ pub struct SoundFile {
     pub settings: SynthSettings,
 }
 
-static SOUNDS: OnceLock<Result<Vec<SoundFile>, String>> = OnceLock::new();
+type Sounds = Arc<Vec<SoundFile>>;
+static SOUNDS: OnceLock<Result<RwLock<Sounds>, String>> = OnceLock::new();
 
-pub(crate) fn library() -> Result<&'static [SoundFile], String> {
+pub(crate) fn load_sounds() -> Result<Sounds, String> {
+    let files = sounds::load(sounds::DIRECTORY)?;
+    for kind in InstrumentKind::ALL {
+        if files.iter().filter(|s| s.instrument == Some(kind)).count() != 1 {
+            return Err(format!(
+                "Expected one default sound for {kind:?} in {}",
+                sounds::DIRECTORY
+            ));
+        }
+    }
+    Ok(Arc::new(files))
+}
+fn store() -> Result<&'static RwLock<Sounds>, String> {
     SOUNDS
-        .get_or_init(|| {
-            let files = sounds::load(sounds::DIRECTORY)?;
-            for kind in InstrumentKind::ALL {
-                if files.iter().filter(|s| s.instrument == Some(kind)).count() != 1 {
-                    return Err(format!(
-                        "Expected one default sound for {kind:?} in {}",
-                        sounds::DIRECTORY
-                    ));
-                }
-            }
-            Ok(files)
-        })
-        .as_deref()
+        .get_or_init(|| load_sounds().map(RwLock::new))
+        .as_ref()
         .map_err(Clone::clone)
 }
-
-pub(crate) fn catalog() -> &'static [SoundFile] {
+pub(crate) fn library() -> Result<Sounds, String> {
+    Ok(store()?.read().unwrap().clone())
+}
+pub(crate) fn catalog() -> Sounds {
     library().expect("Invalid sound library")
+}
+pub(crate) fn swap(files: Sounds) -> Sounds {
+    std::mem::replace(&mut *store().unwrap().write().unwrap(), files)
 }
 
 #[cfg(test)]
@@ -124,10 +132,12 @@ mod tests {
             assert!((0.0..=1.0).contains(&env.sustain_level()));
             assert!((0.0..=3.0).contains(&env.release_sec()));
         }
-        for preset in presets
-            .iter()
-            .filter(|preset| matches!(preset.name, "Pluck" | "Hi-hat" | "Snare" | "Noise tom"))
-        {
+        for preset in presets.iter().filter(|preset| {
+            matches!(
+                preset.name.as_str(),
+                "Pluck" | "Hi-hat" | "Snare" | "Noise tom"
+            )
+        }) {
             assert_eq!(preset.settings.env.gain(1.0, f64::INFINITY), 0.0);
         }
     }

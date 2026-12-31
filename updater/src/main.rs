@@ -1,0 +1,90 @@
+//! Release tooling and the independent device supervisor.
+mod bundle;
+mod install;
+mod peer;
+mod runtime;
+mod selection;
+mod source;
+mod state;
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use std::{path::PathBuf, sync::Arc};
+
+#[derive(Parser)]
+struct Args {
+    /// Installation root. Device-local configuration lives under .figurine/.
+    #[arg(long, default_value = ".")]
+    root: PathBuf,
+    #[command(subcommand)]
+    command: Action,
+}
+#[derive(Subcommand)]
+enum Action {
+    /// Sign a release with a hex Ed25519 seed supplied via standard input.
+    Pack(bundle::Pack),
+    /// Print the public key corresponding to a signing seed on standard input.
+    PublicKey,
+    /// Verify and install the first signed pair from a local directory.
+    Provision {
+        #[arg(long)]
+        from: PathBuf,
+    },
+    /// Discover releases and stage compatible updates without restarting playback.
+    Check {
+        #[arg(long)]
+        from: Option<PathBuf>,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Start the installed figurine and check for updates in the background.
+    Run {
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
+    /// Offer and fetch releases independently, even if the player cannot join.
+    Watch,
+    /// Print local activation and staging metadata.
+    Status,
+}
+
+fn signing_key() -> Result<ed25519_dalek::SigningKey> {
+    let mut input = String::new();
+    std::io::stdin()
+        .read_line(&mut input)
+        .context("read signing seed")?;
+    Ok(ed25519_dalek::SigningKey::from_bytes(&bundle::key_bytes(
+        &input,
+    )?))
+}
+fn main() -> Result<()> {
+    let args = Args::parse();
+    match args.command {
+        Action::Pack(p) => {
+            let signed = bundle::pack(p, &signing_key()?)?;
+            println!("Packaged {}", signed.manifest.asset());
+        }
+        Action::PublicKey => println!("{}", hex::encode(signing_key()?.verifying_key().as_bytes())),
+        command => {
+            let home = Arc::new(state::Home::open(&args.root)?);
+            match command {
+                Action::Provision { from } => {
+                    runtime::check(&home, Some(&from), false, true, false)?
+                }
+                Action::Check { from, dry_run } => {
+                    runtime::check(&home, from.as_deref(), dry_run, false, true)?
+                }
+                Action::Watch => runtime::watch(home)?,
+                Action::Run { args } => runtime::run(home, &args)?,
+                Action::Status => println!(
+                    "{}",
+                    serde_json::to_string_pretty(&home.state()?.report(&home.hardware))?
+                ),
+                _ => unreachable!(),
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

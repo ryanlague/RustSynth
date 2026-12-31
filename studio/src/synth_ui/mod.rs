@@ -81,7 +81,7 @@ pub(crate) fn preset_picker(ui: &mut egui::Ui, sound: &mut SynthSettings) {
     let name = presets
         .iter()
         .find(|p| p.settings == *sound)
-        .map_or("Custom", |p| p.name);
+        .map_or("Custom", |p| p.name.as_str());
     egui::ComboBox::from_id_salt("preset")
         .width(128.)
         .selected_text(name)

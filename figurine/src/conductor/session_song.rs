@@ -132,3 +132,57 @@ impl Conductor {
         Ok(())
     }
 }
+
+impl Conductor {
+    pub(super) fn check_content(&mut self) -> Result<()> {
+        if !matches!(self.playback, Playback::Stopped)
+            || self.scheduled_handoff.is_some()
+            || self.transfer.is_some()
+            || self.next_song.is_some()
+            || std::time::Instant::now() < self.next_content_check
+        {
+            return Ok(());
+        }
+        self.next_content_check = std::time::Instant::now() + Duration::from_secs(3);
+        if device::home().is_none()
+            || self
+                .band
+                .players
+                .iter()
+                .any(|p| !p.extended || p.membership != super::band::Membership::Playing)
+        {
+            return Ok(());
+        }
+        // A member can already be current, e.g. after an offline solo session.
+        let mut reports = Vec::new();
+        self.band.contact_players("content inventory", |p| {
+            reports.push((p.id, p.version()?));
+            Ok(())
+        })?;
+        let Some(offer) = reports.iter().find_map(|(_, r)| r.offer.as_ref()) else {
+            return Ok(());
+        };
+        if !offer.valid()
+            || reports
+                .iter()
+                .any(|(_, r)| r.content_digest != offer.digest && r.offer.as_ref() != Some(offer))
+        {
+            return Ok(());
+        }
+        self.band.contact_players("content reload", |p| {
+            if reports
+                .iter()
+                .any(|(id, r)| *id == p.id && r.offer.as_ref() == Some(offer))
+            {
+                p.reload(&offer.digest)?;
+            }
+            Ok(())
+        })?;
+        let owner = self.owner().map(|c| (self.announcement.state.leader, c));
+        let mut song = SessionSong::load(&self.song.name, owner)?;
+        song.tempo.set_percent(self.song.tempo.percent());
+        self.install_song(song)?;
+        log::info!("Content {} activated", offer.version);
+        Ok(())
+    }
+}

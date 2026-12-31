@@ -32,6 +32,9 @@ enum Check {
 struct Args {
     #[arg(long, value_enum)]
     test: Check,
+    /// Hardware definition for standalone GPIO and SPI tests.
+    #[arg(long)]
+    hardware: Option<String>,
     /// Conductor for the network check.
     #[arg(long, default_value_t=controller::DEFAULT_CONDUCTOR)]
     address: std::net::SocketAddr,
@@ -48,6 +51,7 @@ fn main() -> Result<()> {
         .filter_level(log::LevelFilter::Info)
         .init();
     let args = Args::parse();
+    figurine::installation::configure(args.hardware.as_deref())?;
     let stop = Arc::new(AtomicBool::default());
     let signal = stop.clone();
     ctrlc::set_handler(move || signal.store(true, Relaxed))?;

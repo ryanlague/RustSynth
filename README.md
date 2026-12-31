@@ -18,6 +18,8 @@ SSID, so update all band members together or set an explicit SSID.
 - `studio/` provides the desktop UI, computer keyboard input, device streams,
   macOS Bluetooth diagnostics, and WAV output. It imports the shared engine.
 - `figurine/` runs a conductor or bandmate and renders its assigned parts.
+- [`updater/`](docs/figurine-updates.md) packages, verifies and activates signed releases.
+- `device/` shares hardware definitions, update policy and version reports.
 - `controller/` provides a Rust control library and a CLI for sending commands.
 - [`protocol/`](protocol/README.md) defines the messages shared by figurines and controllers.
 
@@ -375,6 +377,13 @@ instrument family. Set the character in the device file or with `--character`.
 Multiple copies of a character can join, and they keep distinct
 labels such as **Wren** and **Wren 2** while connected.
 
+### Figurine versions and updates
+
+Run `cargo run -p controller -- --address 127.0.0.1:9000 version --all` to
+inspect the whole band. Omit `--all` for the network host. See the
+[update guide](docs/figurine-updates.md) for private releases, offline peer
+sharing, recovery and a two-device laptop test.
+
 ### Device configuration
 
 Try the [Mac](figurine/examples/config/mac.json),
@@ -397,6 +406,7 @@ cargo run -p figurine
 
 The application only reads this file. A supplied file must include a registered
 `character`. Optional `input` accepts `remote` (default), `terminal` or `button`.
+Managed installs require a `hardware` ID from [hardware](hardware/) or `development` for laptop tests.
 Optional `status` accepts `off` (default), `terminal` or `neopixel`. Omit the
 file entirely to keep using `--character`. An explicit `--config` must exist.
 Invalid files and unknown fields fail at startup.
@@ -404,12 +414,13 @@ Invalid files and unknown fields fail at startup.
 Mutable preferences live in `.figurine/preferences.json`, independent of the
 device file. A [sample preferences file](figurine/examples/config/preferences.json)
 uses reduced volume for bench testing. Copy it to a writable location before
-using it. Both top-level fields are optional. If you supply `volume`, include
+using it. All top-level fields are optional. If you supply `volume`, include
 all three integer percentages from 0 to 100.
 
 ```json
 {
   "network": "existing",
+  "updates": { "security": true, "software": true, "content": true },
   "volume": { "master": 20, "limit": 40, "player": 100 }
 }
 ```

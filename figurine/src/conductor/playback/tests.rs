@@ -307,6 +307,9 @@ fn connect_players(
                 let mut polls_remaining = 0;
                 loop {
                     match Command::read(&mut client).unwrap() {
+                        Command::Version | Command::Reload(_) => {
+                            panic!("legacy player received version probe")
+                        }
                         Command::AssignTracks(tracks) => {
                             assignments.push(tracks);
                             protocol::send_ready(&mut client).unwrap();

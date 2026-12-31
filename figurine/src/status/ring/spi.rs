@@ -51,7 +51,7 @@ mod driver {
 
     impl NeoPixelRing {
         pub(crate) fn open() -> io::Result<Self> {
-            let mut spi = Spidev::open(crate::config::hardware::RING_SPI)?;
+            let mut spi = Spidev::open(crate::installation::hardware().ring.spi)?;
             spi.configure(
                 &SpidevOptions::new()
                     .bits_per_word(8)

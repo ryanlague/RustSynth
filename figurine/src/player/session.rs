@@ -71,9 +71,14 @@ impl PlayerSession {
         schedule: protocol::Schedule,
         level: protocol::volume::Level,
     ) -> std::io::Result<Self> {
-        let (id, number) =
-            protocol::handshake_with_level(&mut stream, character.wire_id(), schedule, level)
-                .map_err(connection_error)?;
+        let (id, number) = protocol::device_handshake(
+            &mut stream,
+            character.wire_id(),
+            schedule,
+            level,
+            engine::config::SONG_FILE_VERSION,
+        )
+        .map_err(connection_error)?;
         let name = CharacterName { character, number };
         if id != LOCAL_PLAYER_ID {
             log::info!("{name} connected.");
@@ -104,10 +109,34 @@ impl PlayerSession {
         let mut session = ActiveSession::new(self, &devices)?;
         let mut replacing = false;
         devices.status.connected();
+        crate::installation::ready()?;
         on_ready();
         loop {
             let was_pending = session.playback.pending();
             match Command::read(&mut session.player.stream).map_err(connection_error)? {
+                Command::Reload(digest) => {
+                    if session.playback == Playback::Playing {
+                        return Err("Cannot reload during playback".into());
+                    }
+                    let song = devices
+                        .recovery
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .filter(|state| state.stopped)
+                        .map(|s| s.song.clone())
+                        .ok_or("Content reload requires a stopped session")?;
+                    session.require_confirmed()?;
+                    crate::installation::apply(&digest, &song)?;
+                    session
+                        .audio
+                        .set_instruments(session.player.name.character.instruments());
+                    protocol::send_ready(&mut session.player.stream)?;
+                }
+                Command::Version => protocol::reply_text(
+                    &mut session.player.stream,
+                    &serde_json::to_string(&crate::installation::report())?,
+                )?,
                 Command::Volume(levels) => devices.volume.apply(levels),
                 Command::BandState(state) => {
                     if state.stopped {

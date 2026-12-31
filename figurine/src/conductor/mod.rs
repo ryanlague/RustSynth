@@ -34,6 +34,7 @@ pub(crate) struct Conductor {
     playback: Playback,
     scheduled_handoff: Option<Handoff>,
     next_heartbeat: Instant,
+    next_content_check: Instant,
 }
 
 impl Conductor {
@@ -63,6 +64,7 @@ impl Conductor {
             transfer: None,
             band: Band::default(),
             next_heartbeat: Instant::now(),
+            next_content_check: Instant::now(),
             scheduled_handoff: None,
             playback: Playback::Stopped,
         })
@@ -125,6 +127,7 @@ impl Conductor {
             }
             self.report_loop_restart();
             self.apply_song_change()?;
+            self.check_content()?;
             self.update_assignments()?;
 
             if let Some(observer) = &self.observer {

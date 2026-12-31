@@ -85,14 +85,14 @@ impl Instrument {
         }
     }
 
-    pub fn label(&self) -> &str {
+    pub fn label(&self) -> String {
         let name = self.name.trim();
         if !name.is_empty() {
-            name
+            name.to_owned()
         } else if self.drum_map.is_empty() {
             self.kind.preset().name
         } else {
-            "Drum kit"
+            "Drum kit".into()
         }
     }
 }

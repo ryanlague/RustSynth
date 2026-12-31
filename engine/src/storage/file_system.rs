@@ -3,7 +3,18 @@ use crate::config::{MAX_LIBRARY_NAME_BYTES, PROJECT_FILE_SUFFIX};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 
+static ROOT: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+pub(super) fn set_root(root: Option<PathBuf>) -> Option<PathBuf> {
+    std::mem::replace(&mut *ROOT.write().unwrap(), root)
+}
+
 fn directory(dir: &str) -> PathBuf {
+    if dir.starts_with("data/")
+        && let Some(root) = ROOT.read().unwrap().as_ref()
+    {
+        return root.join(dir);
+    }
+
     // Cargo runs each crate's tests from its own package directory.
     if dir.starts_with("data/")
         && !Path::new("data").exists()

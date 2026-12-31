@@ -10,7 +10,11 @@ fn main() {
     }
 }
 fn run() -> Result<(), Box<dyn Error>> {
-    engine::storage::characters::install()?;
+    figurine::installation::load_content()?;
+    if std::env::var_os("BANDMATES_VALIDATE").is_some() {
+        figurine::installation::validate_content()?;
+        return Ok(());
+    }
     let args = Args::parse();
 
     env_logger::Builder::new()

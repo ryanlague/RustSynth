@@ -14,7 +14,7 @@ fn names(
     owner: Option<engine::character::Character>,
 ) -> Result<Vec<String>, String> {
     match category {
-        Category::Songs => owner.map_or_else(songs::names, |c| Ok(c.songs().to_vec())),
+        Category::Songs => owner.map_or_else(songs::names, |c| Ok(c.songs())),
         Category::Mixers => mixers::names(),
         Category::Characters => characters::names(),
         Category::Sounds => sounds::names(),

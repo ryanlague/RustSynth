@@ -307,6 +307,8 @@ impl Args {
                 Self::command().error(ErrorKind::InvalidValue, error.to_string())
             })?,
         };
+        figurine::installation::configure(device.hardware.as_deref())
+            .map_err(|e| Self::command().error(ErrorKind::InvalidValue, e))?;
         let input = device.input.source()?;
         let reporter = device.status.reporter().map_err(|e| {
             Self::command().error(ErrorKind::Io, format!("Cannot open status output: {e}"))

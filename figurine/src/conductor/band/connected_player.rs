@@ -28,6 +28,7 @@ pub(in crate::conductor) enum Membership {
 
 pub(in crate::conductor) struct ConnectedPlayer {
     pub id: u8,
+    pub extended: bool,
     pub level: protocol::volume::Level,
     pub name: CharacterName,
     pub membership: Membership,
@@ -59,6 +60,7 @@ impl ConnectedPlayer {
             id,
             name,
             level,
+            extended: false,
             schedule_preference: schedule,
             membership: Membership::Waiting,
             leave_requested: false,
@@ -79,6 +81,22 @@ impl ConnectedPlayer {
         debug_assert_ne!(self.assignment, AssignmentState::AwaitingReply);
         self.stream.set_deadline(Instant::now() + budget);
         Ok(())
+    }
+
+    pub fn version(&mut self) -> io::Result<device::Report> {
+        if !self.extended || self.assignment == AssignmentState::AwaitingReply {
+            return Err(io::Error::other("player busy or legacy"));
+        }
+        self.begin(CONTROL_TIMEOUT)?;
+        Command::Version.write(&mut self.stream)?;
+        let text = protocol::session::read_player_report(&mut self.stream)?;
+        Ok(serde_json::from_str(&text)?)
+    }
+
+    pub fn reload(&mut self, digest: &str) -> io::Result<()> {
+        self.begin(PREPARE_TIMEOUT)?;
+        Command::Reload(digest.into()).write(&mut self.stream)?;
+        protocol::expect_ready(&mut self.stream)
     }
 
     pub fn send_song(&mut self, song: &[u8]) -> io::Result<()> {

@@ -161,7 +161,7 @@ mod tests {
         slow.write_all(&[2, b'N', 100]).unwrap();
         assert!(matches!(
             next(&mut listener),
-            Request::Join(2, protocol::Schedule::NextNote, _)
+            Request::Join(2, protocol::Schedule::NextNote, _, None)
         ));
     }
 

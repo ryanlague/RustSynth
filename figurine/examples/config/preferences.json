@@ -1,5 +1,6 @@
 {
   "network": "existing",
+  "updates": { "security": true, "software": true, "content": true },
   "volume": {
     "master": 20,
     "limit": 40,

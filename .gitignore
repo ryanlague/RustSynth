@@ -6,3 +6,9 @@
 *.json.tmp
 /.studio/
 /.figurine/
+
+# Local provisioning credentials and release staging
+github.token
+peer.key
+*.seed
+/dist/

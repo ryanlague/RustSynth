@@ -12,10 +12,18 @@ pub(super) const DEFAULT_PATH: &str = ".figurine/device.json";
 pub(super) struct DeviceConfig {
     #[serde(deserialize_with = "character")]
     pub(super) character: Character,
+    #[serde(default, deserialize_with = "hardware")]
+    pub(super) hardware: Option<String>,
     #[serde(default)]
     pub(super) input: InputMode,
     #[serde(default)]
     pub(super) status: StatusMode,
+}
+
+fn hardware<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    let id = String::deserialize(value)?;
+    device::hardware(&id).map_err(serde::de::Error::custom)?;
+    Ok(Some(id))
 }
 
 fn character<'de, D: Deserializer<'de>>(value: D) -> Result<Character, D::Error> {
@@ -32,11 +40,17 @@ impl DeviceConfig {
         }
         .map_err(|e| format!("Cannot read device configuration: {e}"))?;
 
-        let (character, input, status) = match file {
-            Some(device) => (Some(device.character), device.input, device.status),
-            None => (None, InputMode::default(), StatusMode::default()),
+        let (character, hardware, input, status) = match file {
+            Some(device) => (
+                Some(device.character),
+                device.hardware,
+                device.input,
+                device.status,
+            ),
+            None => (None, None, InputMode::default(), StatusMode::default()),
         };
         Ok(Self {
+            hardware,
             character: args
                 .character
                 .or(character)

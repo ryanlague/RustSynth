@@ -13,17 +13,17 @@ impl Character {
             .collect::<Vec<_>>()
             .join(", ")
     }
-    fn profile(self) -> &'static profiles::Profile {
+    fn profile(self) -> profiles::Profile {
         profiles::find(self.0).expect("registered character")
     }
-    pub fn songs(self) -> &'static [String] {
-        &self.profile().songs
+    pub fn songs(self) -> Vec<String> {
+        self.profile().songs
     }
 
-    pub fn first_song(self) -> Result<&'static str, String> {
+    pub fn first_song(self) -> Result<String, String> {
         self.songs()
             .first()
-            .map(String::as_str)
+            .cloned()
             .ok_or_else(|| format!("{self} owns no songs. Assign a song or use --unrestricted."))
     }
 
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn character_catalog_matches_wire_order_and_named_presets() {
-        for defaults in profiles::catalog() {
+        for defaults in profiles::catalog().iter() {
             let character = Character::from_wire(defaults.id).unwrap();
             assert_eq!(character, defaults.name.parse().unwrap());
             assert_eq!(character.instruments(), defaults.instruments);

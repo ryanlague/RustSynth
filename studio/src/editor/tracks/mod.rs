@@ -28,7 +28,7 @@ fn add(song: &mut Song, typ: TrackType, kit: DrumKit) -> Result<(), String> {
     let instrument_id = unused(song.instruments.iter().map(|i| i.id))?;
     song.instruments.push(Instrument {
         id: instrument_id,
-        name: typ.label().into(),
+        name: typ.label(),
         kind,
         drum_map: Vec::new(),
     });
@@ -184,15 +184,16 @@ impl TrackType {
             .chain([Self::Kit])
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
             Self::Kit => "Drum kit",
             Self::Single(InstrumentKind::Piano) => "Piano",
             Self::Single(InstrumentKind::Keys) => "Keys",
             Self::Single(InstrumentKind::Pad) => "Pad",
             Self::Single(InstrumentKind::Lead) => "Synth lead",
-            Self::Single(kind) => kind.preset().name,
+            Self::Single(kind) => return kind.preset().name,
         }
+        .into()
     }
 
     fn apply(self, slot: &mut Instrument, track: &mut SongTrack, kit: DrumKit) {
@@ -356,7 +357,7 @@ fn select_track(ui: &mut egui::Ui, song: &Song, index: &mut usize, track: &SongT
     let label = |track: &SongTrack| {
         let name = song
             .instrument(track.instrument_id)
-            .map_or("?", |i| i.label());
+            .map_or_else(|| "?".into(), |i| i.label());
         format!("{} · {name}", track.id)
     };
     egui::ComboBox::from_id_salt("selected_track")

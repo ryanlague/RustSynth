@@ -16,6 +16,8 @@ A phone acting only as a remote can implement just this section.
 
 | Request | Bytes |
 | --- | --- |
+| Host version report | `VERS1\n` |
+| Whole band version reports | `VERA1\n` |
 | Session status | `STAT1\n` |
 | Remove bandmate | `DROP1\n` followed by a one-byte player ID (2–255) |
 | End session | `ENDS1\n` |
@@ -23,6 +25,11 @@ A phone acting only as a remote can implement just this section.
 | Volume | `VOLM1\n` followed by a target tag, player ID and percentage |
 | Playback | `PLAY1\n` followed by one tag below |
 | Change song | `SONG1\n`, one unsigned byte for the UTF-8 byte count, then the song ID |
+
+Version requests return a normal acceptance or error. On acceptance, read a
+u16 byte count followed by the UTF-8 report. The host queries connected
+players for the whole-band request. Update discovery and downloads use a
+[separate service](../docs/figurine-updates.md).
 
 Volume takes effect immediately. Send `M` for master or `L` for limit with ID
 zero, or `P` with a connected player's nonzero ID. The ID and percentage
@@ -68,8 +75,11 @@ one band per trusted broadcast domain and does not authenticate members.
 
 ## Join as a player
 
-1. Send `HEL10\n` followed by the one-byte character ID, one schedule byte
-   for joining and leaving (default `N`) and the saved player volume (u8, 0–100). The current
+1. Send `DEV10\n` followed by the one-byte character ID, one schedule byte
+   for joining and leaving (default `N`) and the saved player volume (u8, 0–100),
+   followed by a u32 song format version. A mismatched format fails admission.
+   Hosts also accept legacy `HEL10\n` without the u32. Legacy players never
+   receive `I` or `U`. The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
    7 Oriole, 8 Thrush and 9 Linnet. Each file in `data/characters/` assigns a
    unique ID from 1 through 255. Keep the same character, sound and drum kit
@@ -83,6 +93,8 @@ one band per trusted broadcast domain and does not authenticate members.
 
 | Tag | Payload | Player response |
 | --- | --- | --- |
+| `I` | None | Acceptance followed by u16 length and UTF-8 JSON device report |
+| `U` | u16 length and hex content digest | `READY\n` after loading the staged library while stopped |
 | `V` | Master, limit and player volume (three u8 percentages) | Apply and retain for recovery, no reply |
 | `L` | u8 leader ID, u8 owner character ID (0 for unrestricted), u8 stopped flag (0 or 1), u8 tempo percentage, u16 UTF-8 length and song ID | Retain for recovery, no reply |
 | `R` | None | Acknowledge as for `E`. Automatic players rediscover the band |

@@ -24,6 +24,9 @@ impl<T: Read + Write + Send> Connection for T {}
 pub const LOCAL_PLAYER_ID: u8 = 1;
 
 // Keep the six-byte greeting as the hexadecimal version grows to two digits.
+pub const PLAYBACK_VERSION: u16 = 0x10;
+// Extended players accept read-only version queries and stopped-session reloads.
+pub const DEVICE_HELLO: &[u8; 6] = b"DEV10\n";
 pub const HELLO: &[u8; 6] = b"HEL10\n";
 
 fn send_hello(
@@ -85,6 +88,19 @@ pub fn handshake(
     handshake_with_level(stream, character, schedule, Level::default())
 }
 
+pub fn device_handshake(
+    stream: &mut impl Connection,
+    character: u8,
+    schedule: Schedule,
+    level: Level,
+    song_format: u32,
+) -> io::Result<(u8, u8)> {
+    stream.write_all(DEVICE_HELLO)?;
+    stream.write_all(&[character, schedule as u8, level.percent()])?;
+    stream.write_all(&song_format.to_be_bytes())?;
+    receive_welcome(stream)
+}
+
 pub fn handshake_with_level(
     stream: &mut impl Connection,
     character: u8,
@@ -123,6 +139,8 @@ impl BandState {
 }
 
 pub enum Command {
+    Version,
+    Reload(String),
     BandState(BandState),
     Volume(volume::Levels),
     Rediscover,
@@ -146,6 +164,8 @@ impl Command {
         let mut tag = [0];
         reader.read_exact(&mut tag)?;
         Ok(match tag[0] {
+            b'I' => Self::Version,
+            b'U' => Self::Reload(read_text(reader)?),
             b'V' => Self::Volume(volume::Levels::read(reader)?),
             b'R' => Self::Rediscover,
             b'L' => {
@@ -190,6 +210,13 @@ impl Command {
 
     pub fn write(&self, writer: &mut impl Write) -> io::Result<()> {
         match self {
+            Self::Version => writer.write_all(b"I"),
+            Self::Reload(digest) => {
+                let size = u16::try_from(digest.len()).map_err(io::Error::other)?;
+                writer.write_all(b"U")?;
+                writer.write_all(&size.to_be_bytes())?;
+                writer.write_all(digest.as_bytes())
+            }
             Self::Volume(v) => writer.write_all(&[
                 b'V',
                 v.band.master.percent(),

@@ -5,6 +5,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+device.workspace = true
 engine.workspace = true
 serde_json.workspace = true
 cpal.workspace = true

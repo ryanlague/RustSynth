@@ -92,7 +92,7 @@ mod tests {
                 (id, tracks)
             }));
             let mut server: crate::network::ConductorStream = Box::new(server);
-            let protocol::Request::Join(character, schedule, level) =
+            let protocol::Request::Join(character, schedule, level, _) =
                 protocol::Request::read(&mut server).unwrap()
             else {
                 panic!("expected join")

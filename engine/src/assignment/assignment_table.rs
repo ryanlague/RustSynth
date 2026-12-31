@@ -59,7 +59,7 @@ pub fn format_table(
             let family = slot.instrument_type().family.name();
             let preset = set
                 .pitched_voice(track.resolved_role(slot.kind))
-                .map_or(drums.as_str(), |voice| voice.name());
+                .map_or_else(|| drums.clone(), |voice| voice.name());
             let label = slot.label().replace(char::is_control, " ");
             write!(
                 output,

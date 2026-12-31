@@ -50,7 +50,7 @@ fn picker<'a>(
     combo.inner.flatten()
 }
 
-pub(super) fn role_name<'a>(voice: &PitchedVoice, library: &'a Patches) -> &'a str {
+pub(super) fn role_name(voice: &PitchedVoice, library: &Patches) -> String {
     let Some(patch) = voice.patch else {
         return voice.name();
     };
@@ -68,11 +68,12 @@ pub(super) fn role_name<'a>(voice: &PitchedVoice, library: &'a Patches) -> &'a s
                 .map(|(name, _)| name.as_str())
         })
         .unwrap_or("Custom")
+        .to_owned()
 }
 
 pub(super) fn role(ui: &mut egui::Ui, voice: &mut PitchedVoice, library: &Patches) {
     let label = role_name(voice, library);
-    if let Some((name, sound)) = picker(ui, library, label) {
+    if let Some((name, sound)) = picker(ui, library, &label) {
         voice.select(name, sound);
     }
 }

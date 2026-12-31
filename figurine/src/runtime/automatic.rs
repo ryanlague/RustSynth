@@ -21,7 +21,7 @@ impl Figurine {
                             let song = if self.unrestricted {
                                 state.song
                             } else {
-                                self.character.first_song()?.to_owned()
+                                self.character.first_song()?
                             };
                             (song, state.tempo.value())
                         }

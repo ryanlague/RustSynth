@@ -116,7 +116,7 @@ impl Workspace {
             changes::Target::Role(profile.id, self.role),
             &patch,
             &designer.library,
-            voice.preset.name(),
+            &voice.preset.name(),
         ) {
             saved.mode = self
                 .saved

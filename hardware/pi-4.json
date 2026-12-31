@@ -1,0 +1,6 @@
+{
+  "id": "pi-4",
+  "platform": "linux-arm64",
+  "button": { "chip": "/dev/gpiochip0", "gpio": 17 },
+  "ring": { "spi": "/dev/spidev0.0", "pixels": 24 }
+}

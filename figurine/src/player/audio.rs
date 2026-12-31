@@ -58,6 +58,9 @@ impl AudioPlayer {
         })
     }
 
+    pub(super) fn set_instruments(&mut self, instruments: InstrumentSet) {
+        self.instruments = instruments;
+    }
     pub(super) fn prepare_part(
         &self,
         song: &Song,

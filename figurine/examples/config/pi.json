@@ -1,4 +1,5 @@
 {
+  "hardware": "pi-4",
   "character": "Robin",
   "input": "button",
   "status": "neopixel"

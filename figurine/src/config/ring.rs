@@ -4,7 +4,7 @@ use std::time::Duration;
 pub type Color = [u8; 3];
 
 /// Number of pixels clockwise from twelve o'clock.
-pub const COUNT: usize = 24;
+pub const COUNT: usize = device::PIXELS;
 /// Update interval for animation and shutdown.
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(33);
 /// Fade steps including the final dark frame.

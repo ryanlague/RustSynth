@@ -28,12 +28,12 @@ impl Conductor {
     }
 
     pub(super) fn accept_connection(&mut self, mut stream: ConductorStream) -> Result<()> {
-        let protocol::Request::Join(character, schedule, level) =
+        let protocol::Request::Join(character, schedule, level, song_format) =
             protocol::Request::read(&mut stream)?
         else {
             return Err("Expected a player handshake".into());
         };
-        self.welcome_bandmate(stream, character, schedule, level)
+        self.welcome_bandmate(stream, character, schedule, level, song_format)
     }
 
     fn handle_request(
@@ -43,8 +43,8 @@ impl Conductor {
     ) -> Result<Option<ConductorStream>> {
         use protocol::Request;
         let result = match request {
-            Request::Join(character, schedule, level) => {
-                self.welcome_bandmate(stream, character, schedule, level)?;
+            Request::Join(character, schedule, level, song_format) => {
+                self.welcome_bandmate(stream, character, schedule, level, song_format)?;
                 return Ok(None);
             }
             Request::List(category) => {
@@ -52,6 +52,11 @@ impl Conductor {
                 return Ok(None);
             }
             Request::EndSession => return Ok(Some(stream)),
+            Request::Version(all) => {
+                let text = self.versions(all);
+                protocol::reply_text(&mut stream, &text)?;
+                return Ok(None);
+            }
             Request::Status => {
                 protocol::reply_text(&mut stream, &self.status())?;
                 return Ok(None);
@@ -91,12 +96,18 @@ impl Conductor {
         character: u8,
         schedule: protocol::Schedule,
         level: protocol::volume::Level,
+        song_format: Option<u32>,
     ) -> Result<()> {
+        if let Some(format) = song_format
+            && format != engine::config::SONG_FILE_VERSION
+        {
+            return Err(format!("Character {character} needs a compatible update (song format {format}, expected {})",engine::config::SONG_FILE_VERSION).into());
+        }
         let scheduled = self
             .scheduled_handoff
             .as_ref()
             .map_or(&[][..], |h| h.player_ids.as_slice());
-        self.band.welcome(
+        let player = self.band.welcome(
             stream,
             character,
             protocol::volume::Levels {
@@ -106,6 +117,8 @@ impl Conductor {
             schedule,
             scheduled,
             &self.song.bytes,
-        )
+        )?;
+        player.extended = song_format.is_some();
+        Ok(())
     }
 }

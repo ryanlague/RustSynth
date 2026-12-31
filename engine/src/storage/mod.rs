@@ -3,6 +3,7 @@ pub mod bands;
 pub mod characters;
 pub mod drum_kits;
 mod file_system;
+pub mod reload;
 pub use file_system::write as write_json;
 pub mod mixers;
 pub mod songs;

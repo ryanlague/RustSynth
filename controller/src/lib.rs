@@ -94,6 +94,10 @@ impl Controller {
         category.request(&mut stream)
     }
 
+    pub fn version(&self, all: bool) -> Result<String> {
+        protocol::session::version(&mut (self.connect)()?, all)
+    }
+
     pub fn status(&self) -> Result<String> {
         protocol::session::status(&mut (self.connect)()?)
     }

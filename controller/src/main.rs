@@ -25,6 +25,11 @@ struct Timing {
 enum Command {
     /// Show the current song, playback, network and player IDs.
     Status,
+    /// Show installed versions and activation dates on the conductor or the whole band.
+    Version {
+        #[arg(long)]
+        all: bool,
+    },
     /// End playback and release the session network on all connected figurines.
     EndSession,
     /// Set master volume, or adjust a single player's relative level.
@@ -93,6 +98,10 @@ fn run() -> Result<()> {
     let args = Args::parse();
     let controller = Controller::new(args.address);
     match args.command {
+        Command::Version { all } => {
+            println!("{}", controller.version(all)?);
+            return Ok(());
+        }
         Command::Status => {
             println!("{}", controller.status()?);
             return Ok(());

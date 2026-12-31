@@ -90,7 +90,7 @@ impl Conductor {
     }
 
     fn begin_transfer(&mut self, id: u8, owner: Character) -> Result<()> {
-        let mut song = SessionSong::load(owner.first_song()?, Some((id, owner)))?;
+        let mut song = SessionSong::load(&owner.first_song()?, Some((id, owner)))?;
         song.tempo
             .set_percent(self.announcement.state.tempo.value());
         self.next_song = None;

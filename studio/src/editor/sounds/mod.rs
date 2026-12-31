@@ -151,7 +151,7 @@ impl Designer {
                 changes::Target::Mixer(self.target),
                 patch,
                 &self.library,
-                kind.preset().name,
+                &kind.preset().name,
             ) && changes::show(ui, name, patch, &saved)
             {
                 self.monitor = Default::default();

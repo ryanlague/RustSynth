@@ -1,8 +1,8 @@
 # Figurine software checklist
 
-Work through sections 1–5 first. These make the first bench session easier to run
-and repeat. Sections 6–9 can also progress on a laptop using simulated devices,
-local processes and a Linux VM. Check a box when its stated test passes.
+See the [update guide](figurine-updates.md) for the local test and provisioning.
+Items that still require live release, power-loss or hardware tests remain open.
+Sections 3–8 can progress independently. Check a box when its stated test passes.
 
 ## Already available
 
@@ -20,13 +20,64 @@ local processes and a Linux VM. Check a box when its stated test passes.
 - [x] Reject unknown fields and incompatible settings before opening hardware or changing Wi-Fi. Include field names in validation errors.
 - [x] Launch two instances from separate configurations, swap characters and confirm each keeps its own volume. Keep credentials outside shared configuration.
 
-## 2. Deployment from the laptop
+## 2. Over-the-air updates
 
-- [ ] Define a list of hosts and a dry run that shows the target, software revision and content changes.
-- [ ] Package release binaries and required data. Verify the package runs outside the source tree.
-- [ ] Deploy to one target or a group. Test against local staging directories or SSH-enabled Linux VMs.
-- [ ] Preserve device settings, credentials, volume and logs. Verify a repeat deployment leaves them intact.
-- [ ] Interrupt a transfer and fail a startup check. Keep the previous working release available and report the outcome per host.
+Install the updater and a working release when provisioning each device.
+After that, each figurine pulls updates for itself. A figurine must remain
+playable offline, even if it never reaches the update service.
+
+### 2.1 Hardware definitions
+
+- [x] Add versioned JSON definitions under `hardware/` for the Pi 4 and Pi Zero 2 W prototypes. Record the platform, button wiring and ring specifications.
+- [x] Reference a hardware ID from `device.json`. Validate it before opening hardware. Test two characters sharing one definition and preserve existing development launches.
+- [x] Keep hardware identity outside replaceable content. Put update preferences in `preferences.json` and keep credentials separate.
+
+### 2.2 Manifests and compatibility
+
+- [x] Define signed manifests with release category, version, platform, supported hardware IDs, bundle location, download and installed sizes, and digest.
+- [ ] Declare supported playback protocol versions and software/content compatibility. Test mixed versions and report which devices need updates before starting incompatible playback.
+- [x] Enable security, software and content updates independently by default. Test that each opt-out applies to both internet and peer sources and that dependencies cannot bypass it.
+- [x] Reject downgrades and incompatible releases. Keep recovery to a known working release available.
+
+### 2.3 Packaging and signing
+
+- [x] Package release binaries and content separately. Run a complete installation outside the source tree without Git, Rust or Cargo.
+- [ ] Sign releases and publish them to private GitHub Releases. Provision the trusted verification key with the updater and keep signing keys off devices.
+- [x] Provide a dry run showing installed and proposed versions, per-file changes, compatibility and required space for each target.
+
+### 2.4 Standalone updater and internet delivery
+
+- [ ] Install an independent updater executable. Verify it can recover a broken figurine application without launching it.
+- [ ] Implement a GitHub Releases source with read-only credentials. Check on startup, when internet connectivity returns and every 24 hours. Back off after failures.
+- [ ] Verify signed metadata and bundle integrity regardless of source. Limit background transfer and extraction work so playback continues without audio underruns.
+- [x] Reserve free space before downloading and extracting. Count temporary files, pending updates and rollback storage. Skip safely if the update will not fit.
+- [x] Retain only the latest verified compatible bundle per category for sharing. Remove abandoned downloads and obsolete bundles without deleting active, pending or rollback installations.
+
+### 2.5 Software activation and recovery
+
+- [x] Stage software and security fixes in an inactive slot. Persist readiness only after verification and extraction finish.
+- [x] Activate on the next power-on. Verify stopping playback or restarting the application during the same boot leaves the running release unchanged.
+- [x] Confirm a successful startup before accepting a release. On failure restore the previous working software and compatible content without SSH or a retry loop.
+- [ ] Preserve identity, preferences, volume, credentials and logs across repeated updates and rollback.
+
+### 2.6 Independent content updates
+
+- [x] Activate compatible content while stopped, without restarting the application. Keep one consistent content version throughout a performance.
+- [ ] Defer content requiring newer software until that software is active. Test missing or incompatible songs, characters, sounds and kits.
+- [ ] Verify ownership and each character’s instrument choices survive updates. Sharing a bundle must never grant song ownership.
+
+### 2.7 Peer distribution
+
+- [x] Add a peer source using the same verification and installation steps as GitHub. Advertise verified bundles on the local network, including a figurine hotspot.
+- [ ] Keep discovery independent of the conductor, band membership and playback protocol. Test exchange before joining and between incompatible playback versions.
+- [ ] Choose the newest compatible release across peers. Test source loss, switching to another peer, leadership changes and a band with no internet access.
+
+### 2.8 Failure and endurance tests
+
+- [x] Run repeatable single-device and group updates in temporary installations or Linux VMs. Report the outcome per device.
+- [ ] Simulate expired credentials, corrupt bundles, invalid signatures, insufficient storage and interrupted downloads, extraction and activation. Verify offline playback and recovery.
+- [ ] Test failed first boot and repeated updates under storage pressure. Confirm the cache stays bounded and rollback still works.
+- [x] Keep routine updates invisible. Log failures and show a distinct ring pattern only for persistent problems requiring intervention.
 
 ## 3. Automatic startup
 
@@ -70,13 +121,6 @@ local processes and a Linux VM. Check a box when its stated test passes.
 - [ ] Review ring patterns for waiting, resting, playing, paused, disconnected and charging states. Check that brightness or motion distinguishes them without color alone.
 - [ ] Align device and external power logs using timestamps and trial IDs. Test the analysis with simulated readings and missing intervals.
 
-## 9. Content and field updates
-
-- [ ] Detect incompatible protocol and library revisions before playback. Show which devices need updates.
-- [ ] Test missing or incompatible songs, characters, sounds and kits. Preserve ownership and each player's sound choices during synchronization.
-- [ ] Prototype wireless delivery over a local test network. Validate update authenticity and compatibility before activation.
-- [ ] Test corrupt packages, insufficient space, interrupted installation and failed first boot. Restore the last working version without SSH.
-
 ## Physical checks still required
 
 Keep these open even after the corresponding software tests pass.
@@ -86,3 +130,4 @@ Keep these open even after the corresponding software tests pass.
 - [ ] Test hotspot capacity, range, interference and nearby bands on the target radios.
 - [ ] Repeat the endurance trials on the Pi 4 and Zero 2 W. Measure temperature, throttling, power and audio errors.
 - [ ] Verify charging, battery readings, physical wake and actual power cut-off with the selected power hardware.
+- [ ] Stage an update during playback on each Pi. Check for audible glitches, then power-cycle and verify activation, rollback and offline peer delivery.

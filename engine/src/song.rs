@@ -271,7 +271,7 @@ impl Song {
             synth.settings.validate()?;
             let preset = presets
                 .iter()
-                .find(|p| synth.name.eq_ignore_ascii_case(p.name))
+                .find(|p| synth.name.eq_ignore_ascii_case(&p.name))
                 .or_else(|| presets.iter().find(|p| p.settings == synth.settings))
                 .or_else(|| {
                     presets.iter().find(|p| {
