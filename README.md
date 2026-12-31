@@ -377,6 +377,11 @@ instrument family. Set the character in the device file or with `--character`.
 Multiple copies of a character can join, and they keep distinct
 labels such as **Wren** and **Wren 2** while connected.
 
+### Automatic startup on Linux
+
+Follow the [systemd setup guide](docs/figurine-service.md) to start a
+provisioned figurine at boot, manage it without a terminal and inspect logs.
+
 ### Figurine versions and updates
 
 Run `cargo run -p controller -- --address 127.0.0.1:9000 version --all` to

@@ -81,10 +81,10 @@ playable offline, even if it never reaches the update service.
 
 ## 3. Automatic startup
 
-- [ ] Provide an installable Linux service with explicit paths, a configurable account and no terminal dependency.
-- [ ] Boot a Linux VM with simulated peripherals and delayed networking. Verify it starts once and becomes controllable remotely.
-- [ ] Verify crashes trigger bounded retries while a deliberate shutdown stays stopped. Check SIGTERM releases resources.
-- [ ] Document how to inspect logs, restart, disable autostart and run manually for debugging.
+- [x] Provide an [installable Linux service](figurine-service.md) with explicit paths, a configurable account and no terminal dependency.
+- [x] Start the service in a [Linux VM with simulated peripherals and delayed networking](../deploy/systemd/test_service.sh). Verify it starts once and becomes controllable remotely.
+- [x] Verify crashes trigger bounded retries while a deliberate shutdown stays stopped. Check SIGTERM releases resources.
+- [x] Document how to inspect logs, restart, disable autostart and run manually for debugging.
 
 ## 4. Automated endurance tests
 
@@ -125,6 +125,7 @@ playable offline, even if it never reaches the update service.
 
 Keep these open even after the corresponding software tests pass.
 
+- [ ] Power-cycle each Pi with the service enabled. Verify one player appears without login, including when Wi-Fi connects late.
 - [ ] Verify GPIO debounce, ring direction and brightness, speaker quality and acoustic volume limits.
 - [ ] Measure audible synchronization, long-run drift and recovery across real devices.
 - [ ] Test hotspot capacity, range, interference and nearby bands on the target radios.

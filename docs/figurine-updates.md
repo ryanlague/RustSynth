@@ -165,6 +165,9 @@ does not change song ownership.
   Return to `run` for activation. The supervisor, operating system, trust keys
   and unsupported protocol migrations require separate maintenance.
 
+After provisioning, follow the [automatic startup guide](figurine-service.md)
+to install the Linux service.
+
 ## Before field deployment
 
 Verify a real private release download, ARM64 runtime dependencies, GPIO and
