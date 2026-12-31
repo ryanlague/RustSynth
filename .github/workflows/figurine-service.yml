@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'deploy/systemd/**'
+      - 'updater/src/runtime.rs'
+      - 'updater/src/main.rs'
+      - 'figurine/src/main.rs'
+      - 'figurine/src/cli/**'
       - '.github/workflows/figurine-service.yml'
 permissions:
   contents: read

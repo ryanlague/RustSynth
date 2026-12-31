@@ -21,6 +21,20 @@ for kind in software content; do
 done
 "$root/updater" --root "$root" provision --from "$lab/releases"
 
+# A bad configuration must fail before the service is installed.
+installer=(sudo python3 deploy/systemd/install.py "$(id -un)" "$root")
+echo '{"network":"hotspot"}' > "$root/.figurine/preferences.json"
+if "${installer[@]}" > "$lab/preflight.log" 2>&1; then
+    echo "Unexpectedly installed a hotspot in automatic mode"
+    exit 1
+fi
+grep -q "Automatic discovery uses the existing LAN" "$lab/preflight.log" || {
+    cat "$lab/preflight.log"
+    exit 1
+}
+[[ ! -e /etc/systemd/system/bandmates.service ]]
+echo '{"network":"existing"}' > "$root/.figurine/preferences.json"
+
 # Isolate discovery from the runner's network. Start before a LAN route exists.
 sudo ip netns add bandmates
 sudo ip -n bandmates link set lo up
@@ -39,7 +53,7 @@ diagnose() {
     sudo journalctl -u bandmates -b --no-pager -n 80
 }
 trap 'diagnose $LINENO' ERR
-sudo python3 deploy/systemd/install.py "$(id -un)" "$root"
+"${installer[@]}"
 systemctl is-enabled bandmates
 property() { systemctl show bandmates --property="$1" --value; }
 controller() {
@@ -63,6 +77,8 @@ sudo ip -n bandmates route add default dev test0
 sudo ip -n bandmates route get 255.255.255.255
 wait_ready
 controller version
+# Reinstallation must not restart an already healthy player.
+"${installer[@]}"
 [[ $initial != 0 && $(property MainPID) == "$initial" ]]
 controller end-session
 sleep 8

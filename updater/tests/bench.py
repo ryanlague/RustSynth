@@ -79,6 +79,25 @@ sys.stdout.buffer.write(Path(__file__).with_name(name).read_bytes())
         env=dict(os.environ, PATH=str(fixture) + os.pathsep + os.environ["PATH"]))
 
 
+def check_service(root):
+    config = root / ".figurine/device.json"
+    original = json.loads(config.read_text())
+    for overrides, reason in [
+        ({"character": "UnknownBird"}, "Unknown character"),
+        ({"input": "terminal"}, "remote or button"),
+        ({"status": "unknown"}, "unknown variant"),
+    ]:
+        config.write_text(json.dumps(dict(original, **overrides)))
+        try:
+            run(UPDATER, "--root", root, "verify-service")
+        except RuntimeError as error:
+            assert reason in str(error), error
+        else:
+            raise AssertionError(f"accepted invalid service settings: {overrides}")
+    config.write_text(json.dumps(original))
+    run(UPDATER, "--root", root, "verify-service")
+
+
 def bench(tmp):
     release = tmp / "release"
     for name in ["figurine", "figurine-check"]:
@@ -96,6 +115,7 @@ def bench(tmp):
         (root / "updater.json").write_text(json.dumps(dict(public_key=public)))
         run(UPDATER, "--root", root, "provision", "--from", release)
 
+    check_service(devices[0])
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         address = "127.0.0.1:" + str(sock.getsockname()[1])

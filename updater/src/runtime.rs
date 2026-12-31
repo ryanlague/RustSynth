@@ -64,6 +64,18 @@ fn verify(home: &Home, pair: &Pair) -> Result<()> {
     }
     Ok(())
 }
+
+pub fn verify_service(home: &Home) -> Result<()> {
+    let _lock = home.lock("state.lock")?;
+    let state = home.state()?;
+    let pair = state.active()?;
+    verify(home, pair)?;
+    run_check(
+        application(home, pair).arg("--check-service"),
+        "service configuration",
+    )
+}
+
 fn validate(home: &Home, pair: &Pair) -> Result<()> {
     verify(home, pair)?;
     let mut command = application(home, pair);
@@ -75,17 +87,21 @@ fn validate(home: &Home, pair: &Pair) -> Result<()> {
             home.slot(previous.content.manifest()),
         );
     }
-    let mut child = command.env(device::VALIDATE, "1").spawn()?;
+    run_check(command.env(device::VALIDATE, "1"), "candidate library")
+}
+
+fn run_check(command: &mut Command, description: &str) -> Result<()> {
+    let mut child = command.spawn()?;
     let until = Instant::now() + READY_TIMEOUT;
     loop {
         if let Some(status) = child.try_wait()? {
-            ensure!(status.success(), "candidate library check failed");
+            ensure!(status.success(), "{description} check failed");
             return Ok(());
         }
         if Instant::now() > until {
             child.kill()?;
             child.wait()?;
-            anyhow::bail!("library check timed out")
+            anyhow::bail!("{description} check timed out")
         }
         thread::sleep(Duration::from_millis(50));
     }

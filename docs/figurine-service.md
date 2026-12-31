@@ -38,8 +38,15 @@ systemctl status bandmates --no-pager
 journalctl -u bandmates -b -f
 ```
 
-The installer checks the account, provisioned versions and settings, validates
-the generated unit with `systemd-analyze verify`, then enables and starts it.
+The installer runs `"$root/updater" --root "$root" verify-service` as the
+service account. You can run that command separately to check the active
+release signatures, installed files, character and startup settings without
+opening audio, networking or peripherals. Older installations need an
+updater with `verify-service` and a signed figurine with `--check-service`
+before using this installer.
+
+After those checks pass, the installer validates the unit with
+`systemd-analyze verify`, then enables and starts it.
 It refuses to overwrite a different unit. Repeating the same installation
 is safe. Ctrl-C leaves the log viewer with the service running.
 
@@ -106,7 +113,8 @@ Run `python3 -B -m unittest discover -s deploy/systemd` for the template
 and installer checks. The [Linux workflow](../.github/workflows/figurine-service.yml)
 uses a disposable hosted runner with a separate network namespace, a
 temporary signed installation, remote input and a simulated ALSA output.
-It starts the unit before the test interface comes up and exercises the
+It checks that invalid settings block installation and that reinstalling keeps
+the player running. It starts the unit before the interface comes up and tests the
 controller, clean exit, SIGTERM, a killed player and the start limit.
 It does not reboot the runner or exercise physical peripherals.
 

@@ -16,6 +16,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let args = Args::parse();
+    if args.check_service {
+        figurine::installation::validate_content()?;
+        return args.validate_service();
+    }
 
     env_logger::Builder::new()
         .filter_level(args.log_level)

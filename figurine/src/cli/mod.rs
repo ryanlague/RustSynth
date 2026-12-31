@@ -190,6 +190,10 @@ pub(crate) struct Args {
     #[arg(long)]
     diagnostics_log: Option<PathBuf>,
 
+    /// Validate unattended startup without opening audio, network or peripherals.
+    #[arg(long)]
+    pub(crate) check_service: bool,
+
     /// Minimum log level: off, error, warn, info, debug, or trace.
     #[arg(long, default_value_t = log::LevelFilter::Info)]
     pub(crate) log_level: log::LevelFilter,
@@ -291,6 +295,18 @@ impl Args {
             preferences,
             role,
         })
+    }
+
+    pub(crate) fn validate_service(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let startup = self.resolve()?;
+        if matches!(startup.device.input, InputMode::Terminal) {
+            return Err("A service requires remote or button input".into());
+        }
+        // An automatic player may be the first device to power on.
+        if let Role::Auto { song } = startup.role {
+            figurine::initial_song(startup.device.character, song, self.unrestricted)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn into_startup(self) -> clap::error::Result<(Figurine, Role)> {

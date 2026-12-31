@@ -14,6 +14,20 @@ where
 }
 
 #[test]
+fn unattended_startup_checks_settings_without_opening_hardware() {
+    for (extra, valid) in [
+        (vec![], true),
+        (vec!["--input", "button", "--status", "neopixel"], true),
+        (vec!["--input", "terminal"], false),
+        (vec!["--network", "hotspot"], false),
+    ] {
+        let args = parse_launch(["figurine", "--check-service"].into_iter().chain(extra)).unwrap();
+        assert_eq!(args.validate_service().is_ok(), valid);
+        assert!(!args.preferences.unwrap().exists());
+    }
+}
+
+#[test]
 fn conductor_defaults_to_its_first_song_and_rejects_unowned_songs() {
     let base = ["figurine", "--role", "conductor", "--character", "Linnet"];
     let parse = |extra: &[&str]| {

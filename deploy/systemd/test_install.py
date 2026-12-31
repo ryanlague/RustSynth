@@ -1,6 +1,6 @@
 """Installer checks that do not require root, hardware or a running systemd."""
 import configparser
-import json
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,10 +14,6 @@ class InstallerTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.settings = self.root / ".figurine"
-        self.settings.mkdir()
-        self.device = self.settings / "device.json"
-        self.device.write_text('{"character":"Robin"}')
         accounts = patch("install.pwd.getpwnam")
         self.account = accounts.start().return_value
         self.account.pw_uid = 1001
@@ -44,25 +40,22 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             install.render("root", self.root)
 
-    def test_preflight(self):
-        status = {}
+    @patch("install.subprocess.run")
+    def test_preflight_uses_the_service_account(self, run):
+        install.preflight("bandmate", self.root)
+        for command in run.call_args_list:
+            self.assertEqual(command.args[0][:4], ["runuser", "-u", "bandmate", "--"])
+            self.assertTrue(command.kwargs["check"])
+        self.assertEqual(run.call_args.args[0][4:],
+                         [self.root / "updater", "--root", self.root, "verify-service"])
 
-        def read(argv, cwd):
-            self.assertEqual(argv[:4], ["runuser", "-u", "bandmate", "--"])
-            self.assertEqual(cwd, "/")
-            if argv[4] == "cat":
-                return argv[5].read_bytes()
-            return json.dumps(status)
-
-        with patch("install.subprocess.check_output", side_effect=read):
-            with self.assertRaisesRegex(ValueError, "Provision"):
-                install.preflight("bandmate", self.root)
-            status.update(software="1", content="1")
-            install.preflight("bandmate", self.root)
-            self.device.write_text('{"character":"Robin","input":"terminal"}')
-            with self.assertRaisesRegex(ValueError, "button"):
-                install.preflight("bandmate", self.root)
-            self.device.write_text('{"character":"Robin","input":"button"}')
-            (self.settings / "preferences.json").write_text('{"network":"hotspot"}')
-            with self.assertRaisesRegex(ValueError, "LAN"):
-                install.preflight("bandmate", self.root)
+    @patch("install.subprocess.run")
+    def test_invalid_installation_never_enables_the_unit(self, run):
+        run.side_effect = [None, None, subprocess.CalledProcessError(1, "verify-service")]
+        with patch("install.os.geteuid", return_value=0), \
+                patch("install.Path.is_dir", return_value=True), \
+                patch("install.SYSTEM", self.root):
+            with self.assertRaises(subprocess.CalledProcessError):
+                install.install("bandmate", self.root)
+        self.assertFalse((self.root / install.UNIT).exists())
+        self.assertEqual(run.call_count, 3)

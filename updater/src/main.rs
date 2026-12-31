@@ -43,6 +43,8 @@ enum Action {
     },
     /// Offer and fetch releases independently, even if the player cannot join.
     Watch,
+    /// Verify the active release and unattended startup settings without starting playback.
+    VerifyService,
     /// Print local activation and staging metadata.
     Status,
 }
@@ -80,6 +82,7 @@ fn main() -> Result<()> {
         }
         Action::Watch => runtime::watch(Arc::new(home()?))?,
         Action::Run { args } => runtime::run(Arc::new(home()?), &args)?,
+        Action::VerifyService => runtime::verify_service(&home()?)?,
         Action::Status => {
             let home = home()?;
             println!(

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Install a provisioned figurine as a system service on Linux."""
 import argparse
-import json
 import os
 from pathlib import Path
 import pwd
@@ -24,31 +23,23 @@ def render(user, root):
 
 
 def preflight(user, root):
-    # Never execute the account's updater or read its settings as root.
-    def read(*args):
-        return subprocess.check_output(["runuser", "-u", user, "--", *args], cwd="/")
+    # Use the same signed application and configuration parser as startup.
+    def check(*args):
+        subprocess.run(["runuser", "-u", user, "--", *args], cwd="/", check=True)
 
-    status = json.loads(read(root / "updater", "--root", root, "status"))
-    if not status.get("software") or not status.get("content"):
-        raise ValueError("Provision a signed software and content pair first")
-    device = json.loads(read("cat", root / ".figurine/device.json"))
-    if not device.get("character") or device.get("input") == "terminal":
-        raise ValueError("Select a character and remote or button input in device.json")
-    prefs = root / ".figurine/preferences.json"
-    if prefs.exists() and json.loads(read("cat", prefs)).get("network", "existing") != "existing":
-        raise ValueError("Automatic startup uses existing LAN discovery. Check preferences.json")
-    read("test", "-w", root)
-    read("test", "-w", root / ".figurine")
+    check("test", "-w", root)
+    check("test", "-w", root / ".figurine")
+    check(root / "updater", "--root", root, "verify-service")
 
 
 def install(user, root):
     unit = render(user, root)
     if os.geteuid() != 0 or not Path("/run/systemd/system").is_dir():
         raise ValueError("Run with sudo on a Linux system booted with systemd")
-    preflight(user, root)
     target = SYSTEM / UNIT
     if target.is_symlink() or (target.exists() and target.read_text() != unit):
         raise ValueError(f"Review and move the existing {target} before replacing it")
+    preflight(user, root)
     if not target.exists():
         with tempfile.TemporaryDirectory(dir=SYSTEM) as tmp:
             candidate = Path(tmp) / UNIT
