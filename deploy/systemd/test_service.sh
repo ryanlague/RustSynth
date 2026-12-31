@@ -31,7 +31,14 @@ sudo tee /run/systemd/system/bandmates.service.d/test.conf >/dev/null <<UNIT
 NetworkNamespacePath=/run/netns/bandmates
 Environment=ALSA_CONFIG_PATH=$lab/asound.conf
 UNIT
-trap 'sudo journalctl -u bandmates -b --no-pager -n 80' ERR
+diagnose() {
+    echo "Test failed on line $1"
+    sudo ip -n bandmates route
+    sudo ip netns exec bandmates ss -lunt
+    sudo systemctl status bandmates --no-pager || true
+    sudo journalctl -u bandmates -b --no-pager -n 80
+}
+trap 'diagnose $LINENO' ERR
 sudo python3 deploy/systemd/install.py "$(id -un)" "$root"
 systemctl is-enabled bandmates
 property() { systemctl show bandmates --property="$1" --value; }
@@ -44,6 +51,7 @@ wait_ready() {
         if controller version 2>/dev/null | grep -q Robin; then return 0; fi
         sleep 1
     done
+    controller version || true
     return 1
 }
 initial=$(property MainPID)
@@ -51,7 +59,10 @@ sleep 3
 sudo ip -n bandmates link add test0 type dummy
 sudo ip -n bandmates addr add 192.0.2.1/24 broadcast + dev test0
 sudo ip -n bandmates link set test0 up
+sudo ip -n bandmates route add default dev test0
+sudo ip -n bandmates route get 255.255.255.255
 wait_ready
+controller version
 [[ $initial != 0 && $(property MainPID) == "$initial" ]]
 controller end-session
 sleep 8
@@ -70,6 +81,7 @@ wait_ready
 # Simulate a crash and then a persistent startup failure.
 old=$(property MainPID)
 kill -KILL "$(pgrep -P "$old" -x figurine)"
+sleep 1
 wait_ready
 [[ $(property MainPID) != "$old" ]]
 mv "$root/.figurine/device.json" "$root/.figurine/device.disabled"

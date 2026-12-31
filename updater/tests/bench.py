@@ -105,7 +105,7 @@ def bench(tmp):
 
     def start(root, role):
         return sp.Popen([UPDATER, "--root", root, "run", "--", "--role",
-                         role, "--address", address])
+                         role, "--address", address], stdin=sp.DEVNULL)
 
     workers = []
     try:
@@ -187,6 +187,12 @@ def bench(tmp):
         restarted = controller("version")
         assert "Software 1.0.0" in restarted and "Pending software 1.1.0" in restarted, restarted
         assert "Content  1.2.0" in restarted
+        # systemd sends SIGTERM to the supervisor. A fresh process must be
+        # able to reclaim the same device lock, listener and audio output.
+        workers[0].terminate()
+        assert workers[0].wait(timeout=10) == 0
+        workers[0] = start(devices[0], "conductor")
+        wait(lambda: "Robin" in controller("version"), workers)
         controller("end-session")
         assert workers[0].wait(timeout=10) == 0
     finally:
