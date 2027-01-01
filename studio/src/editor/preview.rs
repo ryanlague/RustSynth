@@ -1,4 +1,5 @@
 //! Prepared on the UI thread. The device callback only advances the voices.
+use super::AudiblePlayers;
 use crate::{
     config,
     live_engine::{LiveEngine, SequenceEdit, SynthSettings},
@@ -96,11 +97,29 @@ impl Audition {
     }
 }
 
+pub(crate) struct PreviewPlayer {
+    index: usize,
+    engine: LiveEngine,
+    gain: f32,
+    target: f32,
+}
+
+impl PreviewPlayer {
+    fn new(index: usize, engine: LiveEngine) -> Self {
+        Self {
+            index,
+            engine,
+            gain: 1.,
+            target: 1.,
+        }
+    }
+}
+
 pub(crate) enum Preview {
     Audition(Box<Audition>),
     Song {
         rate: u32,
-        players: Vec<LiveEngine>,
+        players: Vec<PreviewPlayer>,
         design_source: Option<u8>,
         region: Option<Region>,
     },
@@ -274,7 +293,7 @@ impl Preview {
                 }
             }
             engine.start_at_beat(beat);
-            players.push(*engine);
+            players.push(PreviewPlayer::new(index, *engine));
         }
         if players.is_empty() {
             // Muting the last part must silence the old mix without freezing the clock.
@@ -286,7 +305,7 @@ impl Preview {
             )?;
             clock.handle(SynthEvent::SetClick(false));
             clock.start_at_beat(beat);
-            players.push(*clock);
+            players.push(PreviewPlayer::new(0, *clock));
         }
         Ok(Self::Song {
             rate,
@@ -296,10 +315,21 @@ impl Preview {
         })
     }
 
+    pub(super) fn set_audible_players(&mut self, audible: AudiblePlayers, fade: bool) {
+        if let Self::Song { players, .. } = self {
+            for player in players {
+                player.target = if audible[player.index] { 1. } else { 0. };
+                if !fade {
+                    player.gain = player.target;
+                }
+            }
+        }
+    }
+
     fn seek(&mut self, beat: f64) {
         if let Self::Song { players, .. } = self {
-            for engine in players {
-                engine.seek_preview_beat(beat);
+            for player in players {
+                player.engine.seek_preview_beat(beat);
             }
         }
     }
@@ -312,14 +342,14 @@ impl Preview {
             *region = range.map(|(start, end)| Region {
                 start,
                 end,
-                samples: players[0].preview_samples(start, end),
+                samples: players[0].engine.preview_samples(start, end),
             });
         }
     }
 
     pub fn beat(&self) -> Option<f64> {
         match self {
-            Self::Song { players, .. } => players.first().map(|engine| engine.playback_beat()),
+            Self::Song { players, .. } => players.first().map(|p| p.engine.playback_beat()),
             Self::Audition(_) => None,
         }
     }
@@ -332,18 +362,31 @@ impl Preview {
         match self {
             Self::Audition(p) => p.render(tap),
             Self::Song {
-                players, region, ..
+                players,
+                region,
+                rate,
+                ..
             } => players
                 .iter_mut()
-                .map(|engine| {
+                .map(|player| {
+                    let engine = &mut player.engine;
                     if let Some(r) = region.as_ref()
                         && !r.samples.contains(&engine.preview_position())
                     {
                         engine.seek_preview(r.samples.start);
                     }
                     let mut stereo = [0.0; 2];
-                    engine.next_frame_with_layers(&mut stereo, tap);
-                    stereo[0]
+                    // Advance muted players too so held notes and WAVs stay sample-aligned.
+                    if player.target == 0. {
+                        engine.next_frame(&mut stereo);
+                    } else {
+                        engine.next_frame_with_layers(&mut stereo, tap);
+                    }
+                    if player.gain != player.target {
+                        let step = 100. / *rate as f32; // 10 ms to avoid a click.
+                        player.gain += (player.target - player.gain).clamp(-step, step);
+                    }
+                    stereo[0] * player.gain
                 })
                 .sum(),
         }
@@ -386,7 +429,8 @@ impl PreviewMix {
             ..
         }) = &mut self.song
         {
-            for engine in players {
+            for player in players {
+                let engine = &mut player.engine;
                 if let Some(source) = *design_source {
                     engine.update_preview_sound(source, selected);
                 } else {
@@ -405,11 +449,11 @@ impl PreviewMix {
             players, region, ..
         }) = &mut self.song
         {
-            for engine in players.iter_mut() {
-                engine.update_sequence(edit);
+            for player in players.iter_mut() {
+                player.engine.update_sequence(edit);
             }
             if let Some(r) = region {
-                r.samples = players[0].preview_samples(r.start, r.end);
+                r.samples = players[0].engine.preview_samples(r.start, r.end);
             }
         }
     }
@@ -443,6 +487,7 @@ pub(crate) struct PreviewInbox {
     pub playing_step: Option<usize>,
     pub beat: Option<f64>,
     replacement: Option<Replacement>,
+    pending_mix: Option<AudiblePlayers>,
     resume_mixer: Option<f64>,
     note: Option<Preview>,
     edit: Option<SequenceEdit>,
@@ -458,6 +503,10 @@ enum Replacement {
 }
 
 impl PreviewInbox {
+    pub fn set_audible_players(&mut self, players: AudiblePlayers) {
+        self.pending_mix = Some(players);
+    }
+
     pub fn refresh(&mut self, mut sound: Preview) {
         let Some(beat) = self.beat else { return };
         // An explicit start queued in this same buffer still owns its starting beat.
@@ -469,6 +518,7 @@ impl PreviewInbox {
         self.retired = PreviewMix::default();
         self.edit = None;
         self.patches = None;
+        self.pending_mix = None;
         self.replacement = Some(Replacement::Refresh(sound));
     }
 
@@ -478,6 +528,7 @@ impl PreviewInbox {
             self.note = sound;
         } else {
             self.retired = PreviewMix::default();
+            self.pending_mix = None;
             self.resume_mixer = None;
             self.beat = sound.as_ref().and_then(Preview::beat);
             self.note = None;
@@ -534,6 +585,11 @@ impl PreviewInbox {
                 }
             }
         }
+        if let Some(audible) = self.pending_mix.take()
+            && let Some(song) = &mut mix.song
+        {
+            song.set_audible_players(audible, true);
+        }
         if let Some(note) = self.note.take() {
             let old = mix.replace(Some(note));
             if old.audition.is_some() {
@@ -556,7 +612,7 @@ impl PreviewInbox {
             (_, Some(Preview::Song { players, .. })) => self
                 .watch_tracks
                 .iter()
-                .find_map(|&id| players.iter().find_map(|engine| engine.phrase_step(id))),
+                .find_map(|&id| players.iter().find_map(|p| p.engine.phrase_step(id))),
             _ => None,
         };
     }
@@ -623,7 +679,7 @@ mod tests {
         for (player, heard) in players.iter_mut().zip(&mut audible) {
             let mut stereo = [0.; 2];
             *heard = (0..400).any(|_| {
-                player.next_frame_with_layers(&mut stereo, &mut ());
+                player.engine.next_frame_with_layers(&mut stereo, &mut ());
                 stereo[0].abs() > 0.001
             });
         }
@@ -667,6 +723,51 @@ mod tests {
     }
 
     #[test]
+    fn changing_audible_players_preserves_each_players_samples_even_through_silence() {
+        let song = engine::storage::songs::get("twinkle").unwrap();
+        let parts = [
+            (vec![1], InstrumentSet::default()),
+            (vec![2], InstrumentSet::default()),
+        ];
+        let build = |parts: &[(Vec<u8>, InstrumentSet)]| {
+            let mut preview = Preview::song(&song, 8000, 0.25, parts, &[]).unwrap();
+            preview.set_region(Some((0.25, 0.75)));
+            preview
+        };
+        let mut voice = build(&parts[..1]);
+        let mut piano = build(&parts[1..]);
+        let mut inbox = PreviewInbox::default();
+        let mut mix = PreviewMix::default();
+        inbox.replace(Some(build(&parts)));
+        for (vocal, keys) in [
+            (true, true),
+            (true, false),
+            (false, false),
+            (false, true),
+            (true, true),
+        ] {
+            let mut audible = AudiblePlayers::default();
+            audible[0] = vocal;
+            audible[1] = keys;
+            inbox.set_audible_players(audible);
+            inbox.apply(&mut mix);
+            assert_eq!(mix.beat(), voice.beat());
+            for frame in 0..900 {
+                let a = voice.next();
+                let b = piano.next();
+                let actual = mix.next().unwrap();
+                if frame > 80 {
+                    let expected = (if vocal { a } else { 0. }) + (if keys { b } else { 0. });
+                    assert!(
+                        (actual - expected).abs() < 1e-6,
+                        "audible {audible:?}, frame {frame}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn refreshing_players_uses_the_render_beat_and_preserves_region_and_stop() {
         let song = song();
         let mut inbox = PreviewInbox::default();
@@ -694,7 +795,7 @@ mod tests {
             panic!()
         };
         assert_eq!(players.len(), 2);
-        assert!(players.iter().all(|p| p.playback_beat() == 0.375));
+        assert!(players.iter().all(|p| p.engine.playback_beat() == 0.375));
         let peak = (0..501)
             .map(|_| mix.next().unwrap().abs())
             .fold(0f32, f32::max);

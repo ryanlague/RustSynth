@@ -238,7 +238,7 @@ mod tests {
         assert!(bytes.len() < 256 * 1024);
         let restored = Song::from_bytes(&bytes).unwrap();
         assert_eq!(restored.tracks[0].audio, song.tracks[0].audio);
-        assert_eq!(restored.playable_tracks().count(), 5);
+        assert_eq!(restored.playable_tracks().count(), 6);
         let rate = 24000;
         let track = &restored.tracks[0];
         let stem = track.audio.as_ref().unwrap();

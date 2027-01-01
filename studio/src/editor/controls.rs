@@ -8,8 +8,8 @@ impl Editor {
     pub fn play_label(&self, tab: Tab) -> &'static str {
         match self.playing {
             Some(Action::Song(true) | Action::DesignTrack(_)) => "Track",
-            Some(Action::Band(Some(_))) => "Solo player",
-            Some(Action::Band(None)) => "Band",
+            Some(Action::Band) if self.band.has_solos() => "Band · Solo",
+            Some(Action::Band) => "Band",
             Some(Action::Song(false)) => "Song",
             _ if tab == Tab::Band || self.editing_player => "Band",
             _ => "Song",
@@ -18,7 +18,7 @@ impl Editor {
 
     pub fn play(&mut self, tab: Tab, output: Option<&AudioOutput>, rate: u32) {
         let action = if tab == Tab::Band || self.editing_player {
-            Action::Band(None)
+            Action::Band
         } else {
             Action::Song(false)
         };
@@ -91,7 +91,7 @@ impl Editor {
             if self.editing_player {
                 ui.weak(format!("Player {} · draft", self.band.player_number()));
                 if ui.button("Solo character").clicked() {
-                    action = Action::Song(false);
+                    action = Action::SoloCharacter;
                 }
             }
             if tab == Tab::Song && ui.button("▶ Track").clicked() {
@@ -145,14 +145,11 @@ impl Editor {
     }
 
     fn current_preview(&self, tab: Tab) -> Action {
-        if self.editing_player && matches!(self.playing, Some(Action::Band(_))) {
-            return Action::Band(None);
+        if self.editing_player && matches!(self.playing, Some(Action::Band)) {
+            return Action::Band;
         }
         match (tab, &self.playing) {
-            (Tab::Band, Some(Action::Band(solo))) => {
-                Action::Band(solo.filter(|&i| i < self.band.members.len()))
-            }
-            (Tab::Band, _) => Action::Band(None),
+            (Tab::Band, _) => Action::Band,
             (Tab::Sound, Some(Action::DesignTrack(id))) => Action::DesignTrack(*id),
             (_, Some(Action::Song(solo))) => Action::Song(*solo),
             _ => Action::Song(false),
@@ -165,14 +162,25 @@ impl Editor {
         output: Option<&AudioOutput>,
         rate: u32,
     ) -> Result<(), String> {
-        let refresh = matches!(action, Action::Refresh(_));
-        let action = if let Action::Refresh(tab) = action {
-            if output.and_then(AudioOutput::preview_beat).is_none() {
-                return Ok(());
+        let running = || output.and_then(AudioOutput::preview_beat).is_some();
+        let (action, refresh) = match action {
+            Action::UpdateMix { audition } => {
+                if matches!(self.playing, Some(Action::Band))
+                    && let Some(out) = output
+                    && out.preview_beat().is_some()
+                {
+                    out.set_audible_players(self.band.audible_players());
+                    return Ok(());
+                }
+                if !audition {
+                    return Ok(());
+                }
+                (Action::Band, running())
             }
-            self.current_preview(tab)
-        } else {
-            action
+            Action::SoloCharacter => (Action::Song(false), running()),
+            Action::Refresh(tab) if running() => (self.current_preview(tab), true),
+            Action::Refresh(_) => return Ok(()),
+            action => (action, false),
         };
         let start = if refresh { 0. } else { self.start };
         let draft = self.draft.as_ref().unwrap();
@@ -207,7 +215,7 @@ impl Editor {
         };
         let playback = matches!(
             action,
-            Action::Song(_) | Action::Band(_) | Action::DesignTrack(_)
+            Action::Song(_) | Action::Band | Action::DesignTrack(_)
         )
         .then(|| action.clone());
         let mut sound = match action {
@@ -303,9 +311,9 @@ impl Editor {
                 self.navigate = Some(Tab::Band);
                 return Ok(());
             }
-            Action::Band(solo) => {
+            Action::Band => {
                 self.band.ensure_parts(song)?;
-                let mut parts = self.band.players(solo);
+                let mut parts = self.band.players();
                 if self.editing_player {
                     let index = self.band.player_number() - 1;
                     parts.get_mut(index).ok_or("Missing band player")?.1 = self.instruments();
@@ -330,9 +338,15 @@ impl Editor {
                     Preview::song(song, rate, start, &parts, &[])?
                 }
             }
-            Action::Key(..) | Action::Refresh(_) => unreachable!(),
+            Action::Key(..)
+            | Action::Refresh(_)
+            | Action::UpdateMix { .. }
+            | Action::SoloCharacter => unreachable!(),
         };
         self.error.clear();
+        if matches!(playback, Some(Action::Band)) {
+            sound.set_audible_players(self.band.audible_players(), false);
+        }
         sound.set_region(self.loop_end.map(|end| (self.start, end)));
         let out = output.ok_or("Audio output unavailable")?;
         if refresh {

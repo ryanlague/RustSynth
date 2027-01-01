@@ -16,8 +16,8 @@ cargo run --release -p studio -- --song twinkle --band Starlight
 ```
 
 Press Play in Band Simulator. Nightingale carries the recorded solo,
-Linnet plays piano, Robin plays bass, Sparrow answers on music box and
-Wren plays a soft drum kit. Solo Nightingale to compare with the full mix.
+Linnet plays piano, Robin plays bass and Wren plays shaker. Sparrow and
+Finch play music boxes in unison and harmony. Solo Nightingale to compare with the full mix.
 See [recorded stems](docs/recorded-stems.md) for the source, timing and setup.
 
 ## Workspace layout
@@ -183,7 +183,9 @@ and volume unchanged.
   or preview the song with this character. **Save** stores a character in the
   library. **Use on Player** applies a copy to the selected band member.
 - **Band Simulator** lets you hear one to eight players. Try different
-  characters, redistribute the parts and solo a player. **Edit character**
+  characters and redistribute the parts. **Solo** any combination of players.
+  **Mute** silences a player even when soloed. **Clear mute & solo** restores
+  the whole band. These playback controls are temporary. **Edit character**
   opens a copy in Character Designer. While the band plays, edits affect only
   that player. **Solo character** lets you hear the draft alone. Choose
   **Use on Player** to keep the change in the lineup. **Save** stores the lineup with copies

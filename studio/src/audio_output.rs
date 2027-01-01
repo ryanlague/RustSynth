@@ -331,6 +331,10 @@ impl AudioOutput {
         self.inbox.lock().unwrap().keyboard.push(event);
     }
 
+    pub fn set_audible_players(&self, players: crate::editor::AudiblePlayers) {
+        self.inbox.lock().unwrap().set_audible_players(players);
+    }
+
     pub fn refresh_preview(&self, sound: crate::editor::Preview) {
         self.inbox.lock().unwrap().refresh(sound);
     }

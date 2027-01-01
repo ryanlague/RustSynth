@@ -6,7 +6,15 @@ use storage::{
     bands::{self, Lineup},
     characters::{self as profiles, Profile},
 };
+
+#[derive(Clone, Copy, Default)]
+struct PlayerMix {
+    muted: bool,
+    solo: bool,
+}
+
 pub(super) struct Band {
+    mix: [PlayerMix; MAX_BAND_MEMBERS],
     pub name: String,
     catalog: Vec<Profile>,
     pub(super) members: Vec<Profile>,
@@ -23,6 +31,7 @@ impl Default for Band {
             members,
             selected: 0,
             parts: vec![],
+            mix: Default::default(),
         }
     }
 }
@@ -91,12 +100,32 @@ impl Band {
 
     pub fn set_lineup(&mut self, lineup: Lineup) {
         self.members = lineup.members;
+        self.mix = Default::default();
         self.name = lineup.name;
         self.selected = 0;
         self.reset();
     }
 
-    pub fn players(&self, solo: Option<usize>) -> Vec<(Vec<u8>, InstrumentSet)> {
+    pub fn has_solos(&self) -> bool {
+        self.mix.iter().any(|p| p.solo)
+    }
+
+    pub fn audible_players(&self) -> AudiblePlayers {
+        let soloing = self.has_solos();
+        self.mix.map(|p| !p.muted && (!soloing || p.solo))
+    }
+
+    fn remove_player(&mut self, index: usize) {
+        self.members.remove(index);
+        self.mix[index..].rotate_left(1);
+        self.mix[MAX_BAND_MEMBERS - 1] = PlayerMix::default();
+        if index < self.selected || self.selected == self.members.len() {
+            self.selected -= 1;
+        }
+        self.reset();
+    }
+
+    pub fn players(&self) -> Vec<(Vec<u8>, InstrumentSet)> {
         self.members
             .iter()
             .enumerate()
@@ -105,9 +134,6 @@ impl Band {
                     .parts
                     .iter()
                     .find(|p| usize::from(p.player_id) == i + 1)?;
-                if solo.is_some_and(|id| id != i) {
-                    return None;
-                }
                 Some((part.track_ids.clone(), member.instruments))
             })
             .collect()
@@ -143,6 +169,12 @@ impl Band {
             {
                 *action = Action::Refresh(Tab::Band);
                 self.reset();
+            }
+            if self.mix.iter().any(|p| p.muted || p.solo)
+                && ui.small_button("Clear mute & solo").clicked()
+            {
+                self.mix = Default::default();
+                *action = Action::UpdateMix { audition: false };
             }
             ui.weak(format!(
                 "{} / {MAX_BAND_MEMBERS} players",
@@ -188,11 +220,27 @@ impl Band {
                                     }
                                 });
                             ui.weak(m.family.name());
+                            let mix = &mut self.mix[i];
                             if ui
-                                .add_enabled(playable, egui::Button::new("▶ Solo").small())
+                                .add(egui::Button::new("Mute").small().selected(mix.muted))
+                                .on_hover_text("Silence this player, even when soloed")
                                 .clicked()
                             {
-                                *action = Action::Band(Some(i));
+                                mix.muted = !mix.muted;
+                                *action = Action::UpdateMix { audition: false };
+                            }
+                            if ui
+                                .add_enabled(
+                                    playable,
+                                    egui::Button::new("Solo").small().selected(mix.solo),
+                                )
+                                .on_hover_text(
+                                    "Hear all soloed players together. Mute takes priority.",
+                                )
+                                .clicked()
+                            {
+                                mix.solo = !mix.solo;
+                                *action = Action::UpdateMix { audition: mix.solo };
                             }
                             if ui.small_button("Edit character").clicked() {
                                 self.selected = i;
@@ -224,10 +272,7 @@ impl Band {
             });
         }
         if let Some(i) = remove {
-            self.members.remove(i);
-            self.selected = self.selected.min(self.members.len() - 1);
-
-            self.reset();
+            self.remove_player(i);
         }
         Ok(())
     }
@@ -238,18 +283,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn starlight_previews_the_recorded_lead_and_four_synth_parts() {
+    fn mute_wins_over_solo_and_follows_the_player_when_the_lineup_shifts() {
+        let mut band = Band::default();
+        band.set_lineup(bands::get("Starlight").unwrap());
+        band.mix[0].solo = true;
+        band.mix[2].solo = true;
+        assert_eq!(band.audible_players()[..4], [true, false, true, false]);
+        band.mix[2].muted = true;
+        assert_eq!(band.audible_players()[..4], [true, false, false, false]);
+        band.remove_player(0);
+        assert!(band.audible_players().iter().all(|&on| !on));
+        band.mix[1].solo = false;
+        assert_eq!(band.audible_players()[..3], [true, false, true]);
+        band.set_lineup(bands::get("Starlight").unwrap());
+        assert!(band.audible_players().iter().all(|&on| on));
+    }
+
+    #[test]
+    fn starlight_previews_the_recorded_lead_and_five_synth_parts() {
         let song = storage::songs::get("twinkle").unwrap();
         let mut band = Band::default();
         band.set_lineup(bands::get("Starlight").unwrap());
         band.ensure_parts(&song).unwrap();
-        let parts = band.players(None);
-        assert_eq!(parts.len(), 5);
-        for (i, (tracks, _)) in parts.iter().enumerate() {
-            assert_eq!(*tracks, [i as u8 + 1]);
+        let parts = band.players();
+        assert_eq!(parts.len(), 6);
+        let mut tracks = parts
+            .iter()
+            .map(|(ids, _)| {
+                assert_eq!(ids.len(), 1);
+                ids[0]
+            })
+            .collect::<Vec<_>>();
+        // Both music boxes prefer the same family and can trade parts.
+        if tracks[3] == 6 {
+            tracks.swap(3, 5);
         }
+        assert_eq!(tracks, [1, 2, 3, 4, 5, 6]);
         let mut preview = Preview::song(&song, 44100, 0., &parts, &[]).unwrap();
-        // The opening is unaccompanied.
+        for part in &parts {
+            let mut solo =
+                Preview::song(&song, 44100, 0., std::slice::from_ref(part), &[]).unwrap();
+            assert!(
+                (0..11025).any(|_| solo.next().abs() > 0.001),
+                "Silent opening for track {:?}",
+                part.0
+            );
+        }
         assert!((0..44100).any(|_| preview.next().abs() > 0.005));
     }
 
@@ -268,10 +347,9 @@ mod tests {
             ("Robert Plant", &[4]),
         ] {
             let index = band.members.iter().position(|m| m.name == name).unwrap();
-            let mut parts = band.players(Some(index));
-            assert_eq!(parts.len(), 1);
-            parts[0].0.sort_unstable();
-            assert_eq!(parts[0].0, tracks, "{name}");
+            let mut assigned = band.players().remove(index).0;
+            assigned.sort_unstable();
+            assert_eq!(assigned, tracks, "{name}");
         }
     }
 
@@ -301,12 +379,12 @@ mod tests {
         for count in 1..=MAX_BAND_MEMBERS {
             band.distribute(&song).unwrap();
             assert_eq!(band.parts.len(), count);
-            let all = band.players(None);
+            let all = band.players();
             assert_eq!(
                 all.iter().map(|part| part.0.len()).sum::<usize>(),
                 song.tracks.len().max(count)
             );
-            assert_eq!(band.players(Some(count - 1)).len(), 1);
+            assert_eq!(all.len(), count);
             let mut mix = Preview::song(&song, 8000, 0., &all, &[]).unwrap();
             assert!((0..800).any(|_| mix.next().abs() > 0.001));
             band.members.push(band.catalog[7].clone());

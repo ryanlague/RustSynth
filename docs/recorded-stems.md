@@ -8,9 +8,12 @@ From the workspace root, run the following and press Play.
 cargo run --release -p studio -- --song twinkle --band Starlight
 ```
 
-The first four beats feature just the singer. The piano enters first, then the
-other parts join. Listen for the music box at phrase endings and the slowdown
-near the last cadence. In Band Simulator, solo players to hear individual parts.
+All six parts start together on the first beat of the vocal. Sparrow and
+Finch share the two music box parts. One doubles the singer two octaves up.
+The other branches into lower harmony and returns to unison for the last note.
+Wren plays alternating shaker strokes and fades out before the ending.
+Solo both music boxes together to hear their interplay. Use **Clear mute & solo**
+to bring back the full band without interrupting playback.
 
 For a figurine session, update the software and content on every player first.
 Start Nightingale as the conductor and use the usual playback controls.
@@ -19,7 +22,7 @@ Start Nightingale as the conductor and use the usual playback controls.
 cargo run --release -p figurine -- --role conductor --character Nightingale --song twinkle --dev
 ```
 
-Nightingale owns the song and plays all five parts alone. As other players join,
+Nightingale owns the song and plays all six parts alone. As other players join,
 the conductor keeps the vocal and redistributes the accompaniment. Starlight is
 a Studio lineup with its own instrument settings. Physical players use their
 own character settings.
@@ -64,5 +67,6 @@ budget per prepared player is 8,388,608 frames (16 MiB). Twinkle uses about
 [Dcoetzee, Twinkle Twinkle Little Star, sung with full lyrics](https://commons.wikimedia.org/wiki/File:Twinkle_Twinkle_Little_Star_-_sung_with_full_lyrics.ogg)
 was released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 The bundled copy is high-pass filtered at 72 Hz, peak normalized and converted
-to 24 kHz mono PCM. It retains the singer's original pitch and timing.
+to 24 kHz mono PCM. The vocal was lightly pitch-corrected in Praat to bring
+sustained notes closer to the synth tuning while preserving the original timing.
 The accompaniment is an original arrangement in D-flat major for this take.

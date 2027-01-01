@@ -31,6 +31,7 @@ use engine::{
     storage,
 };
 pub(crate) use preview::{Preview, PreviewInbox, PreviewMix};
+pub(crate) type AudiblePlayers = [bool; config::MAX_BAND_MEMBERS];
 const PITCHED_ROLES: [(TrackRole, &str); 3] = [
     (TrackRole::Lead, "Lead"),
     (TrackRole::Chordal, "Chords"),
@@ -103,7 +104,11 @@ enum Action {
         duration: f64,
         step: Option<usize>,
     },
-    Band(Option<usize>),
+    Band,
+    UpdateMix {
+        audition: bool,
+    },
+    SoloCharacter,
     EditCharacter,
     EditVoice(TrackRole),
     EditKit,
@@ -502,7 +507,7 @@ impl Editor {
                 && self.selected_sound(draft).is_ok_and(|sound| {
                     sound_picker::matching_name(&self.designer.library, &sound).is_some()
                 });
-            if (self.editing_player && matches!(self.playing, Some(Action::Band(_))))
+            if (self.editing_player && matches!(self.playing, Some(Action::Band)))
                 || (selected_preset && self.playing.is_some())
             {
                 self.refresh_preview = true;

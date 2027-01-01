@@ -290,7 +290,7 @@ impl Editor {
         self.refresh_preview |= self.designer.linked_preview
             || self.designer.monitor.active()
             || self.workspace.session_sound
-            || matches!(self.playing, Some(Action::Band(_)))
+            || matches!(self.playing, Some(Action::Band))
                 != (tab == Tab::Band || self.editing_player)
             || matches!(self.playing, Some(Action::DesignTrack(_)));
         self.designer.step = 0;
