@@ -88,11 +88,14 @@ playable offline, even if it never reaches the update service.
 
 ## 4. Automated endurance tests
 
-- [ ] Run a repeatable, headless scenario with one through eight players, including duplicate characters and more players than tracks.
-- [ ] Exercise play, pause, resume, song and tempo changes, volume, joins, departures and reconnections during playback.
-- [ ] Test manual leadership transfer and abrupt host loss separately. Check playback, ownership, lead assignment and retained settings in both modes.
-- [ ] Inject simultaneous starts, interrupted handoffs, link loss and audio faults. Verify recovery or an explicit bounded failure.
-- [ ] Run 30-minute conductor and bandmate trials with a dense arrangement. Record the revision, scenario, resource use, errors and final result.
+- [x] Run a repeatable, headless scenario with one through eight players, including duplicate characters and more players than tracks.
+- [x] Exercise play, pause, resume, song and tempo changes, volume, joins, departures and reconnections during playback.
+- [x] Test manual leadership transfer and abrupt host loss separately. Check playback, ownership, lead assignment and retained settings in both modes.
+- [x] Inject simultaneous starts, interrupted handoffs, link loss and audio faults. Verify recovery or an explicit bounded failure.
+- [x] Run 30-minute conductor and bandmate trials with a dense arrangement. Record the revision, scenario, resource use, errors and final result.
+
+[Runner and baseline results](figurine-endurance.md). These checks use software
+clocks and loopback. Physical endurance and acoustic measurements remain open.
 
 ## 5. Synchronization diagnostics
 

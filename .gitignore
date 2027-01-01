@@ -12,3 +12,6 @@ github.token
 peer.key
 *.seed
 /dist/
+
+# Headless simulator measurements
+/endurance*.jsonl

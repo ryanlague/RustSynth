@@ -116,6 +116,19 @@ impl Trial<'_> {
         self.band.controller()?.stop()?;
         self.wait("stop", Ready, |_| true)?;
         self.band.controller()?.end_session()?;
+        // Let each worker acknowledge the end before Drop forces open sockets closed.
+        let deadline = Instant::now() + TIMEOUT;
+        for slot in &mut self.band.slots {
+            let mut device = slot.device.take().ok_or("missing player during shutdown")?;
+            while !device.finished() {
+                if Instant::now() >= deadline {
+                    return Err(format!("player {} did not shut down", slot.id).into());
+                }
+                sleep(POLL);
+            }
+            device.finish()?;
+        }
+        self.report.step("session ended", &self.band);
         Ok(())
     }
 }

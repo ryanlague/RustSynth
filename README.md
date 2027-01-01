@@ -703,6 +703,18 @@ Stop and rewind is available from the controller and simulator toolbar.
 On the Pi the gesture exits the figurine process. The board stays powered.
 Restart the program manually until a hardware power controller is available.
 
+**Headless endurance test**
+
+Run a full 30-minute playback trial or a short smoke test from the workspace root.
+
+```sh
+cargo run --release --locked -p simulator -- endurance > endurance.jsonl
+cargo run --release --locked -p simulator -- endurance --seconds 5 --unrestricted
+```
+
+The simulator runs on loopback with software audio and temporary settings.
+[Read the scenario and report guide](docs/figurine-endurance.md) for details.
+
 **Band simulator**
 
 From the workspace root, start with a single Robin or add players at launch.
