@@ -329,6 +329,7 @@ impl Default for LoopStatus {
 
 #[derive(Clone, Copy, Debug)]
 pub struct TrackStatus {
+    pub is_audio: bool,
     pub id: u8,
     pub synth_id: u8,
     pub input: Option<InputId>,
@@ -345,6 +346,7 @@ impl TrackStatus {
     fn new(id: u8) -> Self {
         Self {
             id,
+            is_audio: false,
             synth_id: 1,
             input: Some(DEFAULT_INPUT_ID),
             state: LoopState::Stopped,
@@ -417,6 +419,7 @@ impl LoopMonitor {
             .tracks
             .iter()
             .map(|t| TrackStatus {
+                is_audio: t.audio.is_some(),
                 id: t.id,
                 synth_id: t.instrument_id,
                 input: t.input,
@@ -464,6 +467,7 @@ pub struct LoopTrack {
     assignment_priority: u8,
     pub synth_id: u8,
     pub input: Option<InputId>,
+    recording: Option<crate::storage::audio::Recording>,
     playback: Synth,
     phrase: Option<(Phrase, Formants)>,
     looper: Looper,
@@ -631,6 +635,7 @@ impl LoopTrack {
             role_mode: mode,
             requires_polyphony: false,
             assignment_priority: 0,
+            recording: None,
             synth_id: 1,
             input: Some(DEFAULT_INPUT_ID),
             playback,
@@ -703,6 +708,7 @@ impl LoopTrack {
         &mut self,
         rate: u32,
         has_solo: bool,
+        position: Option<usize>,
         mixer: &mut Mixer,
         signals: Option<&mut ScopeSignals>,
         tap: &mut impl crate::oscillator::LayerTap,
@@ -722,7 +728,10 @@ impl LoopTrack {
                 0.
             },
         );
-        let sample = self.playback.next_sample_with_layers(rate, tap) * self.synth_amplitude;
+        let sample = match &self.recording {
+            Some(stem) => position.map_or(0., |frame| stem.sample(frame)),
+            None => self.playback.next_sample_with_layers(rate, tap) * self.synth_amplitude,
+        };
         let output = if audible {
             sample * f64::from(self.volume)
         } else {
@@ -853,7 +862,7 @@ impl LiveEngine {
         monitor: Option<LoopMonitor>,
         ids: Option<&[u8]>,
         instruments: Option<InstrumentSet>,
-    ) -> Box<Self> {
+    ) -> Result<Box<Self>, String> {
         let live = monitor.is_some();
         let monitor = monitor.unwrap_or_else(LoopMonitor::headless);
         let sounds = instruments.as_ref();
@@ -880,6 +889,7 @@ impl LiveEngine {
                 .any(|t| t.solo && !ids.contains(&t.id))
         });
         let mut kit = None;
+        let mut budget = config::MAX_STEM_FRAMES;
         for saved in project.tracks.iter().rev() {
             if ids.is_some_and(|ids| !ids.contains(&saved.id)) {
                 continue;
@@ -894,6 +904,11 @@ impl LiveEngine {
             }
             let mut track =
                 LoopTrack::from_song_track(saved, slot.kind, sounds, &engine.transport, rate);
+            track.recording = saved
+                .audio
+                .as_ref()
+                .map(|stem| stem.prepare(rate, &mut budget))
+                .transpose()?;
             track.next = engine.tracks.take();
             engine.tracks = Some(track);
         }
@@ -911,7 +926,7 @@ impl LiveEngine {
                 .expect("nonempty assignment")
                 .synth_id;
         }
-        engine
+        Ok(engine)
     }
 
     pub fn configure_outputs(
@@ -1220,6 +1235,7 @@ impl LiveEngine {
                     for saved in &mut project.tracks {
                         if let Some(track) = self.track(saved.id) {
                             saved.instrument_id = track.synth_id;
+                            saved.audio = track.recording.as_ref().map(|r| r.stem.clone());
                             saved.role = track.role;
                             saved.requires_polyphony = track.requires_polyphony;
                             saved.assignment_priority = track.assignment_priority;
@@ -1339,7 +1355,10 @@ impl LiveEngine {
             }
             SynthEvent::ArmTrack(id) => {
                 if self.transport.running
-                    && let Some(synth_id) = self.track(id).map(|track| track.synth_id)
+                    && let Some(synth_id) = self
+                        .track(id)
+                        .filter(|t| t.recording.is_none())
+                        .map(|track| track.synth_id)
                 {
                     self.select_synth(synth_id);
                     self.track_mut(id).unwrap().looper.arm_recording();
@@ -1750,6 +1769,7 @@ impl LiveEngine {
             track.render(
                 rate,
                 has_solo,
+                self.transport.running.then_some(self.transport.position),
                 &mut self.mixer,
                 self.scope_signals.as_deref_mut(),
                 tap,
@@ -1762,6 +1782,7 @@ impl LiveEngine {
             track.render(
                 rate,
                 has_solo,
+                None,
                 &mut self.mixer,
                 self.scope_signals.as_deref_mut(),
                 tap,
@@ -1893,6 +1914,7 @@ impl LiveEngine {
                 armed |= track.looper.armed();
                 if let Some(status) = statuses.iter_mut().find(|status| status.id == track.id) {
                     *status = TrackStatus {
+                        is_audio: track.recording.is_some(),
                         id: track.id,
                         synth_id: track.synth_id,
                         input: track.input,
@@ -3196,6 +3218,7 @@ mod tests {
                 drum_map: Vec::new(),
             }],
             tracks: vec![crate::song::SongTrack {
+                audio: None,
                 id: 1,
                 instrument_id: 1,
                 role: None,

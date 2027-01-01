@@ -120,8 +120,25 @@ impl Manifest {
             total = total.checked_add(file.bytes).context("invalid sizes")?;
             let valid = if self.kind.content() {
                 let parts = path.split('/').collect::<Vec<_>>();
-                matches!(parts.as_slice(),["data","characters"|"sounds"|"drum_kits"|"songs"|"mixers"|"bands",name]
-                    if name.ends_with(".json") && !name.starts_with('.') && !name.contains('\\') && !name.chars().any(char::is_control))
+                match parts.as_slice() {
+                    ["data", "audio", name] => name.strip_suffix(".wav").is_some_and(|stem| {
+                        !stem.is_empty()
+                            && stem
+                                .bytes()
+                                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                    }),
+                    [
+                        "data",
+                        "characters" | "sounds" | "drum_kits" | "songs" | "mixers" | "bands",
+                        name,
+                    ] => {
+                        name.ends_with(".json")
+                            && !name.starts_with('.')
+                            && !name.contains('\\')
+                            && !name.chars().any(char::is_control)
+                    }
+                    _ => false,
+                }
             } else {
                 matches!(path, "bin/figurine" | "bin/figurine-check")
             };
@@ -185,11 +202,20 @@ pub fn pack(args: Pack, key: &SigningKey) -> Result<Signed> {
             "drum_kits",
             "bands",
             "mixers",
+            "audio",
         ] {
             let dir = format!("data/{folder}");
+            let extension = if folder == "audio" {
+                if !args.source.join(&dir).try_exists()? {
+                    continue;
+                }
+                "wav"
+            } else {
+                "json"
+            };
             for entry in fs::read_dir(args.source.join(&dir))? {
                 let entry = entry?;
-                if entry.path().extension().is_some_and(|e| e == "json") {
+                if entry.path().extension().is_some_and(|e| e == extension) {
                     ensure!(
                         entry.file_type()?.is_file(),
                         "only regular files may be published"

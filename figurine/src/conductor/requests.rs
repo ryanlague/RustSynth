@@ -98,6 +98,15 @@ impl Conductor {
         level: protocol::volume::Level,
         song_format: Option<u32>,
     ) -> Result<()> {
+        if song_format.is_none()
+            && (self.song.score.has_recordings()
+                || self
+                    .next_song
+                    .as_ref()
+                    .is_some_and(|n| n.song.score.has_recordings()))
+        {
+            return Err("A player with recorded audio support is required".into());
+        }
         if let Some(format) = song_format
             && format != engine::config::SONG_FILE_VERSION
         {

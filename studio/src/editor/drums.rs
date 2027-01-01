@@ -32,6 +32,7 @@ impl Drums {
         song.instruments
             .push(Instrument::drum_kit(id, format!("Kit {id}"), map)?);
         song.tracks.push(SongTrack {
+            audio: None,
             id: track,
             instrument_id: id,
             role: None,

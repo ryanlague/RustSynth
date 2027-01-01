@@ -173,6 +173,19 @@ impl Roll {
         playhead: Option<f64>,
         action: &mut Action,
     ) -> Result<(), String> {
+        if let Some(stem) = &song.tracks[idx].audio {
+            ui.heading("Recorded audio");
+            ui.label(format!(
+                "{} · Beat zero at {:.3} s",
+                stem.file, stem.beat_zero_sec
+            ));
+            ui.weak(
+                "The recording follows the song clock. Select a synth track to edit its notes.",
+            );
+            let fraction = playhead.unwrap_or_default() / f64::from(song.settings.beats);
+            ui.add(egui::ProgressBar::new(fraction as f32).show_percentage());
+            return Ok(());
+        }
         let beats = song.settings.beats;
         let last = f64::from(beats) - 0.001;
         let slot = song

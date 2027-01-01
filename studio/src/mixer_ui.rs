@@ -877,6 +877,7 @@ mod tests {
                         status,
                         &[(Source::Track(1), "Track 1".into())],
                         &[TrackStatus {
+                            is_audio: false,
                             id: 1,
                             synth_id: 1,
                             input: None,

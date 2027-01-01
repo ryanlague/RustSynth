@@ -105,3 +105,26 @@ fn transfer_discards_unconfirmed_tempo_and_host_loss_selects_the_new_hosts_song(
     });
     assert!(band.controller().unwrap().change_song("fur_elise").is_err());
 }
+
+#[test]
+fn nightingale_keeps_the_recording_when_a_pianist_joins_during_playback() {
+    let mut band = Band::new(
+        "twinkle".into(),
+        "Nightingale".parse().unwrap(),
+        true,
+        Network::isolated().unwrap(),
+        false,
+        None,
+    )
+    .unwrap();
+    wait(&mut band, settled);
+    let controls = band.controller().unwrap();
+    assert!(controls.tempo(85).is_err());
+    controls.play().unwrap();
+    wait(&mut band, all_playing);
+    band.add_bandmate("Linnet".parse().unwrap(), true).unwrap();
+    wait(&mut band, |b| settled(b) && all_playing(b));
+    assert!(has_track(&band, 0, 1));
+    assert!(!has_track(&band, 1, 1));
+    assert!(has_track(&band, 1, 2));
+}

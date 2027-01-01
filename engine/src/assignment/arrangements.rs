@@ -12,6 +12,7 @@ fn conductor_keeps_the_primary_lead_across_band_sizes() {
     for (name, lead) in [
         ("fur_elise", 2),
         ("night_drive", 6),
+        ("twinkle", 1),
         ("kashmir", 4),
         ("dammit", 7),
     ] {

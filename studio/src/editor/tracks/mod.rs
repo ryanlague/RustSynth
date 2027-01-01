@@ -1,5 +1,6 @@
 mod ownership;
 mod priority;
+mod recording;
 use super::*;
 use crate::instrument::Instrument;
 
@@ -33,6 +34,7 @@ fn add(song: &mut Song, typ: TrackType, kit: DrumKit) -> Result<(), String> {
         drum_map: Vec::new(),
     });
     song.tracks.push(SongTrack {
+        audio: None,
         id,
         instrument_id,
         role: None,
@@ -91,6 +93,13 @@ impl Tracks {
                     if draft.song.tracks.is_empty() {
                         return Ok(restart);
                     }
+                    if let Some(stem) = &mut draft.song.tracks[*index].audio {
+                        restart |= recording::timing(ui, stem)?;
+                        let ui = &mut columns[usize::from(wide)];
+                        restart |= volume(ui, &mut draft.song.tracks[*index]);
+                        priority::show(ui, &mut self.priority_open, &mut draft.song, *index);
+                        return Ok(restart);
+                    }
                     let (track, slot, switched) = track_settings(ui, draft, *index, set.drums)?;
                     restart |= switched;
                     restart |= playback(ui, track, slot, set, sounds);
@@ -121,6 +130,12 @@ impl Tracks {
             ui.colored_label(ACCENT, egui::RichText::new("Track").strong());
             if let Some(track) = song.tracks.get(*index) {
                 select_track(ui, song, index, track);
+            }
+            if let Some(file) = recording::menu(ui) {
+                recording::add_vocal(song, kit, file)?;
+                *index = song.tracks.len() - 1;
+                changed = true;
+                return Ok(());
             }
             if let Some(kind) = new_track_menu(ui) {
                 add(song, kind, kit)?;

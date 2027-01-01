@@ -27,6 +27,16 @@ pub(super) struct SessionSong {
 }
 
 impl SessionSong {
+    pub(super) fn check_tempo(&self, percent: u8) -> Result<()> {
+        if percent != 100 && self.score.has_recordings() {
+            return Err(
+                "Recorded tracks require 100% tempo. Reset the tempo before playing this song."
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
     pub(super) fn loop_length_us(&self) -> u64 {
         self.tempo.length_samples(self.score.settings, CLOCK_RATE) as u64
     }
@@ -85,6 +95,10 @@ impl Conductor {
             .owner()
             .map(|character| (self.announcement.state.leader, character));
         let mut next = SessionSong::load(name, owner)?;
+        next.check_tempo(self.song.tempo.percent())?;
+        if next.score.has_recordings() && self.band.players.iter().any(|p| !p.extended) {
+            return Err("Update legacy players before selecting a song with recorded audio".into());
+        }
         next.tempo.set_percent(self.song.tempo.percent());
         let not_before_us = (self.epoch.elapsed() + lead).as_micros() as u64;
         self.next_song = Some(QueuedSong {
@@ -180,6 +194,7 @@ impl Conductor {
         })?;
         let owner = self.owner().map(|c| (self.announcement.state.leader, c));
         let mut song = SessionSong::load(&self.song.name, owner)?;
+        song.check_tempo(self.song.tempo.percent())?;
         song.tempo.set_percent(self.song.tempo.percent());
         self.install_song(song)?;
         log::info!("Content {} activated", offer.version);

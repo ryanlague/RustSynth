@@ -25,11 +25,18 @@ pub fn default_path(name: &str) -> String {
 pub fn read(path: &str) -> Result<Song, String> {
     let mut reader = file_system::open(path, "Song")?;
     let project = match serde_json::from_reader::<_, SongFile>(&mut reader) {
-        Ok(file) if file.version == config::SONG_FILE_VERSION => file.into_song()?,
+        Ok(file) if matches!(file.version, 3 | config::SONG_FILE_VERSION) => file.into_song()?,
         Ok(file) => read_legacy(reader, format!("Unsupported song version {}", file.version))?,
         Err(error) => read_legacy(reader, error.to_string())?,
     };
     project.validate()?;
+    for stem in project
+        .tracks
+        .iter()
+        .filter_map(|track| track.audio.as_ref())
+    {
+        stem.check()?;
+    }
     Ok(project)
 }
 
@@ -71,6 +78,17 @@ pub fn adjacent(mut names: Vec<String>, current: &str, forward: bool) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recordings_survive_studio_save_and_load() {
+        let original = get("twinkle").unwrap();
+        let encoded = serde_json::to_vec(&SongFile::from_song(&original).unwrap()).unwrap();
+        let restored = serde_json::from_slice::<SongFile>(&encoded)
+            .unwrap()
+            .into_song()
+            .unwrap();
+        assert_eq!(original.tracks[0].audio, restored.tracks[0].audio);
+    }
+
     #[test]
     fn sorted_songs_wrap_in_both_directions() {
         let names = vec!["a".into(), "b".into(), "c".into()];

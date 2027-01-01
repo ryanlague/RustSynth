@@ -121,7 +121,7 @@ impl Band {
         let playable = song.playable_tracks().next().is_some();
         if !playable {
             self.reset();
-            ui.weak("Load a song with audible notes or check mute, solo and track levels.");
+            ui.weak("Load a song with audible tracks or check mute, solo and track levels.");
         }
 
         let mut remove = None;
@@ -205,16 +205,17 @@ impl Band {
                         ui.horizontal_wrapped(|ui| {
                             for &id in tracks {
                                 let instrument = song.track_instrument(id).unwrap();
-                                let role = song
-                                    .tracks
-                                    .iter()
-                                    .find(|t| t.id == id)
-                                    .unwrap()
-                                    .resolved_role(instrument.kind);
-                                let sound = m.instruments.pitched_voice(role).map_or_else(
-                                    || m.instruments.drums.name(),
-                                    |v| v.name().to_owned(),
-                                );
+                                let track = song.tracks.iter().find(|t| t.id == id).unwrap();
+                                let sound = if track.audio.is_some() {
+                                    "WAV recording".to_owned()
+                                } else {
+                                    m.instruments
+                                        .pitched_voice(track.resolved_role(instrument.kind))
+                                        .map_or_else(
+                                            || m.instruments.drums.name(),
+                                            |v| v.name().to_owned(),
+                                        )
+                                };
                                 ui.colored_label(ACCENT, format!("{id}  {}", instrument.label()));
                                 ui.weak(sound);
                             }
@@ -235,6 +236,22 @@ impl Band {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn starlight_previews_the_recorded_lead_and_four_synth_parts() {
+        let song = storage::songs::get("twinkle").unwrap();
+        let mut band = Band::default();
+        band.set_lineup(bands::get("Starlight").unwrap());
+        band.ensure_parts(&song).unwrap();
+        let parts = band.players(None);
+        assert_eq!(parts.len(), 5);
+        for (i, (tracks, _)) in parts.iter().enumerate() {
+            assert_eq!(*tracks, [i as u8 + 1]);
+        }
+        let mut preview = Preview::song(&song, 44100, 0., &parts, &[]).unwrap();
+        // The opening is unaccompanied.
+        assert!((0..44100).any(|_| preview.next().abs() > 0.005));
+    }
 
     #[test]
     fn led_zeppelin_splits_kashmir_into_four_player_parts() {

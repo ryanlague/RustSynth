@@ -1,0 +1,262 @@
+{
+  "name": "Starlight",
+  "members": [
+    {
+      "id": 10,
+      "name": "Nightingale",
+      "family": "Voices",
+      "songs": [
+        "ode_to_joy",
+        "twinkle"
+      ],
+      "instruments": {
+        "lead": {
+          "preset": "Choir lead",
+          "mode": "Monophonic"
+        },
+        "chordal": {
+          "preset": "Choir chords",
+          "mode": "Polyphonic"
+        },
+        "bass": {
+          "preset": "Choir bass",
+          "mode": "Monophonic"
+        },
+        "drums": "soft"
+      }
+    },
+    {
+      "id": 9,
+      "name": "Linnet",
+      "family": "Keys",
+      "songs": [
+        "fur_elise",
+        "bwv_847"
+      ],
+      "instruments": {
+        "lead": {
+          "preset": "Acoustic piano",
+          "mode": "Polyphonic"
+        },
+        "chordal": {
+          "preset": "Acoustic piano",
+          "mode": "Polyphonic"
+        },
+        "bass": {
+          "preset": "Acoustic piano",
+          "mode": "Polyphonic",
+          "patch": {
+            "amplitude": 0.5,
+            "filter": "Off",
+            "body_resonance": 24,
+            "oscillators": [
+              {
+                "waveform": "Sine",
+                "level": 76,
+                "harmonic": 1,
+                "offset_hz": 0,
+                "damping": 0,
+                "key_track_db_per_octave": -0.75
+              },
+              {
+                "waveform": "Sine",
+                "level": 14,
+                "harmonic": 1,
+                "offset_hz": 0.72,
+                "damping": 0,
+                "key_track_db_per_octave": -0.75
+              },
+              {
+                "waveform": "Sine",
+                "level": 10,
+                "harmonic": 1,
+                "offset_hz": -0.43,
+                "damping": 0,
+                "key_track_db_per_octave": -0.75
+              },
+              {
+                "waveform": "Sine",
+                "level": 43,
+                "harmonic": 2,
+                "damping": 0.65,
+                "velocity_sensitivity": 24,
+                "key_track_db_per_octave": -0.5
+              },
+              {
+                "waveform": "Sine",
+                "level": 27,
+                "harmonic": 3,
+                "damping": 1.3,
+                "velocity_sensitivity": 40,
+                "key_track_db_per_octave": -1
+              },
+              {
+                "waveform": "Sine",
+                "level": 15,
+                "harmonic": 4,
+                "damping": 2.2,
+                "velocity_sensitivity": 55,
+                "key_track_db_per_octave": -1.5
+              },
+              {
+                "waveform": "Sine",
+                "level": 9,
+                "harmonic": 5,
+                "damping": 4,
+                "velocity_sensitivity": 68,
+                "key_track_db_per_octave": -1.5
+              },
+              {
+                "waveform": "Sine",
+                "level": 5,
+                "harmonic": 6,
+                "damping": 5.5,
+                "velocity_sensitivity": 76,
+                "key_track_db_per_octave": -1.5
+              },
+              {
+                "waveform": "Sine",
+                "level": 2.5,
+                "harmonic": 7,
+                "damping": 7,
+                "velocity_sensitivity": 82,
+                "key_track_db_per_octave": -2
+              },
+              {
+                "waveform": "Sine",
+                "level": 3.8,
+                "harmonic": 9,
+                "damping": 12,
+                "velocity_sensitivity": 90,
+                "key_track_db_per_octave": -2
+              },
+              {
+                "waveform": "Sine",
+                "level": 3,
+                "harmonic": 10,
+                "damping": 15,
+                "velocity_sensitivity": 95,
+                "key_track_db_per_octave": -2
+              },
+              {
+                "waveform": "Sine",
+                "level": 1.8,
+                "harmonic": 12,
+                "damping": 20,
+                "velocity_sensitivity": 100,
+                "key_track_db_per_octave": -2
+              },
+              {
+                "waveform": "FilteredNoise",
+                "level": 5,
+                "harmonic": 4,
+                "offset_hz": 0,
+                "damping": 80,
+                "velocity_sensitivity": 100,
+                "key_track_db_per_octave": 0.5
+              }
+            ],
+            "mode": "Polyphonic",
+            "env": {
+              "attack_sec": 0.002,
+              "soft_attack_ms": 8,
+              "decay_sec": 0.3,
+              "sustain_level": 0.15,
+              "release_sec": 0.24,
+              "second_decay": {
+                "enabled": true,
+                "start_level": 0.7,
+                "duration_sec": 4.0
+              }
+            },
+            "octave_shift": 0,
+            "oscillator_mix": {
+              "gain": 1.24758,
+              "decay": 0.19,
+              "decay_per_khz": 1.4,
+              "string_count": {
+                "second_key": 36,
+                "third_key": 48
+              },
+              "harmonic_stretch": {
+                "bass": 240,
+                "middle": 153,
+                "treble": 520
+              }
+            }
+          }
+        },
+        "drums": "acoustic"
+      }
+    },
+    {
+      "family": "Strings",
+      "id": 1,
+      "songs": [
+        "hey_jude"
+      ],
+      "instruments": {
+        "bass": {
+          "mode": "Monophonic",
+          "preset": "Mellow bass"
+        },
+        "chordal": {
+          "mode": "Polyphonic",
+          "preset": "Strings"
+        },
+        "drums": "room",
+        "lead": {
+          "mode": "Legato",
+          "preset": "Strings lead"
+        }
+      },
+      "name": "Robin"
+    },
+    {
+      "family": "Synths",
+      "id": 5,
+      "songs": [
+        "dreidel"
+      ],
+      "instruments": {
+        "bass": {
+          "mode": "Monophonic",
+          "preset": "Marimba bass"
+        },
+        "chordal": {
+          "mode": "Polyphonic",
+          "preset": "Music box"
+        },
+        "drums": "toy",
+        "lead": {
+          "mode": "Monophonic",
+          "preset": "Music box lead"
+        }
+      },
+      "name": "Sparrow"
+    },
+    {
+      "family": "Percussion",
+      "id": 2,
+      "songs": [
+        "dammit"
+      ],
+      "instruments": {
+        "bass": {
+          "mode": "Monophonic",
+          "preset": "Mellow bass"
+        },
+        "chordal": {
+          "mode": "Polyphonic",
+          "preset": "Marimba"
+        },
+        "drums": "soft",
+        "lead": {
+          "mode": "Monophonic",
+          "preset": "Marimba"
+        }
+      },
+      "name": "Wren"
+    }
+  ]
+}

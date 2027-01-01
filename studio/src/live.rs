@@ -11,6 +11,7 @@ pub(crate) fn play_live(
     waveform: Waveform,
     voice_mode: VoiceMode,
     startup: Option<(String, crate::song::Song)>,
+    band: Option<engine::storage::bands::Lineup>,
 ) {
     let sample_rate = AudioOutput::default_sample_rate();
     let monitor = LoopMonitor::default();
@@ -26,6 +27,6 @@ pub(crate) fn play_live(
         scope,
         env,
         (monitor, output),
-        startup,
+        (startup, band),
     );
 }

@@ -9,12 +9,23 @@ Keep `slug` and `env_prefix` stable to preserve existing password paths and
 environment variables. Changing `display` also changes the default hotspot
 SSID, so update all band members together or set an explicit SSID.
 
+## A recorded singer with a synth band
+
+```sh
+cargo run --release -p studio -- --song twinkle --band Starlight
+```
+
+Press Play in Band Simulator. Nightingale carries the recorded solo,
+Linnet plays piano, Robin plays bass, Sparrow answers on music box and
+Wren plays a soft drum kit. Solo Nightingale to compare with the full mix.
+See [recorded stems](docs/recorded-stems.md) for the source, timing and setup.
+
 ## Workspace layout
 
 - `engine/` (`rust_synth_engine`) provides synthesis, note events, transport,
   the looper, mixer, JSON storage and waveform capture. Studio and Figurine
   share its character definitions, song serialization and track assignment rules. The engine uses
-  Serde, serde_json and fastrand and has no UI or audio-device dependencies.
+  Serde, serde_json, hound and fastrand and has no UI or audio-device dependencies.
 - `studio/` provides the desktop UI, computer keyboard input, device streams,
   macOS Bluetooth diagnostics, and WAV output. It imports the shared engine.
 - `figurine/` runs a conductor or bandmate and renders its assigned parts.
@@ -1327,7 +1338,7 @@ are included in saved projects; older projects start with solo off.
 Open **☰ → How to** in the top-right corner for keyboard controls. Close the
 help with **Close**, Escape, or a click outside the modal.
 
-Song file version 3 stores the name, instrument type and optional drum map on each track. Omitting `role` selects Auto. Optional mixer slots preserve shared routing. Versions 1 and 2 still load. The network and recovery snapshots keep their existing version 2 format.
+Song file version 4 adds optional WAV recordings and stores the name, instrument type and optional drum map on each track. Omitting `role` selects Auto. Optional mixer slots preserve shared routing. Versions 1 through 3 still load. The network and recovery snapshots keep their existing version 2 format.
 
 The main view displays save/load results. Loading leaves the loop stopped; press
 **Play** to hear the loaded recording.

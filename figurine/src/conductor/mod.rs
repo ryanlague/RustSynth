@@ -50,6 +50,7 @@ impl Conductor {
             song,
             owner.map(|character| (protocol::LOCAL_PLAYER_ID, character)),
         )?;
+        session.check_tempo(tempo.value())?;
         session.tempo.set_percent(tempo.value());
         Ok(Self {
             listener,

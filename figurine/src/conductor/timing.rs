@@ -24,6 +24,12 @@ impl SessionSong {
                 .flat_map(|track| &track.events)
                 .filter(|e| matches!(e.event, LoopNoteEvent::On { .. }))
                 .map(|e| at(e.position_beats))
+                .chain(
+                    self.score
+                        .playable_tracks()
+                        .any(|t| t.audio.is_some())
+                        .then(|| at(0.0)),
+                )
                 .min_by_key(|(time, _)| *time)
                 .unwrap_or_else(|| at(0.0)),
         }

@@ -65,6 +65,13 @@ fn loop_track_controls(
             LoopState::Stopped => ("Stopped", ui.visuals().weak_text_color()),
         };
         ui.colored_label(color, state);
+        if track.is_audio {
+            ui.label("WAV recording");
+            if ui.button("×").on_hover_text("Delete track").clicked() {
+                actions.push(TrackAction::Delete(track.id));
+            }
+            return;
+        }
         ui.horizontal(|ui| {
             ui.small("IN").on_hover_text("Recording input source");
             let previous = track.input;
@@ -366,6 +373,7 @@ impl SynthApp {
                 .read_tracks()
                 .iter()
                 .map(|t| SongTrack {
+                    audio: None,
                     id: t.id,
                     instrument_id: t.synth_id,
                     role: None,
@@ -1490,7 +1498,10 @@ pub(crate) fn run(
     scope: Oscilloscope,
     env: Adsr,
     audio: (LoopMonitor, crate::audio_output::AudioOutput),
-    startup: Option<(String, crate::song::Song)>,
+    (startup, band): (
+        Option<(String, crate::song::Song)>,
+        Option<engine::storage::bands::Lineup>,
+    ),
 ) {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -1508,7 +1519,13 @@ pub(crate) fn run(
             app.audio_output = Some(audio.1);
             app.editor.enable_recovery();
             let startup = app.restore_preferences(startup);
-            if let Err(error) = app.start(startup) {
+            if let Err(error) = app.start(startup).and_then(|()| {
+                if let Some(lineup) = band {
+                    app.editor.set_band(lineup);
+                    app.open_tab(Tab::Band)?;
+                }
+                Ok(())
+            }) {
                 app.project_error = true;
                 app.project_message = error;
             }
@@ -2597,6 +2614,24 @@ mod tests {
     }
     #[test]
     fn studio_preserves_assignment_priorities_when_resaving_a_song() {
+        let saved = mixer_round_trip("fur_elise");
+        let priorities: Vec<_> = saved
+            .tracks
+            .iter()
+            .map(|t| (t.id, t.assignment_priority))
+            .collect();
+        assert_eq!(priorities, [(1, 2), (2, 3), (3, 0), (4, 0), (5, 0), (6, 1)]);
+    }
+
+    #[test]
+    fn mixer_snapshot_preserves_the_vocal_and_tempo_map() {
+        let saved = mixer_round_trip("twinkle");
+        let original = songs::get("twinkle").unwrap();
+        assert_eq!(saved.tracks[0].audio, original.tracks[0].audio);
+        assert_eq!(saved.tempo_changes, original.tempo_changes);
+    }
+
+    fn mixer_round_trip(id: &str) -> crate::song::Song {
         let (sender, receiver) = mpsc::channel();
         let mut app = SynthApp::new(
             sender,
@@ -2613,14 +2648,13 @@ mod tests {
         );
         engine.publish_status();
         app.loop_status = app.loop_monitor.read();
-        app.project_path =
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../data/songs/fur_elise.json").into();
+        app.project_path = songs::default_path(id);
         app.load_project(&app.project_path.clone()).unwrap();
         engine.handle(receiver.try_recv().unwrap());
         engine.publish_status();
         app.poll_project();
         let path = std::env::temp_dir().join(format!(
-            "{}-priorities-{}.json",
+            "{}-{id}-{}.json",
             crate::config::APP_NAME.slug,
             std::process::id()
         ));
@@ -2631,12 +2665,7 @@ mod tests {
         assert!(!app.project_error, "{}", app.project_message);
         let saved = songs::read(&app.project_path).unwrap();
         std::fs::remove_file(path).unwrap();
-        let priorities: Vec<_> = saved
-            .tracks
-            .iter()
-            .map(|t| (t.id, t.assignment_priority))
-            .collect();
-        assert_eq!(priorities, [(1, 2), (2, 3), (3, 0), (4, 0), (5, 0), (6, 1)]);
+        saved
     }
 
     #[test]

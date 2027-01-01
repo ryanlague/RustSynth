@@ -397,3 +397,14 @@ fn corruption_after_activation_can_be_repaired_from_the_same_release() -> Result
     );
     Ok(())
 }
+
+#[test]
+fn recorded_audio_is_included_in_signed_content() -> Result<()> {
+    let f = Fixture::new()?;
+    fs::create_dir_all(f.src.join("data/audio"))?;
+    fs::write(f.src.join("data/audio/voice.wav"), b"recording")?;
+    let s = f.provision()?;
+    let slot = f.home.slot(s.active()?.content.manifest());
+    assert_eq!(fs::read(slot.join("data/audio/voice.wav"))?, b"recording");
+    Ok(())
+}

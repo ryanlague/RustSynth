@@ -38,6 +38,10 @@ struct Args {
     #[arg(long, conflicts_with = "wav")]
     song: Option<String>,
 
+    /// Open a saved band in Band Simulator with the requested song.
+    #[arg(long, requires = "song")]
+    band: Option<String>,
+
     /// Render the demo to wave.wav.
     #[arg(long)]
     wav: bool,
@@ -48,11 +52,11 @@ fn main() {
     if args.wav {
         render_wav();
     } else {
-        run_studio(args.song);
+        run_studio(args.song, args.band);
     }
 }
 
-fn run_studio(song: Option<String>) {
+fn run_studio(song: Option<String>, band: Option<String>) {
     if let Err(e) = engine::storage::characters::install() {
         eprintln!("Cannot load Studio content: {e}");
         std::process::exit(1);
@@ -65,7 +69,13 @@ fn run_studio(song: Option<String>) {
         });
         (songs::default_path(&id), song)
     });
-    live::play_live(Waveform::Sine, VoiceMode::Polyphonic, startup);
+    let band = band.map(|name| {
+        engine::storage::bands::get(&name).unwrap_or_else(|error| {
+            eprintln!("Cannot open band {name:?}: {error}");
+            std::process::exit(1);
+        })
+    });
+    live::play_live(Waveform::Sine, VoiceMode::Polyphonic, startup, band);
 }
 
 fn render_wav() {

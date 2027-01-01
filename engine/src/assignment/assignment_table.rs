@@ -57,9 +57,12 @@ pub fn format_table(
                 .instrument(track.instrument_id)
                 .expect("assigned instrument belongs to the validated song");
             let family = slot.instrument_type().family.name();
-            let preset = set
-                .pitched_voice(track.resolved_role(slot.kind))
-                .map_or_else(|| drums.clone(), |voice| voice.name());
+            let preset = if track.audio.is_some() {
+                "WAV".to_owned()
+            } else {
+                set.pitched_voice(track.resolved_role(slot.kind))
+                    .map_or_else(|| drums.clone(), |voice| voice.name())
+            };
             let label = slot.label().replace(char::is_control, " ");
             write!(
                 output,

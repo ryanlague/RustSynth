@@ -245,6 +245,9 @@ impl Editor {
         self.character.profile = profile;
     }
 
+    pub fn set_band(&mut self, lineup: storage::bands::Lineup) {
+        self.band.set_lineup(lineup);
+    }
     pub fn initialize_character(&mut self) {
         if !self.initialized {
             self.initialized = true;

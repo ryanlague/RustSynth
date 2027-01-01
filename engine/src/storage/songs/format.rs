@@ -52,6 +52,9 @@ struct Track<'a> {
     muted: bool,
     solo: bool,
     volume: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio: Option<crate::storage::audio::Stem>,
+    #[serde(default)]
     events: std::borrow::Cow<'a, [RecordedEvent]>,
 }
 
@@ -84,6 +87,7 @@ impl<'a> SongFile<'a> {
                 muted: t.muted,
                 solo: t.solo,
                 volume: t.volume,
+                audio: t.audio.clone(),
                 events: t.events.as_slice().into(),
             });
         }
@@ -145,6 +149,7 @@ impl<'a> SongFile<'a> {
                 muted: t.muted,
                 solo: t.solo,
                 volume: t.volume,
+                audio: t.audio,
                 events: t.events.into_owned(),
             });
         }

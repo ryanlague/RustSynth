@@ -177,6 +177,10 @@ impl Conductor {
     }
 
     fn set_tempo(&mut self, percent: TempoPercent, schedule: Schedule) -> Result<()> {
+        self.song.check_tempo(percent.value())?;
+        if let Some(next) = &self.next_song {
+            next.song.check_tempo(percent.value())?;
+        }
         if self.song.tempo.percent() == percent.value() {
             return Ok(());
         }

@@ -77,18 +77,19 @@ one band per trusted broadcast domain and does not authenticate members.
 
 1. Send `DEV10\n` followed by the one-byte character ID, one schedule byte
    for joining and leaving (default `N`) and the saved player volume (u8, 0–100),
-   followed by a u32 song format version. A mismatched format fails admission.
+   followed by a u32 song format version (currently 4). A mismatched format fails admission.
    Hosts also accept legacy `HEL10\n` without the u32. Legacy players never
-   receive `I` or `U`. The current
+   receive `I` or `U` and cannot join a song containing recordings. The current
    character IDs are 1 Robin, 2 Wren, 3 Finch, 4 Lark, 5 Sparrow, 6 Starling,
-   7 Oriole, 8 Thrush and 9 Linnet. Each file in `data/characters/` assigns a
+   7 Oriole, 8 Thrush, 9 Linnet and 10 Nightingale. Each file in `data/characters/` assigns a
    unique ID from 1 through 255. Keep the same character, sound and drum kit
    libraries on every participant. The character is identified by ID alone.
 2. Read `WELCOME\n`, then a player ID and a character instance number, both
    nonzero u8 values. Player 1 is local to the network host. The musical conductor can change.
 3. Read the initial song. Every song is a u32 byte length followed by UTF-8 JSON.
    The Rust player caps this at 64 MiB and validates it against the engine's
-   song format. See [example songs](../data/songs/).
+   song format. Recorded tracks carry timing and a local WAV filename only.
+   Install the same audio assets on all devices. See [example songs](../data/songs/).
 4. Read one command tag at a time and follow the table below.
 
 | Tag | Payload | Player response |

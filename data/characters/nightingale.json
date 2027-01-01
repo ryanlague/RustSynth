@@ -2,7 +2,10 @@
   "id": 10,
   "name": "Nightingale",
   "family": "Voices",
-  "songs": ["ode_to_joy"],
+  "songs": [
+    "ode_to_joy",
+    "twinkle"
+  ],
   "instruments": {
     "lead": {
       "preset": "Choir lead",

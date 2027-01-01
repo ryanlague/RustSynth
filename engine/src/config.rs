@@ -109,10 +109,12 @@ pub const MAX_CHARACTER_NAME_BYTES: usize = 32;
 pub const PROJECT_DIRECTORY: &str = "data/songs";
 /// Filename suffix shared by songs, mixer profiles, and library entries.
 pub const PROJECT_FILE_SUFFIX: &str = ".json";
-/// Song files with track-owned instrument descriptions.
-pub const SONG_FILE_VERSION: u32 = 3;
+/// Track-owned instruments with optional recorded stems.
+pub const SONG_FILE_VERSION: u32 = 4;
 /// Live mixer snapshots and song transfers between players.
 pub const PROJECT_FORMAT_VERSION: u32 = 2;
+/// Up to 16 MiB of mono i16 samples per prepared player.
+pub const MAX_STEM_FRAMES: u32 = 8 * 1024 * 1024;
 /// Maximum project file size accepted before JSON parsing, in bytes.
 pub const MAX_PROJECT_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// Highest sample rate accepted in saved project metadata, in Hz.

@@ -8,7 +8,7 @@ pub(super) fn set_root(root: Option<PathBuf>) -> Option<PathBuf> {
     std::mem::replace(&mut *ROOT.write().unwrap(), root)
 }
 
-fn directory(dir: &str) -> PathBuf {
+pub(super) fn directory(dir: &str) -> PathBuf {
     if dir.starts_with("data/")
         && let Some(root) = ROOT.read().unwrap().as_ref()
     {

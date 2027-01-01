@@ -1,4 +1,5 @@
-//! JSON storage shared by Studio and Figurine. Keep disk access off the audio thread.
+//! Content storage shared by Studio and Figurine. Keep disk access off the audio thread.
+pub mod audio;
 pub mod bands;
 pub mod characters;
 pub mod drum_kits;

@@ -27,6 +27,8 @@ pub struct SongTrack {
     #[serde(default)]
     pub solo: bool,
     pub volume: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<crate::storage::audio::Stem>,
     pub events: Vec<RecordedEvent>,
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -62,6 +64,15 @@ impl SongTrack {
     }
 
     pub fn validate(&self, loop_beats: u32) -> Result<(), String> {
+        if let Some(stem) = &self.audio {
+            if !self.events.is_empty() {
+                return Err(format!(
+                    "Track {} cannot combine a recording and notes",
+                    self.id
+                ));
+            }
+            stem.validate()?;
+        }
         let length = f64::from(loop_beats);
         if self.events.len() > config::RECORDING_CAPACITY {
             return Err(format!(
@@ -114,6 +125,10 @@ impl SongTrack {
 }
 
 impl Song {
+    pub fn has_recordings(&self) -> bool {
+        self.tracks.iter().any(|t| t.audio.is_some())
+    }
+
     /// Resolve solo before splitting the song across players.
     pub fn enabled_tracks(&self) -> impl Iterator<Item = &SongTrack> {
         let solo = self.click_solo || self.tracks.iter().any(|track| track.solo);
@@ -124,8 +139,9 @@ impl Song {
 
     /// Studio can edit empty tracks live. A band should only distribute sounding parts.
     pub fn playable_tracks(&self) -> impl Iterator<Item = &SongTrack> {
-        self.enabled_tracks()
-            .filter(|track| track.volume > 0.0 && !track.events.is_empty())
+        self.enabled_tracks().filter(|track| {
+            track.volume > 0.0 && (track.audio.is_some() || !track.events.is_empty())
+        })
     }
 
     /// Keep all live keyboards. Omit track IDs for the full song or sounds for song presets.
@@ -139,13 +155,7 @@ impl Song {
         if let Some(ids) = tracks {
             self.check_track_ids(ids)?;
         }
-        Ok(LiveEngine::from_project_tracks(
-            self,
-            rate,
-            Some(monitor),
-            tracks,
-            instruments,
-        ))
+        LiveEngine::from_project_tracks(self, rate, Some(monitor), tracks, instruments)
     }
 
     /// Render only the assigned tracks without live keyboards or scopes.
@@ -159,13 +169,7 @@ impl Song {
             return Err("Playback needs at least one assigned track".into());
         }
         self.check_track_ids(ids)?;
-        Ok(LiveEngine::from_project_tracks(
-            self,
-            rate,
-            None,
-            Some(ids),
-            Some(instruments),
-        ))
+        LiveEngine::from_project_tracks(self, rate, None, Some(ids), Some(instruments))
     }
 
     fn check_track_ids(&self, ids: &[u8]) -> Result<(), String> {
@@ -448,6 +452,7 @@ mod tests {
                 drum_map: Vec::new(),
             }],
             tracks: vec![SongTrack {
+                audio: None,
                 id: 9,
                 instrument_id: 7,
                 role: None,
