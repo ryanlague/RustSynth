@@ -33,7 +33,16 @@ impl AudioOutput for Speaker {
         let panel = self.panel;
         self.output.start(
             Box::new(move |samples, ns| {
-                render(samples, ns);
+                if panel.silent {
+                    let start = std::time::Instant::now();
+                    render(samples, ns);
+                    if start.elapsed() > super::silent::BLOCK {
+                        panel.slow_blocks.fetch_add(1, Ordering::Relaxed);
+                    }
+                    panel.blocks.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    render(samples, ns);
+                }
                 if panel.audio_failed.load(Ordering::Relaxed) {
                     samples.fill(0.);
                     fault();

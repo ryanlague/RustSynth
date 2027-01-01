@@ -21,9 +21,18 @@ enum NetworkMode {
     Existing,
 }
 
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Exercise an isolated one-to-eight-player band and stream JSON Lines.
+    Endurance(band::endurance::Options),
+}
+
 #[derive(Parser)]
 #[command(about = "Run a private or networked band with simulated hardware")]
+#[command(args_conflicts_with_subcommands = true)]
 struct Args {
+    #[command(subcommand)]
+    command: Option<Command>,
     /// Keep this session private or discover figurines on the trusted LAN.
     #[arg(long, value_enum, default_value_t = NetworkMode::Isolated)]
     network: NetworkMode,
@@ -53,6 +62,9 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         env_logger::Env::default().default_filter_or("warn,figurine::runtime::bandmate=error"),
     )
     .init();
+    if let Some(Command::Endurance(options)) = args.command {
+        return band::endurance::run(options).map_err(Into::into);
+    }
     let server = tiny_http::Server::http(("127.0.0.1", args.port)).map_err(|error| {
         format!("Cannot start simulator on 127.0.0.1:{} ({error}). Use --port 0 to choose an available port.", args.port)
     })?;

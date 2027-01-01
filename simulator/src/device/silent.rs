@@ -5,6 +5,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+pub(super) const BLOCK: Duration = Duration::from_millis(10);
 pub(super) struct SilentClock {
     start: Instant,
     stop: mpsc::Sender<()>,
@@ -33,7 +34,7 @@ impl AudioOutput for Silent {
                 let mut time = Duration::ZERO;
                 loop {
                     render(&mut frames, time.as_nanos());
-                    time += Duration::from_millis(10);
+                    time += BLOCK;
                     if !matches!(
                         rx.recv_timeout(time.saturating_sub(start.elapsed())),
                         Err(mpsc::RecvTimeoutError::Timeout)

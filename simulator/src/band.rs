@@ -40,6 +40,7 @@ pub enum Action {
 }
 
 mod battery;
+pub(crate) mod endurance;
 mod slot;
 use slot::Slot;
 

@@ -20,7 +20,7 @@ use std::{
     io,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -41,6 +41,8 @@ pub struct Snapshot {
 pub(crate) struct Panel {
     view: Mutex<Snapshot>,
     pub silent: bool,
+    blocks: AtomicU64,
+    slow_blocks: AtomicU64,
     pub audio_failed: AtomicBool,
     battery: Mutex<BatteryStatus>,
     radio: Arc<Radio>,
@@ -193,6 +195,12 @@ impl Device {
     }
     pub fn pending(&self) -> bool {
         self.panel.view.lock().unwrap().pending
+    }
+    pub fn render_counts(&self) -> (u64, u64) {
+        (
+            self.panel.blocks.load(Relaxed),
+            self.panel.slow_blocks.load(Relaxed),
+        )
     }
     pub fn snapshot(&self) -> Snapshot {
         self.panel.view.lock().unwrap().clone()
